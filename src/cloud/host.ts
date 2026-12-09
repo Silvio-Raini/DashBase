@@ -17,6 +17,9 @@ const PRODUCT_PATHS = new Set([
     "/reset",
 ]);
 
+/** Hash routes that may load without a DashBase session. */
+const PUBLIC_PRODUCT_PATHS = new Set(["/login", "/register", "/forgot", "/verify", "/reset"]);
+
 let platform: HTMLElement | null = null;
 let appStarted = false;
 let editorReady: Promise<typeof import("./editor-bridge.js")> | null = null;
@@ -94,6 +97,21 @@ async function syncRoute(): Promise<void> {
         return;
     }
     document.documentElement.dataset.product = "dashbase";
+    // Pending / Mediathek / Map skip main.ts auth — gate them here before chrome mounts.
+    if (requiresSession(path) && !(await hasSession())) {
+        document.body.classList.remove("dashbase-editor", "dashbase-pending", "dashbase-library-detail");
+        editorSurface = null;
+        hidePlatform();
+        clearBodyInert();
+        const editor = editorReady ? await editorReady : null;
+        editor?.hideCloudEditorChrome();
+        if (path !== "/login") location.hash = "/login";
+        else {
+            showPlatform();
+            await ensureApp();
+        }
+        return;
+    }
     let ids = (params.get("assets") ?? "")
         .split(",")
         .map((id) => id.trim())
@@ -178,6 +196,25 @@ function normalizePublicPath(path: string): string {
 
 function isProductPath(path: string): boolean {
     return PRODUCT_PATHS.has(path) || path.startsWith("/s/");
+}
+
+function requiresSession(path: string): boolean {
+    if (path.startsWith("/s/")) return false;
+    if (PUBLIC_PRODUCT_PATHS.has(path)) return false;
+    return isProductPath(path);
+}
+
+async function hasSession(): Promise<boolean> {
+    try {
+        const { api } = await import("./api.js");
+        await api("/api/me");
+        return true;
+    } catch (err) {
+        const { ApiError } = await import("./api.js");
+        if (err instanceof ApiError && err.status === 401) return false;
+        // Network / server errors: fail closed for private surfaces.
+        return false;
+    }
 }
 
 function ensurePlatform(): HTMLElement {
