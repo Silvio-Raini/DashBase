@@ -2,6 +2,7 @@ import { mkdtemp } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
+import { ensureAdminUser } from "./admin-user.js";
 import { createApp } from "./app.js";
 import type { Deps } from "./deps.js";
 import { DEV_COOKIE_SECRET, type Env } from "./env.js";
@@ -11,6 +12,8 @@ import type { ObjectStorage } from "./storage/s3.js";
 import { createStoragePathConfig } from "./storage-path.js";
 
 const objects = new Map<string, Uint8Array>();
+const ADMIN_EMAIL = "admin@example.com";
+const ADMIN_PASSWORD = "long-password";
 
 function storage(): ObjectStorage {
     return {
@@ -63,7 +66,6 @@ function deps(storageDir?: string): Deps {
         cookieSecret: DEV_COOKIE_SECRET,
         cookieSecure: false,
         sessionTtlSec: 3600,
-        exposeDevTokens: true,
         maxUploadBytes: 1024,
         trustProxy: false,
         s3Endpoint: "http://127.0.0.1:9000",
@@ -73,9 +75,11 @@ function deps(storageDir?: string): Deps {
         s3SecretKey: "secret",
         port: 8787,
         worker: false,
-        mailDir: null,
         staticDir: null,
         dataDir: null,
+        adminEmail: ADMIN_EMAIL,
+        adminPassword: ADMIN_PASSWORD,
+        adminDisplayName: "Admin",
     };
     const store = createMemoryStore();
     let pathValue: string | null = storageDir ? path.resolve(storageDir) : null;
@@ -93,7 +97,6 @@ function deps(storageDir?: string): Deps {
             seedDefault: storageDir ? true : false,
             defaultPath: storageDir ? () => path.resolve(storageDir) : undefined,
         }),
-        mailer: { async send() {} },
         now: () => new Date("2026-06-01T12:00:00.000Z"),
     };
 }
@@ -107,25 +110,14 @@ function origin(headers: HeadersInit = {}): HeadersInit {
     return { origin: "http://localhost:5173", "content-type": "application/json", ...headers };
 }
 
-async function sessionCookie(app: ReturnType<typeof createApp>, email: string): Promise<string> {
-    const registered = await app.request("/api/auth/register", {
-        method: "POST",
-        headers: origin(),
-        body: JSON.stringify({ email, password: "long-password", displayName: "Ada" }),
-    });
-    const created = (await registered.json()) as { verificationUrl: string };
-    const token = new URL(created.verificationUrl.replace("/cloud.html#/verify", "/verify")).searchParams.get("token");
-    const hash = created.verificationUrl.split("token=")[1];
-    await app.request("/api/auth/verify", {
-        method: "POST",
-        headers: origin(),
-        body: JSON.stringify({ token: decodeURIComponent(hash ?? token ?? "") }),
-    });
+async function sessionCookie(bag: Deps, app: ReturnType<typeof createApp>): Promise<string> {
+    await ensureAdminUser(bag.store, bag.env, bag.now());
     const login = await app.request("/api/auth/login", {
         method: "POST",
         headers: origin(),
-        body: JSON.stringify({ email, password: "long-password" }),
+        body: JSON.stringify({ email: ADMIN_EMAIL, password: ADMIN_PASSWORD }),
     });
+    expect(login.status).toBe(200);
     const setCookie = login.headers.get("set-cookie") ?? "";
     return setCookie.split(";")[0] ?? "";
 }
@@ -134,7 +126,7 @@ describe("cloud API", () => {
     it("blocks uploads until a storage path is configured", async () => {
         const bag = deps();
         const app = createApp(bag);
-        const cookie = await sessionCookie(app, "pathless@example.com");
+        const cookie = await sessionCookie(bag, app);
         const blocked = await app.request("/api/uploads", {
             method: "POST",
             headers: origin({ cookie }),
@@ -160,10 +152,10 @@ describe("cloud API", () => {
         expect(created.status).toBe(200);
     });
 
-    it("registers, verifies, uploads and hides another user's asset", async () => {
+    it("logs in from env credentials, uploads and hides a foreign asset", async () => {
         const bag = await readyDeps();
         const app = createApp(bag);
-        const cookie = await sessionCookie(app, "ada@example.com");
+        const cookie = await sessionCookie(bag, app);
         const created = await app.request("/api/uploads", {
             method: "POST",
             headers: origin({ cookie }),
@@ -188,8 +180,25 @@ describe("cloud API", () => {
         expect(body.asset.status).toBe("ready");
         expect(body.asset.storageKey).toBeUndefined();
 
-        const other = await sessionCookie(app, "bob@example.com");
-        const hidden = await app.request(`/api/assets/${upload.assetId}`, { headers: origin({ cookie: other }) });
+        const foreignId = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
+        await bag.store.insertUser({
+            id: "11111111-1111-4111-8111-111111111111",
+            email: "other@example.com",
+            passwordHash: "x",
+            displayName: "Other",
+            createdAt: "2026-06-01T12:00:00.000Z",
+        });
+        await bag.store.insertAsset({
+            id: foreignId,
+            userId: "11111111-1111-4111-8111-111111111111",
+            kind: "original",
+            filename: "secret.mp4",
+            contentType: "video/mp4",
+            byteSize: 8,
+            storageKey: "k/secret",
+            createdAt: "2026-06-01T12:00:00.000Z",
+        });
+        const hidden = await app.request(`/api/assets/${foreignId}`, { headers: origin({ cookie }) });
         expect(hidden.status).toBe(404);
 
         const shared = await app.request("/api/shares", {
@@ -202,7 +211,7 @@ describe("cloud API", () => {
         expect(viewer.status).toBe(200);
         const view = (await viewer.json()) as { share: { assets: { filename: string }[] } };
         expect(view.share.assets[0]?.filename).toBe("track.gpx");
-        expect(JSON.stringify(view)).not.toContain("ada@example.com");
+        expect(JSON.stringify(view)).not.toContain(ADMIN_EMAIL);
 
         await app.request(`/api/shares/${share.share.id}`, { method: "DELETE", headers: origin({ cookie }) });
         const revoked = await app.request(`/api/public/shares/${share.token}`, { headers: origin() });
@@ -212,7 +221,7 @@ describe("cloud API", () => {
     it("rejects a file past the upload cap before creating storage", async () => {
         const bag = deps();
         const app = createApp(bag);
-        const cookie = await sessionCookie(app, "cara@example.com");
+        const cookie = await sessionCookie(bag, app);
         const response = await app.request("/api/uploads", {
             method: "POST",
             headers: origin({ cookie }),
@@ -224,11 +233,16 @@ describe("cloud API", () => {
     it("approves a stream copy and then deletes the stored objects", async () => {
         const bag = await readyDeps();
         const app = createApp(bag);
-        const cookie = await sessionCookie(app, "nina@example.com");
+        const cookie = await sessionCookie(bag, app);
         const created = await app.request("/api/uploads", {
             method: "POST",
             headers: origin({ cookie }),
-            body: JSON.stringify({ filename: "clip.mp4", contentType: "video/mp4", byteSize: 8, batchId: "11111111-1111-4111-8111-111111111111" }),
+            body: JSON.stringify({
+                filename: "clip.mp4",
+                contentType: "video/mp4",
+                byteSize: 8,
+                batchId: "11111111-1111-4111-8111-111111111111",
+            }),
         });
         const upload = (await created.json()) as { uploadId: string; assetId: string };
         await app.request(`/api/uploads/${upload.uploadId}/parts`, {
@@ -317,12 +331,25 @@ describe("cloud API", () => {
         expect(document.document["everydashcam:units"]).toBe("metric");
     });
 
+    it("rejects register and forgot routes", async () => {
+        const app = createApp(deps());
+        expect((await app.request("/api/auth/register", { method: "POST", headers: origin(), body: "{}" })).status).toBe(
+            404,
+        );
+        expect((await app.request("/api/auth/forgot", { method: "POST", headers: origin(), body: "{}" })).status).toBe(
+            404,
+        );
+        expect((await app.request("/api/auth/verify", { method: "POST", headers: origin(), body: "{}" })).status).toBe(
+            404,
+        );
+    });
+
     it("rejects a cross-site mutation", async () => {
         const app = createApp(deps());
         const response = await app.request("/api/auth/login", {
             method: "POST",
             headers: { origin: "https://evil.example", "content-type": "application/json" },
-            body: JSON.stringify({ email: "a@b.co", password: "long-password" }),
+            body: JSON.stringify({ email: ADMIN_EMAIL, password: ADMIN_PASSWORD }),
         });
         expect(response.status).toBe(403);
     });

@@ -64,7 +64,6 @@ async function readyDeps(): Promise<Deps> {
         cookieSecret: DEV_COOKIE_SECRET,
         cookieSecure: false,
         sessionTtlSec: 3600,
-        exposeDevTokens: true,
         maxUploadBytes: 1024,
         trustProxy: false,
         s3Endpoint: "http://127.0.0.1:9000",
@@ -74,9 +73,11 @@ async function readyDeps(): Promise<Deps> {
         s3SecretKey: "secret",
         port: 8787,
         worker: false,
-        mailDir: null,
         staticDir: null,
         dataDir: null,
+        adminEmail: "admin@example.com",
+        adminPassword: "long-password",
+        adminDisplayName: "Admin",
     };
     const store = createMemoryStore();
     let pathValue: string | null = path.resolve(storageDir);
@@ -92,7 +93,6 @@ async function readyDeps(): Promise<Deps> {
             validate: async () => {},
             seedDefault: false,
         }),
-        mailer: { async send() {} },
         now: () => new Date("2026-06-01T12:00:00.000Z"),
     };
 }

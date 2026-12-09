@@ -1,18 +1,13 @@
 export type CloudKey =
     | "product"
     | "login"
-    | "register"
     | "email"
     | "password"
     | "name"
     | "submitLogin"
-    | "submitRegister"
-    | "haveAccount"
-    | "needAccount"
-    | "verifyHint"
-    | "verifyAction"
-    | "forgot"
-    | "reset"
+    | "loginEnvHint"
+    | "passwordEnvHint"
+    | "invalidCredentials"
     | "logout"
     | "dashboard"
     | "library"
@@ -49,10 +44,7 @@ export type CloudKey =
     | "unlock"
     | "profile"
     | "sessions"
-    | "deleteAccount"
     | "save"
-    | "currentPassword"
-    | "newPassword"
     | "quota"
     | "activity"
     | "backToLibrary"
@@ -145,18 +137,13 @@ export type CloudKey =
 const en: Record<CloudKey, string> = {
     product: "DashBase",
     login: "Sign in",
-    register: "Create account",
     email: "Email",
     password: "Password",
     name: "Name",
     submitLogin: "Sign in",
-    submitRegister: "Create account",
-    haveAccount: "Already have an account? Sign in",
-    needAccount: "New here? Create an account",
-    verifyHint: "The confirmation link is written to the API log. Mail delivery to an inbox is not set up.",
-    verifyAction: "Confirm email",
-    forgot: "Forgot password",
-    reset: "Choose a new password",
+    loginEnvHint: "Use the email and password from DASHBASE_ADMIN_EMAIL and DASHBASE_ADMIN_PASSWORD.",
+    passwordEnvHint: "Change the password by updating DASHBASE_ADMIN_PASSWORD and restarting the app.",
+    invalidCredentials: "Wrong email or password. Check DASHBASE_ADMIN_EMAIL and DASHBASE_ADMIN_PASSWORD.",
     logout: "Sign out",
     dashboard: "Overview",
     library: "Library",
@@ -272,10 +259,7 @@ const en: Record<CloudKey, string> = {
     unlock: "Unlock",
     profile: "Profile",
     sessions: "Sessions",
-    deleteAccount: "Delete account",
     save: "Save",
-    currentPassword: "Current password",
-    newPassword: "New password",
     quota: "Used",
     activity: "Activity",
     backToLibrary: "Back to library",
@@ -302,18 +286,13 @@ const en: Record<CloudKey, string> = {
 const de: Record<CloudKey, string> = {
     product: "DashBase",
     login: "Anmelden",
-    register: "Konto erstellen",
     email: "E-Mail",
     password: "Passwort",
     name: "Name",
     submitLogin: "Anmelden",
-    submitRegister: "Konto erstellen",
-    haveAccount: "Schon ein Konto? Anmelden",
-    needAccount: "Neu hier? Konto erstellen",
-    verifyHint: "Der Bestätigungslink steht in der Ausgabe der API. Ein Postfach-Versand ist nicht eingerichtet.",
-    verifyAction: "E-Mail bestätigen",
-    forgot: "Passwort vergessen",
-    reset: "Neues Passwort wählen",
+    loginEnvHint: "E-Mail und Passwort aus DASHBASE_ADMIN_EMAIL und DASHBASE_ADMIN_PASSWORD verwenden.",
+    passwordEnvHint: "Passwort ändern: DASHBASE_ADMIN_PASSWORD setzen und die App neu starten.",
+    invalidCredentials: "E-Mail oder Passwort falsch. DASHBASE_ADMIN_EMAIL und DASHBASE_ADMIN_PASSWORD prüfen.",
     logout: "Abmelden",
     dashboard: "Übersicht",
     library: "Mediathek",
@@ -429,10 +408,7 @@ const de: Record<CloudKey, string> = {
     unlock: "Freischalten",
     profile: "Profil",
     sessions: "Sitzungen",
-    deleteAccount: "Konto löschen",
     save: "Speichern",
-    currentPassword: "Aktuelles Passwort",
-    newPassword: "Neues Passwort",
     quota: "Belegt",
     activity: "Aktivität",
     backToLibrary: "Zur Mediathek",

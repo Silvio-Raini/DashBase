@@ -1,55 +1,87 @@
 import { serve } from "@hono/node-server";
 import path from "node:path";
+import { ensureAdminUser } from "./admin-user.js";
 import { createApp } from "./app.js";
+import { ConfigError } from "./config-error.js";
 import { loadEnv } from "./env.js";
 import { backfillGps, backfillPosters, backfillRecordedAt, runDueJobs } from "./jobs.js";
-import { createFileMailer } from "./mail.js";
 import { createPostgresStore } from "./store/postgres.js";
 import { createFsStorage } from "./storage/fs.js";
 import { mountStaticSite } from "./static-site.js";
 import { createStoragePathConfig, defaultStoragePath, OBJECT_STORAGE_PATH_KEY } from "./storage-path.js";
 
-const env = loadEnv();
-const store = createPostgresStore(env.databaseUrl);
-const dataRoot = env.dataDir ? path.resolve(env.dataDir) : process.cwd();
-const storagePath = createStoragePathConfig({
-    load: () => store.getInstanceSetting(OBJECT_STORAGE_PATH_KEY),
-    save: (absolutePath) => store.putInstanceSetting(OBJECT_STORAGE_PATH_KEY, absolutePath, new Date().toISOString()),
-    defaultPath: () => defaultStoragePath(dataRoot),
-});
-const deps = {
-    env,
-    store,
-    storage: createFsStorage(() => storagePath.get()),
-    storagePath,
-    mailer: createFileMailer(env.mailDir),
-    now: () => new Date(),
-};
+async function main(): Promise<void> {
+    const env = loadEnv();
+    const store = createPostgresStore(env.databaseUrl);
+    try {
+        await ensureAdminUser(store, env);
+    } catch (err) {
+        const detail = err instanceof Error ? err.message : String(err);
+        throw new ConfigError(
+            [
+                "DashBase cannot start — database connection failed.",
+                "DashBase kann nicht starten — Datenbankverbindung fehlgeschlagen.",
+                "",
+                `DATABASE_URL: ${env.databaseUrl.replace(/:[^:@/]+@/, ":***@")}`,
+                `Detail: ${detail}`,
+                "",
+                "Fix in Coolify → Environment Variables / the Postgres service, then redeploy.",
+                "In Coolify unter „Environment Variables“ bzw. dem Postgres-Dienst prüfen und neu deployen.",
+                "Typical causes: wrong host (use service name `postgres` in compose), wrong password, DB not ready.",
+            ].join("\n"),
+        );
+    }
 
-const seededPath = await storagePath.ensureSeeded();
-await deps.storage.ensureBucket();
-const app = createApp(deps);
-if (env.staticDir) mountStaticSite(app, env.staticDir);
+    const dataRoot = env.dataDir ? path.resolve(env.dataDir) : process.cwd();
+    const storagePath = createStoragePathConfig({
+        load: () => store.getInstanceSetting(OBJECT_STORAGE_PATH_KEY),
+        save: (absolutePath) =>
+            store.putInstanceSetting(OBJECT_STORAGE_PATH_KEY, absolutePath, new Date().toISOString()),
+        defaultPath: () => defaultStoragePath(dataRoot),
+    });
+    const deps = {
+        env,
+        store,
+        storage: createFsStorage(() => storagePath.get()),
+        storagePath,
+        now: () => new Date(),
+    };
 
-serve({ fetch: app.fetch, port: env.port, hostname: "0.0.0.0" }, (info) => {
-    console.log(`DashBase listening on ${info.address}:${info.port}`);
-    if (seededPath) console.log(`object storage path: ${seededPath}`);
-    if (env.staticDir) console.log(`static site: ${env.staticDir}`);
-});
+    const seededPath = await storagePath.ensureSeeded();
+    await deps.storage.ensureBucket();
+    const app = createApp(deps);
+    if (env.staticDir) mountStaticSite(app, env.staticDir);
 
-if (env.worker) {
-    void backfillRecordedAt(deps).catch((err: unknown) => {
-        console.error("recorded-at backfill failed", err instanceof Error ? err.message : "error");
+    serve({ fetch: app.fetch, port: env.port, hostname: "0.0.0.0" }, (info) => {
+        console.log(`DashBase listening on ${info.address}:${info.port}`);
+        if (seededPath) console.log(`object storage path: ${seededPath}`);
+        if (env.staticDir) console.log(`static site: ${env.staticDir}`);
+        console.log(`operator login: ${env.adminEmail}`);
     });
-    void backfillGps(deps).catch((err: unknown) => {
-        console.error("gps backfill failed", err instanceof Error ? err.message : "error");
-    });
-    void backfillPosters(deps).catch((err: unknown) => {
-        console.error("poster backfill failed", err instanceof Error ? err.message : "error");
-    });
-    setInterval(() => {
-        void runDueJobs(deps).catch((err: unknown) => {
-            console.error("worker tick failed", err instanceof Error ? err.message : "error");
+
+    if (env.worker) {
+        void backfillRecordedAt(deps).catch((err: unknown) => {
+            console.error("recorded-at backfill failed", err instanceof Error ? err.message : "error");
         });
-    }, 2000);
+        void backfillGps(deps).catch((err: unknown) => {
+            console.error("gps backfill failed", err instanceof Error ? err.message : "error");
+        });
+        void backfillPosters(deps).catch((err: unknown) => {
+            console.error("poster backfill failed", err instanceof Error ? err.message : "error");
+        });
+        setInterval(() => {
+            void runDueJobs(deps).catch((err: unknown) => {
+                console.error("worker tick failed", err instanceof Error ? err.message : "error");
+            });
+        }, 2000);
+    }
 }
+
+main().catch((err: unknown) => {
+    if (err instanceof ConfigError) {
+        console.error(`\n${err.message}\n`);
+        process.exit(1);
+    }
+    console.error(err instanceof Error ? err.stack ?? err.message : err);
+    process.exit(1);
+});

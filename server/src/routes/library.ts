@@ -31,19 +31,6 @@ export function registerLibrary(app: Hono, deps: Deps): void {
         return c.json({ ok: true });
     });
 
-    app.post("/api/me/password", async (c) => {
-        const body = await readBody(c);
-        const current = stringField(body, "current");
-        const next = stringField(body, "next");
-        if (next.length < 10 || next.length > 200) return jsonError(c, 400, "weak_password");
-        const user = await deps.store.findUserById(userId(c));
-        if (!user) return jsonError(c, 401, "unauthenticated");
-        const { verifyPassword, hashPassword } = await import("../crypto.js");
-        if (!(await verifyPassword(current, user.passwordHash))) return jsonError(c, 401, "invalid_credentials");
-        await deps.store.updateUserPassword(user.id, await hashPassword(next));
-        return c.json({ ok: true });
-    });
-
     app.get("/api/me/sessions", async (c) => {
         const rows = await deps.store.listSessions(userId(c));
         return c.json({
@@ -60,19 +47,6 @@ export function registerLibrary(app: Hono, deps: Deps): void {
     app.delete("/api/me/sessions/:id", async (c) => {
         const ok = await deps.store.revokeSession(userId(c), c.req.param("id"), deps.now().toISOString());
         if (!ok) return jsonError(c, 404, "not_found");
-        return c.json({ ok: true });
-    });
-
-    app.delete("/api/me", async (c) => {
-        const body = await readBody(c);
-        const user = await deps.store.findUserById(userId(c));
-        if (!user) return jsonError(c, 401, "unauthenticated");
-        const { verifyPassword } = await import("../crypto.js");
-        if (!(await verifyPassword(stringField(body, "password"), user.passwordHash)))
-            return jsonError(c, 401, "invalid_credentials");
-        const keys = await deps.store.storageKeysForUser(user.id);
-        for (const key of keys) await deps.storage.delete(key);
-        await deps.store.deleteUser(user.id);
         return c.json({ ok: true });
     });
 

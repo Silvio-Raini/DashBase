@@ -1,74 +1,20 @@
 import { randomUUID } from "node:crypto";
 import type { Hono } from "hono";
-import { hashPassword, hashToken, randomToken, verifyPassword } from "../crypto.js";
+import { hashToken, randomToken } from "../crypto.js";
 import type { Deps } from "../deps.js";
 import { clientIp, jsonError, rateLimit, sessionCookie } from "../http.js";
 
-const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-
 export function registerAuth(app: Hono, deps: Deps): void {
-    app.post("/api/auth/register", async (c) => {
-        if (!allow(c, deps, "register")) return jsonError(c, 429, "rate_limited");
-        const body = await readBody(c);
-        const email = stringField(body, "email").toLowerCase();
-        const password = stringField(body, "password");
-        const displayName = stringField(body, "displayName").slice(0, 80);
-        if (!EMAIL.test(email) || email.length > 320) return jsonError(c, 400, "invalid_email");
-        if (password.length < 10 || password.length > 200) return jsonError(c, 400, "weak_password");
-        const now = deps.now().toISOString();
-        try {
-            const user = await deps.store.insertUser({
-                id: randomUUID(),
-                email,
-                passwordHash: await hashPassword(password),
-                displayName,
-                createdAt: now,
-            });
-            const token = randomToken();
-            const expires = new Date(deps.now().getTime() + 1000 * 60 * 60 * 24).toISOString();
-            await deps.store.insertEmailToken({
-                id: randomUUID(),
-                userId: user.id,
-                purpose: "verify",
-                tokenHash: hashToken(token),
-                expiresAt: expires,
-            });
-            const verificationUrl = `${deps.env.publicOrigin}/cloud.html#/verify?token=${encodeURIComponent(token)}`;
-            await deps.mailer.send({
-                to: email,
-                subject: "DashBase email verification",
-                text: `Open this link to verify the address:\n${verificationUrl}\n`,
-            });
-            return c.json({
-                ok: true,
-                delivery: deps.env.mailDir ? "file" : "log",
-                verificationUrl: deps.env.exposeDevTokens ? verificationUrl : undefined,
-            });
-        } catch (err) {
-            if (err instanceof Error && err.message === "email_taken") return jsonError(c, 409, "email_taken");
-            throw err;
-        }
-    });
-
-    app.post("/api/auth/verify", async (c) => {
-        const body = await readBody(c);
-        const token = stringField(body, "token");
-        if (!token) return jsonError(c, 400, "invalid_token");
-        const taken = await deps.store.takeEmailToken(hashToken(token), "verify", deps.now().toISOString());
-        if (!taken) return jsonError(c, 400, "invalid_token");
-        await deps.store.markUserVerified(taken.userId, deps.now().toISOString());
-        return c.json({ ok: true });
-    });
-
     app.post("/api/auth/login", async (c) => {
         if (!allow(c, deps, "login")) return jsonError(c, 429, "rate_limited");
         const body = await readBody(c);
         const email = stringField(body, "email").toLowerCase();
         const password = stringField(body, "password");
-        const user = await deps.store.findUserByEmail(email);
-        if (!user || !(await verifyPassword(password, user.passwordHash)))
+        if (email !== deps.env.adminEmail || password !== deps.env.adminPassword) {
             return jsonError(c, 401, "invalid_credentials");
-        if (!user.emailVerifiedAt) return jsonError(c, 403, "email_not_verified");
+        }
+        const user = await deps.store.findUserByEmail(deps.env.adminEmail);
+        if (!user) return jsonError(c, 503, "admin_not_ready");
         const token = randomToken();
         const now = deps.now();
         await deps.store.insertSession({
@@ -93,42 +39,6 @@ export function registerAuth(app: Hono, deps: Deps): void {
             if (session) await deps.store.revokeSession(session.userId, session.id, deps.now().toISOString());
         }
         c.header("Set-Cookie", sessionCookie("", deps.env, 0));
-        return c.json({ ok: true });
-    });
-
-    app.post("/api/auth/forgot", async (c) => {
-        if (!allow(c, deps, "forgot")) return jsonError(c, 429, "rate_limited");
-        const body = await readBody(c);
-        const email = stringField(body, "email").toLowerCase();
-        const user = await deps.store.findUserByEmail(email);
-        if (user) {
-            const token = randomToken();
-            await deps.store.insertEmailToken({
-                id: randomUUID(),
-                userId: user.id,
-                purpose: "reset",
-                tokenHash: hashToken(token),
-                expiresAt: new Date(deps.now().getTime() + 1000 * 60 * 30).toISOString(),
-            });
-            const resetUrl = `${deps.env.publicOrigin}/cloud.html#/reset?token=${encodeURIComponent(token)}`;
-            await deps.mailer.send({
-                to: email,
-                subject: "DashBase password reset",
-                text: `Open this link to choose a new password:\n${resetUrl}\n`,
-            });
-            if (deps.env.exposeDevTokens) return c.json({ ok: true, resetUrl });
-        }
-        return c.json({ ok: true });
-    });
-
-    app.post("/api/auth/reset", async (c) => {
-        const body = await readBody(c);
-        const token = stringField(body, "token");
-        const password = stringField(body, "password");
-        if (password.length < 10 || password.length > 200) return jsonError(c, 400, "weak_password");
-        const taken = await deps.store.takeEmailToken(hashToken(token), "reset", deps.now().toISOString());
-        if (!taken) return jsonError(c, 400, "invalid_token");
-        await deps.store.updateUserPassword(taken.userId, await hashPassword(password));
         return c.json({ ok: true });
     });
 }

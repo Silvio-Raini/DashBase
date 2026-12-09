@@ -35,7 +35,6 @@ process can run the same binary later; the job claim is safe across processes.
 
 ## Not finished
 
-- SMTP. Links are logged or written to `DASHBASE_MAIL_DIR`.
 - Server-side GPS extraction. The editor reports a summary only. Full point lists are not stored.
 - Automatic save of every editor annotation. Opening cloud clips creates an editor project that records which assets were opened. Clip export can be uploaded with "Save to library" when the cloud banner is active.
 - A download flag on a share hides the button and sets an inline disposition. It is not DRM.
@@ -47,5 +46,7 @@ process can run the same binary later; the job claim is safe across processes.
 - Assets, trips, notes, projects and shares are looked up with the session user id. A foreign id returns 404.
 - Share pages send `X-Robots-Tag: noindex` and the cloud document is `noindex`.
 - Public share JSON has filename, size and duration. It has no email, storage key or GPS.
-- Account deletion removes object keys, then the user row. Database foreign keys cascade the rest.
-- Rate limits on register, login and password reset are in-memory per process, 10 requests per minute per address.
+- There is one operator identity, bootstrapped from `DASHBASE_ADMIN_EMAIL` /
+  `DASHBASE_ADMIN_PASSWORD`. Self-service registration, email verification and
+  password reset are not offered.
+- Rate limits on login are in-memory per process, 10 requests per minute per address.

@@ -43,12 +43,15 @@ docker compose up -d --build
 Copy `server/.env.example` to `server/.env` if you run the API outside Compose's
 environment. Coolify: [README Coolify Deploy](../README.md#coolify-deploy).
 
-## Mail
+## Login
 
-There is no SMTP transport. Verification and reset links are printed by the API
-and, when `DASHBASE_MAIL_DIR` is set, written to that directory.
-`DASHBASE_DEV_EXPOSE_TOKENS=1` also returns the link in the JSON response so
-local sign-up works without reading the log. Leave that off in production.
+DashBase has a single operator account. Set `DASHBASE_ADMIN_EMAIL` and
+`DASHBASE_ADMIN_PASSWORD` (or the aliases `DASHBASE_EMAIL` /
+`DASHBASE_PASSWORD`) in `server/.env` or the container environment. There is no
+registration, password reset, or email verification. Change the password by
+updating the env var and restarting the API — the bootstrapping step syncs the
+stored hash on every start. Missing or invalid env vars stop the process with a
+plain-language checklist in the log.
 
 ## What the worker does
 

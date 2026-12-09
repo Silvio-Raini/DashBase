@@ -11,14 +11,10 @@ const PRODUCT_PATHS = new Set([
     "/projects",
     "/shares",
     "/login",
-    "/register",
-    "/forgot",
-    "/verify",
-    "/reset",
 ]);
 
 /** Hash routes that may load without a DashBase session. */
-const PUBLIC_PRODUCT_PATHS = new Set(["/login", "/register", "/forgot", "/verify", "/reset"]);
+const PUBLIC_PRODUCT_PATHS = new Set(["/login"]);
 
 let platform: HTMLElement | null = null;
 let appStarted = false;

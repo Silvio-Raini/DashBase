@@ -83,8 +83,15 @@ push to `main`.
    | `DASHBASE_PUBLIC_ORIGIN` or `APP_URL` | `https://your-domain` (no trailing slash) |
    | `DATABASE_URL` | Postgres URL |
    | `DASHBASE_COOKIE_SECRET` | ≥ 32 random characters |
+   | `DASHBASE_ADMIN_EMAIL` | Operator login email (alias: `DASHBASE_EMAIL`) |
+   | `DASHBASE_ADMIN_PASSWORD` | Operator login password, ≥ 8 chars (alias: `DASHBASE_PASSWORD`) |
    | `DASHBASE_TRUST_PROXY` | `1` |
    | `DASHBASE_COOKIE_SECURE` | `1` |
+
+   There is **no registration** and **no email verification**. Sign in with the
+   admin email/password from the environment. If a required variable is missing
+   or invalid, the container exits immediately and prints a bilingual checklist
+   in the Coolify logs (fix under Environment Variables, then redeploy).
 
 4. **Volume:** mount persistent storage at `/app/data` (object files + default
    library path). Back up this volume.

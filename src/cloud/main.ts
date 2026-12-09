@@ -110,14 +110,6 @@ async function render(): Promise<void> {
         await renderShare(decodeURIComponent(path.slice(3)));
         return;
     }
-    if (path === "/verify") {
-        renderVerify(params.get("token") ?? "");
-        return;
-    }
-    if (path === "/reset") {
-        renderReset(params.get("token") ?? "");
-        return;
-    }
     let me: Me | null = null;
     try {
         me = await api<Me>("/api/me");
@@ -128,7 +120,7 @@ async function render(): Promise<void> {
         }
     }
     if (!me) {
-        renderAuth(path === "/register" ? "register" : path === "/forgot" ? "forgot" : "login");
+        renderAuth();
         return;
     }
     const page = path === "/" ? "/dashboard" : path;
@@ -749,6 +741,7 @@ function fillAccountSettings(host: HTMLElement): void {
         .then((me) => {
             if (token !== accountToken) return;
             host.replaceChildren();
+            host.append(text("p", me.email));
             const name = document.createElement("input");
             name.value = me.displayName;
             name.autocomplete = "name";
@@ -764,24 +757,8 @@ function fillAccountSettings(host: HTMLElement): void {
             host.append(
                 text("p", `${ct("quota")}: ${formatBytes(me.storageUsedBytes)} / ${formatBytes(me.storageQuotaBytes)}`),
             );
+            host.append(text("p", ct("passwordEnvHint")));
             host.append(modalButton(ct("logout"), () => void logout()));
-            const current = document.createElement("input");
-            current.type = "password";
-            current.autocomplete = "current-password";
-            const next = document.createElement("input");
-            next.type = "password";
-            next.autocomplete = "new-password";
-            host.append(label(ct("currentPassword"), current), label(ct("newPassword"), next));
-            host.append(
-                modalButton(ct("save"), () => {
-                    void api("/api/me/password", {
-                        method: "POST",
-                        body: JSON.stringify({ current: current.value, next: next.value }),
-                    })
-                        .then(() => fillAccountSettings(host))
-                        .catch((err: unknown) => host.append(text("p", message(err))));
-                }),
-            );
             const sessions = el("div", "");
             host.append(text("p", ct("sessions")), sessions);
             void api<{
@@ -803,24 +780,6 @@ function fillAccountSettings(host: HTMLElement): void {
                     sessions.append(row);
                 }
             });
-            const password = document.createElement("input");
-            password.type = "password";
-            password.autocomplete = "current-password";
-            host.append(label(ct("deleteAccount"), password));
-            host.append(
-                modalButton(
-                    ct("deleteAccount"),
-                    () => {
-                        void api("/api/me", {
-                            method: "DELETE",
-                            body: JSON.stringify({ password: password.value }),
-                        }).then(() => {
-                            location.hash = "/login";
-                        });
-                    },
-                    true,
-                ),
-            );
         })
         .catch((err: unknown) => {
             if (token !== accountToken) return;
@@ -830,74 +789,35 @@ function fillAccountSettings(host: HTMLElement): void {
         });
 }
 
-function renderAuth(mode: "login" | "register" | "forgot"): void {
+function renderAuth(): void {
     const host = must(root);
     host.replaceChildren();
     const card = el("form", "auth");
-    card.append(text("h1", mode === "register" ? ct("register") : mode === "forgot" ? ct("forgot") : ct("login")));
+    card.append(text("h1", ct("login")));
     const email = document.createElement("input");
     email.type = "email";
     email.required = true;
     email.autocomplete = "username";
     const password = document.createElement("input");
     password.type = "password";
-    password.minLength = 10;
-    password.autocomplete = mode === "login" ? "current-password" : "new-password";
-    const name = document.createElement("input");
-    name.autocomplete = "name";
-    if (mode === "register") card.append(label(ct("name"), name));
-    card.append(label(ct("email"), email));
-    if (mode !== "forgot") card.append(label(ct("password"), password));
-    const note = text("p", "");
+    password.minLength = 8;
+    password.required = true;
+    password.autocomplete = "current-password";
+    card.append(label(ct("email"), email), label(ct("password"), password));
+    const note = text("p", ct("loginEnvHint"));
     card.append(note);
     card.addEventListener("submit", (event) => {
         event.preventDefault();
-        void submitAuth(mode, email.value, password.value, name.value, note);
+        void submitAuth(email.value, password.value, note);
     });
-    card.append(
-        el(
-            "button",
-            "button",
-            mode === "register" ? ct("submitRegister") : mode === "forgot" ? ct("reset") : ct("submitLogin"),
-        ),
-    );
+    card.append(el("button", "button", ct("submitLogin")));
     const last = card.lastElementChild;
     if (last instanceof HTMLButtonElement) last.type = "submit";
-    if (mode === "login") {
-        card.append(link("#/register", ct("needAccount")), link("#/forgot", ct("forgot")));
-    } else {
-        card.append(link("#/login", ct("haveAccount")));
-    }
     host.append(card);
 }
 
-async function submitAuth(
-    mode: "login" | "register" | "forgot",
-    email: string,
-    password: string,
-    name: string,
-    note: HTMLElement,
-): Promise<void> {
+async function submitAuth(email: string, password: string, note: HTMLElement): Promise<void> {
     try {
-        if (mode === "register") {
-            const result = await api<{ verificationUrl?: string }>("/api/auth/register", {
-                method: "POST",
-                body: JSON.stringify({ email, password, displayName: name }),
-            });
-            note.textContent = ct("verifyHint");
-            if (result.verificationUrl)
-                note.append(link(result.verificationUrl.replace(/^.*#/, "#"), ct("verifyAction")));
-            return;
-        }
-        if (mode === "forgot") {
-            const result = await api<{ resetUrl?: string }>("/api/auth/forgot", {
-                method: "POST",
-                body: JSON.stringify({ email }),
-            });
-            note.textContent = ct("verifyHint");
-            if (result.resetUrl) note.append(link(result.resetUrl.replace(/^.*#/, "#"), ct("reset")));
-            return;
-        }
         await api("/api/auth/login", {
             method: "POST",
             body: JSON.stringify({ email, password }),
@@ -906,45 +826,6 @@ async function submitAuth(
     } catch (err) {
         note.textContent = message(err);
     }
-}
-
-function renderVerify(token: string): void {
-    const host = must(root);
-    host.replaceChildren();
-    const card = el("section", "auth");
-    card.append(text("h1", ct("verifyAction")));
-    void api("/api/auth/verify", {
-        method: "POST",
-        body: JSON.stringify({ token }),
-    })
-        .then(() => {
-            card.append(link("#/login", ct("login")));
-        })
-        .catch((err: unknown) => card.append(text("p", message(err))));
-    host.append(card);
-}
-
-function renderReset(token: string): void {
-    const host = must(root);
-    host.replaceChildren();
-    const form = el("form", "auth");
-    const password = document.createElement("input");
-    password.type = "password";
-    password.minLength = 10;
-    form.append(text("h1", ct("reset")), label(ct("newPassword"), password));
-    form.addEventListener("submit", (event) => {
-        event.preventDefault();
-        void api("/api/auth/reset", {
-            method: "POST",
-            body: JSON.stringify({ token, password: password.value }),
-        }).then(() => {
-            location.hash = "/login";
-        });
-    });
-    const submit = el("button", "button", ct("save"));
-    if (submit instanceof HTMLButtonElement) submit.type = "submit";
-    form.append(submit);
-    host.append(form);
 }
 
 async function renderShare(token: string): Promise<void> {
@@ -1077,7 +958,10 @@ const embeddedRoot = document.querySelector<HTMLElement>("#app");
 if (embeddedRoot) startCloudApp(embeddedRoot, { standalone: true });
 
 function message(err: unknown): string {
-    if (err instanceof ApiError) return err.code;
+    if (err instanceof ApiError) {
+        if (err.code === "invalid_credentials") return ct("invalidCredentials");
+        return err.code;
+    }
     return ct("error");
 }
 
