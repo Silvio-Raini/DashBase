@@ -777,6 +777,11 @@ export const zhDict = {
     "export.approve.error.tooShort": "剪辑太短，无法发布——请稍微延长一些。",
     "export.approve.error.description": "请先添加描述，再发布剪辑。",
     "export.approve.error.generic": "无法发布此剪辑——请重试。",
+    "export.download.original": "Original", // TODO i18n:
+    "export.download.custom": "Custom",
+    "export.download.originalNote": "Downloads the approved cut at its original quality.",
+    "export.trim.clear": "Remove cut",
+    "export.trim.cleared": "The cut is gone. Everywhere shows the whole recording again.",
     "export.download": "下载片段",
     // TODO i18n:
     "export.saveToLibrary": "Save to library",

@@ -557,7 +557,7 @@ function mediaCard(asset: Asset, view: "grid" | "list"): HTMLElement {
                 location.hash = `/library?assets=${encodeURIComponent(asset.id)}`;
             }),
             iconAction(ct("download"), ICONS.download, () => {
-                location.href = `/api/assets/${asset.id}/content?download=1`;
+                location.hash = `/library?assets=${encodeURIComponent(asset.id)}&download=1`;
             }),
             iconAction(ct("editDetails"), ICONS.pencil, () => {
                 void editDetails(card, asset);
@@ -832,7 +832,13 @@ async function renderShare(token: string): Promise<void> {
             passwordRequired?: boolean;
             share?: {
                 allowDownload: boolean;
-                assets: { id: string; filename: string; contentType: string }[];
+                assets: {
+                    id: string;
+                    filename: string;
+                    contentType: string;
+                    trimStartSec?: number | null;
+                    trimEndSec?: number | null;
+                }[];
             };
         }>(`/api/public/shares/${encodeURIComponent(token)}`);
         if (data.passwordRequired) {
@@ -855,6 +861,20 @@ async function renderShare(token: string): Promise<void> {
                     video.controls = true;
                     video.playsInline = true;
                     video.src = `/api/public/shares/${encodeURIComponent(token)}/assets/${asset.id}`;
+                    const start = asset.trimStartSec;
+                    const end = asset.trimEndSec;
+                    if (start != null && end != null && end - start >= 0.2) {
+                        const clamp = (): void => {
+                            if (video.currentTime < start - 0.05) video.currentTime = start;
+                            if (video.currentTime > end) {
+                                video.currentTime = end;
+                                video.pause();
+                            }
+                        };
+                        video.addEventListener("loadedmetadata", clamp);
+                        video.addEventListener("timeupdate", clamp);
+                        video.addEventListener("seeked", clamp);
+                    }
                     page.append(text("h2", asset.filename), video);
                 } else {
                     page.append(text("p", asset.filename));

@@ -1,26 +1,24 @@
 import { applyRegroup } from "../ui/apply-regroup.js";
-import { setCloudApprove, setCloudApproveBlocked, setCloudSaveSuppressed } from "../ui/cloud-approve.js";
+import { type CloudApproveRequest, setCloudApprove, setCloudDownload } from "../ui/cloud-approve.js";
 import { openCloudTrip } from "../ui/cloud-trip-open.js";
 import { dom } from "../ui/dom.js";
-import { notifyExportStateChanged } from "../ui/export-state.js";
+import { exportPanelState, notifyExportStateChanged, openExportMode } from "../ui/export-state.js";
 import { ingestFiles } from "../ui/ingest.js";
 import { pausePlayback } from "../ui/playback-pause.js";
 import { activeTrip, state } from "../ui/state.js";
 import { hideTripPreparation, showTripPreparation, updateTripPreparationProgress } from "../ui/trip-preparation.js";
-import type { Channel } from "../parsers/types.js";
 import { isRemoteSource, remoteSourceUrl, sourceByteSize } from "../remote-source.js";
-import { activeBlurRegions } from "../ui/blur-regions-state.js";
 import { tripAllCandidates, type VideoCandidate } from "../trips.js";
 import type { I18nKey } from "../i18n/keys.js";
 import { createLogger } from "../log.js";
 import { ApiError, api } from "./api.js";
-import { cloudBlurBoxes } from "./cloud-blur.js";
 import { applyCloudEvents } from "./cloud-events.js";
-import { clipTripEvents, clipTripGpsPoints, hydrateCloudGps } from "./cloud-gps.js";
+import { clipTripEvents, hydrateCloudGps } from "./cloud-gps.js";
 import { applyCloudPosters, buildCloudSession, canStreamCloudSession, cloudStreamUrl } from "./cloud-session.js";
 import { applyCloudMarkers, bindCloudMarkerSync, clearCloudMarkerSync, serializeTripMarkers } from "./cloud-markers.js";
 import { downloadCloudAsset } from "./cloud-opfs.js";
 import { ct } from "./copy.js";
+import { listPlaylists, type Playlist } from "./playlists.js";
 import { setDashbaseExportSink } from "./export-sink.js";
 import { hideLibraryDetailRail, showLibraryDetailRail } from "./library-detail-rail.js";
 import { hidePendingRail, showPendingRail as paintPendingRail } from "./pending-rail.js";
@@ -80,8 +78,8 @@ export function hideCloudEditorChrome(): void {
     openedKey = "";
     openedFile = null;
     setCloudApprove(null);
-    setCloudApproveBlocked(false);
-    setCloudSaveSuppressed(false);
+    setCloudDownload(null);
+    clearPlaybackWindow();
     clearCloudMarkerSync();
     hidePendingRail();
     hideLibraryDetailRail();
@@ -105,8 +103,8 @@ export function resetCloudEditor(): void {
     openedKey = "";
     openedFile = null;
     setCloudApprove(null);
-    setCloudApproveBlocked(false);
-    setCloudSaveSuppressed(false);
+    setCloudDownload(null);
+    clearPlaybackWindow();
     silenceEditorVideos();
     hideTripPreparation();
     clearCloudMarkerSync();
@@ -125,9 +123,7 @@ function silenceEditorVideos(): void {
 /** Lists pending recordings in the editor sidebar. Returns the recording to open. */
 export function showPendingRail(preferred: string | null): Promise<string | null> {
     return paintPendingRail(preferred, {
-        onDescribed: (id, description) => {
-            if (openedKey !== id) return;
-            setCloudApproveBlocked(description.trim().length === 0);
+        onDescribed: () => {
             notifyExportStateChanged();
         },
         onRemoved: (id) => {
@@ -180,6 +176,7 @@ export async function activateCloudEditor(assetIds: string[]): Promise<void> {
             const live = await api<{ asset: AssetMeta }>(`/api/assets/${expanded[0]}`);
             if (stillOpen()) {
                 bindApprove(live.asset, status);
+                finishCloudChrome(live.asset);
                 bindCloudMarkerSync(live.asset.id, live.asset.overlay);
             }
         } catch {
@@ -212,6 +209,7 @@ export async function activateCloudEditor(assetIds: string[]): Promise<void> {
             applyRegroup([]);
             return;
         }
+        finishCloudChrome(first.asset);
         bindCloudMarkerSync(first.asset.id, first.asset.overlay);
         applyCloudMarkers(first.asset.overlay);
         applyCloudEvents(first.asset.overlay, activeTrip());
@@ -256,77 +254,211 @@ async function expandChannelAssets(assetIds: string[]): Promise<string[]> {
 
 function bindApprove(asset: AssetMeta, status: HTMLElement): void {
     const pending = asset.reviewStatus === "pending" && asset.kind === "original" && asset.status === "ready";
+    rememberCut(asset);
+    bindPlaybackWindow(asset);
     if (!pending) {
         setCloudApprove(null);
-        setCloudApproveBlocked(false);
-        setCloudSaveSuppressed(asset.reviewStatus === "approved");
+        if (asset.reviewStatus === "approved") bindDownload(asset);
+        else setCloudDownload(null);
         return;
     }
-    const missing = !(asset.description ?? "").trim();
-    setCloudSaveSuppressed(false);
-    setCloudApproveBlocked(missing);
-    if (!missing) status.textContent = "";
-    setCloudApprove(async (range) => {
-        const trip = activeTrip();
-        const markers = trip ? serializeTripMarkers(trip) : [];
-        status.textContent = ct("approve");
-        try {
-            // Fresh description: Freischalten may run right after the describe dialog.
-            const live = await api<{ asset: AssetMeta }>(`/api/assets/${asset.id}`);
-            const description = (live.asset.description ?? asset.description ?? "").trim();
+    setCloudDownload(null);
+    status.textContent = "";
+    const fields: { description?: HTMLTextAreaElement; keywords?: HTMLInputElement; playlists?: Set<string> } = {};
+    setCloudApprove(
+        async (range) => {
+            const trip = activeTrip();
+            const markers = trip ? serializeTripMarkers(trip) : [];
+            const description = (fields.description?.value ?? asset.description ?? "").trim();
+            status.textContent = ct("approve");
             if (!description) {
-                setCloudApproveBlocked(true);
-                status.textContent = ct("descriptionRequired");
-                throw new Error(ct("descriptionRequired"));
+                status.textContent = "";
+                const { notify } = await import("../ui/notifications.js");
+                notify({ severity: "error", messageKey: "export.approve.error.description" });
+                return;
             }
-            // Trimmed stream-copies drop embedded GPS; send the trip track so
-            // the library export keeps the route the reviewer already saw.
             const endSec = range.endSec ?? trip?.durationSec ?? null;
-            const points = trip ? clipTripGpsPoints(trip, range.startSec, endSec) : [];
             const events = trip ? clipTripEvents(trip, range.startSec, endSec) : [];
-            // The server cuts every camera of the capture; each gets its own zones.
-            const blurByChannel: Partial<Record<Channel, unknown[]>> = {};
-            if (trip) {
-                const regions = activeBlurRegions();
-                for (const channel of new Set(regions.map((region) => region.channel))) {
-                    blurByChannel[channel] = cloudBlurBoxes(
-                        regions,
-                        channel,
-                        range.startSec,
-                        endSec ?? trip.durationSec,
-                    );
+            try {
+                await api(`/api/assets/${asset.id}/approve`, {
+                    method: "POST",
+                    body: JSON.stringify({
+                        description,
+                        keywords: splitKeywords(fields.keywords?.value ?? ""),
+                        playlistIds: [...(fields.playlists ?? [])],
+                        startSec: range.startSec,
+                        endSec,
+                        overlay: { trimStartSec: range.startSec, trimEndSec: endSec, markers, events },
+                    }),
+                });
+            } catch (err: unknown) {
+                const messageKey = approveErrorKey(err);
+                log.warn("approve failed", {
+                    status: err instanceof ApiError ? err.status : null,
+                    code: err instanceof ApiError ? err.code : err instanceof Error ? err.message : "error",
+                });
+                status.textContent = "";
+                const { notify } = await import("../ui/notifications.js");
+                notify({ severity: "error", messageKey });
+                if (messageKey === "export.approve.error.alreadyApproved") {
+                    setCloudApprove(null);
+                    location.hash = "/library";
                 }
+                return;
             }
-            await api(`/api/assets/${asset.id}/approve`, {
-                method: "POST",
-                body: JSON.stringify({
-                    description,
-                    startSec: range.startSec,
-                    endSec,
-                    overlay: { trimStartSec: range.startSec, trimEndSec: endSec, markers, events },
-                    points,
-                    blurByChannel,
-                }),
-            });
-        } catch (err: unknown) {
-            const messageKey = approveErrorKey(err);
-            log.warn("approve failed", {
-                status: err instanceof ApiError ? err.status : null,
-                code: err instanceof ApiError ? err.code : err instanceof Error ? err.message : "error",
-            });
-            status.textContent = "";
-            const { notify } = await import("../ui/notifications.js");
-            notify({ severity: "error", messageKey });
-            if (messageKey === "export.approve.error.alreadyApproved") {
-                setCloudApprove(null);
-                location.hash = "/library";
-            }
-            return;
-        }
-        setCloudApprove(null);
-        setCloudApproveBlocked(false);
-        location.hash = "/library";
+            setCloudApprove(null);
+            location.hash = "/library";
+        },
+        (host) => renderApproveForm(asset, host, fields),
+    );
+}
+
+/** Applies the stored cut once the trip timeline exists, then opens a requested download. */
+function finishCloudChrome(asset: AssetMeta): void {
+    const trip = activeTrip();
+    if (trip && !exportPanelState.range) {
+        exportPanelState.range = { startTripSec: 0, endTripSec: trip.timeline.contentDurationSec };
+    }
+    rememberCut(asset);
+    bindPlaybackWindow(asset);
+    if (downloadRequested()) openExportMode();
+    notifyExportStateChanged();
+}
+
+function bindDownload(asset: AssetMeta): void {
+    const cut = storedCut(asset);
+    setCloudDownload(
+        {
+            original: () => {
+                location.href = `/api/assets/${asset.id}/content?download=1`;
+            },
+            cut,
+            saveCut: (request) => saveCut(asset.id, request),
+        },
+        downloadModeRequested(),
+    );
+    if (downloadRequested()) openExportMode();
+}
+
+function downloadRequested(): boolean {
+    return new URLSearchParams(location.hash.split("?")[1] ?? "").get("download") === "1";
+}
+
+function downloadModeRequested(): "original" | "custom" {
+    return new URLSearchParams(location.hash.split("?")[1] ?? "").get("mode") === "custom" ? "custom" : "original";
+}
+
+function storedCut(asset: AssetMeta): CloudApproveRequest | null {
+    const start = asset.overlay?.trimStartSec ?? 0;
+    const end = asset.overlay?.trimEndSec;
+    if (end == null || end - start < 0.2) return null;
+    const duration = asset.durationSec;
+    if (duration != null && start <= 0.05 && end >= duration - 0.05) return null;
+    return { startSec: start, endSec: end };
+}
+
+function rememberCut(asset: AssetMeta): void {
+    const cut = storedCut(asset);
+    if (!cut || !exportPanelState.range) return;
+    exportPanelState.range.startTripSec = cut.startSec;
+    exportPanelState.range.endTripSec = cut.endSec ?? exportPanelState.range.endTripSec;
+}
+
+async function saveCut(assetId: string, request: CloudApproveRequest): Promise<void> {
+    await api(`/api/assets/${assetId}/trim`, {
+        method: "POST",
+        body: JSON.stringify({ startSec: request.startSec, endSec: request.endSec }),
     });
+}
+
+function splitKeywords(value: string): string[] {
+    return value
+        .split(",")
+        .map((name) => name.trim())
+        .filter(Boolean);
+}
+
+function renderApproveForm(
+    asset: AssetMeta,
+    host: HTMLElement,
+    fields: { description?: HTMLTextAreaElement; keywords?: HTMLInputElement; playlists?: Set<string> },
+): void {
+    const description = document.createElement("textarea");
+    description.className = "dashbase-describe-form";
+    description.rows = 4;
+    description.maxLength = 4000;
+    description.placeholder = ct("description");
+    description.value = asset.description ?? "";
+    const keywords = document.createElement("input");
+    keywords.placeholder = ct("keywordsHint");
+    const playlists = document.createElement("div");
+    playlists.className = "dashbase-library-detail-playlists";
+    fields.description = description;
+    fields.keywords = keywords;
+    fields.playlists = new Set<string>();
+    host.append(description, keywords, playlists);
+    void api<{ asset: AssetMeta & { tags?: string[] } }>(`/api/assets/${asset.id}`)
+        .then((loaded) => {
+            description.value = loaded.asset.description ?? "";
+            keywords.value = (loaded.asset.tags ?? []).join(", ");
+        })
+        .catch(() => undefined);
+    void listPlaylists()
+        .then((listed) => paintApprovePlaylists(playlists, listed, fields.playlists ?? new Set()))
+        .catch(() => undefined);
+}
+
+function paintApprovePlaylists(host: HTMLElement, listed: Playlist[], selected: Set<string>): void {
+    host.replaceChildren();
+    if (listed.length === 0) return;
+    const label = document.createElement("p");
+    label.className = "export-panel__note";
+    label.textContent = ct("addToPlaylist");
+    host.append(label);
+    for (const playlist of listed) {
+        const row = document.createElement("label");
+        row.className = "export-panel__checkbox";
+        const box = document.createElement("input");
+        box.type = "checkbox";
+        box.addEventListener("change", () => {
+            if (box.checked) selected.add(playlist.id);
+            else selected.delete(playlist.id);
+        });
+        row.append(box, document.createTextNode(playlist.name));
+        host.append(row);
+    }
+}
+
+let playbackWindow: { start: number; end: number } | null = null;
+let playbackListener: (() => void) | null = null;
+
+function bindPlaybackWindow(asset: AssetMeta): void {
+    clearPlaybackWindow();
+    const cut = storedCut(asset);
+    if (!cut || cut.endSec == null) return;
+    playbackWindow = { start: cut.startSec, end: cut.endSec };
+    const video = dom.player;
+    const clamp = (): void => {
+        const window = playbackWindow;
+        if (!window || state.exportModeOpen) return;
+        if (video.currentTime < window.start - 0.05) video.currentTime = window.start;
+        if (video.currentTime > window.end) {
+            video.currentTime = window.end;
+            video.pause();
+        }
+    };
+    playbackListener = clamp;
+    video.addEventListener("timeupdate", clamp);
+    video.addEventListener("seeked", clamp);
+}
+
+function clearPlaybackWindow(): void {
+    if (playbackListener) {
+        dom.player.removeEventListener("timeupdate", playbackListener);
+        dom.player.removeEventListener("seeked", playbackListener);
+    }
+    playbackListener = null;
+    playbackWindow = null;
 }
 
 /**

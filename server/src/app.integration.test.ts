@@ -281,32 +281,15 @@ describe("cloud API", () => {
             }),
         });
         expect(approved.status).toBe(200);
+        const approvedBody = (await approved.json()) as { asset: { id: string; kind: string } };
+        expect(approvedBody.asset).toMatchObject({ id: upload.assetId, kind: "original" });
         const library = await app.request("/api/assets?surface=library", { headers: origin({ cookie }) });
         const libraryBody = (await library.json()) as {
             assets: { id: string; filename: string; kind: string; description: string; hasGps: boolean }[];
         };
-        expect(libraryBody.assets.map((asset) => asset.kind)).toEqual(["export"]);
-        const exported = await bag.store.getAssetById(libraryBody.assets[0]!.id);
-        expect(exported?.status).toBe("processing");
-        // The upload's ingest job would probe media; only the render job matters here.
-        const ingest = await bag.store.claimJob("test", "2100-01-01T00:00:00.000Z");
-        expect(ingest?.kind).toBe("ingest");
-        await bag.store.finishJob(ingest!.id, "2100-01-01T00:00:00.000Z");
-        await runDueJobs(bag, 5);
-        const rendered = await bag.store.getAssetById(libraryBody.assets[0]!.id);
-        expect(rendered?.status).toBe("ready");
-        expect(rendered?.byteSize).toBe(8);
+        expect(libraryBody.assets.map((asset) => asset.kind)).toEqual(["original"]);
         expect(libraryBody.assets[0]?.description).toBe("Stadt");
-        expect(libraryBody.assets[0]?.hasGps).toBe(true);
-        const gps = await app.request(`/api/assets/${libraryBody.assets[0]!.id}/gps`, {
-            headers: origin({ cookie }),
-        });
-        expect(gps.status).toBe(200);
-        const gpsBody = (await gps.json()) as { points: { lat: number; lon: number; t: number }[] };
-        expect(gpsBody.points).toEqual([
-            { lat: 52.5, lon: 13.4, t: 0 },
-            { lat: 52.51, lon: 13.41, t: 5 },
-        ]);
+        expect(await bag.store.claimJob("test", "2100-01-01T00:00:00.000Z")).toMatchObject({ kind: "ingest" });
         const patched = await app.request(`/api/assets/${libraryBody.assets[0]!.id}`, {
             method: "PATCH",
             headers: origin({ cookie }),
@@ -447,72 +430,49 @@ describe("cloud API", () => {
         const app = createApp(bag);
         const cookie = await sessionCookie(bag, app);
         const { front, rear } = await frontAndRear(bag);
-        const rearBox = { startSec: 0, endSec: 2, x: 0.1, y: 0.1, w: 0.2, h: 0.2, style: "blur" };
         const approved = await app.request(`/api/assets/${front}/approve`, {
             method: "POST",
             headers: origin({ cookie }),
-            body: JSON.stringify({ startSec: 2, endSec: 8, blurByChannel: { rear: [rearBox] } }),
+            body: JSON.stringify({ startSec: 2, endSec: 8 }),
         });
         expect(approved.status).toBe(200);
         const primary = ((await approved.json()) as { asset: { id: string; channel: string } }).asset;
-        expect(primary.channel).toBe("front");
+        expect(primary).toMatchObject({ id: front, channel: "front" });
         expect(await listIds(app, cookie, "surface=pending")).toEqual([]);
-        expect(await listIds(app, cookie, "surface=library")).toEqual([primary.id]);
+        expect(await listIds(app, cookie, "surface=library")).toEqual([front]);
         const summary = await app.request("/api/me/summary", { headers: origin({ cookie }) });
         expect(((await summary.json()) as { videos: number }).videos).toBe(1);
-
-        const renders: { channel: string | null; blur: unknown[]; endSec: number | null }[] = [];
-        for (let job = await bag.store.claimJob("test", "2100-01-01T00:00:00.000Z"); job; ) {
-            const clip = await bag.store.getAssetById(job.assetId);
-            const payload = job.payload as { blur: unknown[]; endSec: number | null };
-            renders.push({ channel: clip?.channel ?? null, blur: payload.blur, endSec: payload.endSec });
-            await bag.store.finishJob(job.id, "2100-01-01T00:00:00.000Z");
-            job = await bag.store.claimJob("test", "2100-01-01T00:00:00.000Z");
-        }
-        expect(renders.map((render) => render.channel).sort()).toEqual(["front", "rear"]);
-        expect(renders.find((render) => render.channel === "rear")?.blur).toHaveLength(1);
-        expect(renders.find((render) => render.channel === "front")?.blur).toHaveLength(0);
-        expect(renders.every((render) => render.endSec === 8)).toBe(true);
-
-        const clips = await bag.store.listAssets((await bag.store.findUserByEmail(ADMIN_EMAIL))!.id, {
-            kind: "export",
-        });
-        for (const clip of clips) await bag.store.updateAsset(clip.id, { status: "ready" }, bag.now().toISOString());
-        const channels = await app.request(`/api/assets/${primary.id}/channels`, { headers: origin({ cookie }) });
+        expect(await bag.store.claimJob("test", "2100-01-01T00:00:00.000Z")).toBeNull();
+        const stored = await bag.store.getAssetById(rear);
+        expect(stored?.reviewStatus).toBe("approved");
+        expect(stored?.overlay).toMatchObject({ trimStartSec: 2, trimEndSec: 8 });
+        const channels = await app.request(`/api/assets/${front}/channels`, { headers: origin({ cookie }) });
         const channelBody = (await channels.json()) as { assets: { channel: string; kind: string }[] };
         expect(channelBody.assets.map((asset) => [asset.channel, asset.kind])).toEqual([
-            ["front", "export"],
-            ["rear", "export"],
+            ["front", "original"],
+            ["rear", "original"],
         ]);
-        const removed = await app.request(`/api/assets/${primary.id}`, {
+        const cleared = await app.request(`/api/assets/${front}/trim`, {
+            method: "POST",
+            headers: origin({ cookie }),
+            body: JSON.stringify({ clear: true }),
+        });
+        expect(cleared.status).toBe(200);
+        expect((await bag.store.getAssetById(rear))?.overlay).toMatchObject({ trimEndSec: null });
+        const removed = await app.request(`/api/assets/${front}`, {
             method: "DELETE",
             headers: origin({ cookie }),
         });
         expect(removed.status).toBe(200);
         expect(await bag.store.getAssetById(rear)).toBeNull();
-        expect(await listIds(app, cookie, "kind=export")).toEqual([]);
     });
 
     it("joins a camera left pending to the capture's earlier approval", async () => {
         const bag = await readyDeps();
         const app = createApp(bag);
         const cookie = await sessionCookie(bag, app);
-        const { userId: owner, front, rear } = await frontAndRear(bag);
-        const at = bag.now().toISOString();
-        const legacy = "00000000-0000-4000-8000-0000000000e1";
-        await bag.store.insertAsset({
-            id: legacy,
-            userId: owner,
-            filename: "2026_0601_120000_F.MP4",
-            contentType: "video/mp4",
-            byteSize: 8,
-            storageKey: `users/${owner}/assets/${legacy}/clip.mp4`,
-            kind: "export",
-            parentAssetId: front,
-            createdAt: at,
-        });
-        await bag.store.updateAsset(legacy, { status: "ready", reviewStatus: "approved", channel: "front" }, at);
-        await bag.store.updateAsset(front, { reviewStatus: "approved" }, at);
+        const { front, rear } = await frontAndRear(bag);
+        await bag.store.updateAsset(front, { reviewStatus: "approved" }, bag.now().toISOString());
         expect(await listIds(app, cookie, "surface=pending")).toEqual([rear]);
 
         const approved = await app.request(`/api/assets/${rear}/approve`, {
@@ -521,9 +481,9 @@ describe("cloud API", () => {
             body: JSON.stringify({}),
         });
         expect(approved.status).toBe(200);
-        const rearClip = ((await approved.json()) as { asset: { id: string; batchId: string } }).asset;
-        expect((await bag.store.getAssetById(legacy))?.batchId).toBe(rearClip.batchId);
+        expect((await bag.store.getAssetById(front))?.reviewStatus).toBe("approved");
+        expect((await bag.store.getAssetById(rear))?.reviewStatus).toBe("approved");
         expect(await listIds(app, cookie, "surface=pending")).toEqual([]);
-        expect(await listIds(app, cookie, "surface=library")).toEqual([legacy]);
+        expect(await listIds(app, cookie, "surface=library")).toEqual([front]);
     });
 });

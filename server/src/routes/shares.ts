@@ -117,6 +117,8 @@ async function publicView(deps: Deps, share: ShareRow) {
             contentType: asset.contentType,
             byteSize: asset.byteSize,
             durationSec: asset.durationSec,
+            trimStartSec: trimBound(asset, "trimStartSec"),
+            trimEndSec: trimBound(asset, "trimEndSec"),
             hasPoster: Boolean(asset.posterStorageKey),
         })),
     };
@@ -161,4 +163,11 @@ function stringField(body: Record<string, unknown>, key: string): string {
 
 function stringOrNull(value: unknown): string | null {
     return typeof value === "string" && value ? value : null;
+}
+
+function trimBound(asset: AssetRow, key: "trimStartSec" | "trimEndSec"): number | null {
+    const overlay = asset.overlay;
+    if (!overlay || typeof overlay !== "object" || Array.isArray(overlay)) return null;
+    const value = (overlay as Record<string, unknown>)[key];
+    return typeof value === "number" && Number.isFinite(value) ? value : null;
 }

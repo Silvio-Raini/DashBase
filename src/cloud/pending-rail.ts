@@ -1,4 +1,3 @@
-import { takeCloudApproveAfterDescribe, setCloudApprovePrompt } from "../ui/cloud-approve.js";
 import { syncEmptyState } from "../ui/empty-state.js";
 import { ApiError, api } from "./api.js";
 import { ct, formatBytes } from "./copy.js";
@@ -26,7 +25,6 @@ let currentId: string | null = null;
 export function hidePendingRail(): void {
     document.body.classList.remove("dashbase-pending");
     document.getElementById("dashbase-pending-list")?.remove();
-    setCloudApprovePrompt(null);
     currentId = null;
 }
 
@@ -43,10 +41,6 @@ export async function showPendingRail(preferred: string | null, nextHooks: RailH
     // the map, must not highlight a different row.
     currentId = preferred ? preferredListed : (ready?.id ?? null);
     paint();
-    setCloudApprovePrompt(() => {
-        const id = currentId ?? preferredListed ?? preferred;
-        if (id) openDescribe(id);
-    });
     // Only ready clips open in the editor; failed ones stay selectable in the list.
     const selected = currentId ? listed.find((asset) => asset.id === currentId) : null;
     return selected?.status === "ready" ? selected.id : null;
@@ -253,15 +247,9 @@ function openDescribe(id: string): void {
     const close = (): void => {
         if (modal) modal.hidden = true;
     };
-    cancel.addEventListener("click", () => {
-        takeCloudApproveAfterDescribe();
-        close();
-    });
+    cancel.addEventListener("click", close);
     modal.onclick = (event) => {
-        if (event.target === modal) {
-            takeCloudApproveAfterDescribe();
-            close();
-        }
+        if (event.target === modal) close();
     };
     void api<{ asset: PendingAsset & { tags?: string[] } }>(`/api/assets/${id}`)
         .then((loaded) => {
@@ -305,8 +293,6 @@ async function persistDescription(
         hooks?.onDescribed(id, text);
         paint();
         close();
-        const resume = takeCloudApproveAfterDescribe();
-        if (resume) await resume();
     } catch (err: unknown) {
         note.textContent = err instanceof ApiError ? err.code : ct("error");
     } finally {

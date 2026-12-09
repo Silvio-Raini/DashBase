@@ -781,6 +781,11 @@ export const plDict = {
     "export.approve.error.tooShort": "Ten klip jest za krótki do zatwierdzenia — wydłuż go trochę.",
     "export.approve.error.description": "Najpierw dodaj opis, potem zatwierdź klip.",
     "export.approve.error.generic": "Nie udało się zatwierdzić klipu — spróbuj ponownie.",
+    "export.download.original": "Original", // TODO i18n:
+    "export.download.custom": "Custom",
+    "export.download.originalNote": "Downloads the approved cut at its original quality.",
+    "export.trim.clear": "Remove cut",
+    "export.trim.cleared": "The cut is gone. Everywhere shows the whole recording again.",
     "export.download": "Pobierz fragment",
     // TODO i18n:
     "export.saveToLibrary": "Save to library",

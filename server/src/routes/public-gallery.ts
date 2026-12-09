@@ -1,4 +1,5 @@
 import type { Context, Hono } from "hono";
+import { collapseCaptureGroups } from "../capture-groups.js";
 import type { Deps } from "../deps.js";
 import { jsonError } from "../http.js";
 import type { AssetRow, CollectionRow } from "../store/types.js";
@@ -12,7 +13,7 @@ export function registerPublicGallery(app: Hono, deps: Deps): void {
             deps.store.listPublicPlaylists(),
         ]);
         return c.json({
-            videos: videos.map(presentPublicVideo),
+            videos: collapseCaptureGroups(videos).map(presentPublicVideo),
             playlists: playlists.map(presentPublicPlaylist),
         });
     });
@@ -39,7 +40,7 @@ export function registerPublicGallery(app: Hono, deps: Deps): void {
         const videos = await deps.store.listPublicPlaylistAssets(playlist.id);
         return c.json({
             playlist: presentPublicPlaylist(playlist),
-            videos: videos.map(presentPublicVideo),
+            videos: collapseCaptureGroups(videos).map(presentPublicVideo),
         });
     });
 }
@@ -87,6 +88,8 @@ function presentPublicVideo(asset: AssetRow) {
         contentType: asset.contentType,
         byteSize: asset.byteSize,
         durationSec: asset.durationSec,
+        trimStartSec: trimBound(asset, "trimStartSec"),
+        trimEndSec: trimBound(asset, "trimEndSec"),
         recordedAt: asset.recordedAt,
         hasPoster: Boolean(asset.posterStorageKey),
         visibility: asset.visibility,
@@ -100,6 +103,13 @@ function presentPublicPlaylist(playlist: CollectionRow) {
         visibility: playlist.visibility,
         createdAt: playlist.createdAt,
     };
+}
+
+function trimBound(asset: AssetRow, key: "trimStartSec" | "trimEndSec"): number | null {
+    const overlay = asset.overlay;
+    if (!overlay || typeof overlay !== "object" || Array.isArray(overlay)) return null;
+    const value = (overlay as Record<string, unknown>)[key];
+    return typeof value === "number" && Number.isFinite(value) ? value : null;
 }
 
 function publicTitle(description: string): string {

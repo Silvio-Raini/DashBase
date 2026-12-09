@@ -11,11 +11,12 @@ import { maybeShowPostExportToast } from "./pwa-install.js";
 // stream-copy vs transcode vs split routing.
 
 import {
+    type CloudApproveRequest,
     cloudApprove,
-    cloudApproveBlocked,
-    cloudApprovePrompt,
-    cloudSaveSuppressed,
-    setCloudApproveAfterDescribe,
+    cloudApproveForm,
+    cloudDownload,
+    cloudDownloadMode,
+    setCloudDownloadMode,
 } from "./cloud-approve.js";
 import { identifyBrowser } from "../capabilities.js";
 import { getEncoderPreference } from "../encoder-pref.js";
@@ -273,7 +274,7 @@ function syncExportPanel(): void {
     syncOutputKindUi();
     syncOverlayReset();
     syncExportMapControls();
-    const videoMode = exportPanelState.outputKind === "video";
+    const videoMode = exportPanelState.outputKind === "video" && !isSimplePurpose(panelPurpose());
     // Everything below configures the video pipeline - skip it entirely in
     // gpx-only mode (the controls are hidden and there is no encode to size). In
     // gpx mode we instead refresh the track summary (points / distance / length).
@@ -306,7 +307,7 @@ function syncExportPanel(): void {
         // The watermark plea follows the opt-out checkbox, which the preview's
         // own state changes can never flip - but the tick keeps them paired.
         syncWatermarkOpt();
-    } else {
+    } else if (exportPanelState.outputKind === "gpx") {
         syncGpxSummary();
     }
     if (shouldFocusPhase && (phase !== "options" || !exportPanelState.configurationLocked)) {
@@ -457,6 +458,7 @@ function renderOptionsSection(): void {
     // in gpx mode). Building once - not gated on the active trip - is what lets
     // the switch appear after a trip loads, since the options section is rebuilt
     // only on init / language change, not on trip open.
+    root.appendChild(renderCloudBlock());
     root.appendChild(renderModeGroup());
     root.appendChild(renderGpxSummary());
 
@@ -516,7 +518,7 @@ function renderOptionsSection(): void {
     saveBtn.type = "button";
     saveBtn.id = "export-panel-save-btn";
     saveBtn.className = "export-panel__primary-btn";
-    saveBtn.textContent = cloudApprove() ? t("export.approve") : t("export.start");
+    saveBtn.textContent = t("export.start");
     saveBtn.addEventListener("click", onSaveClick);
     saveBtnEl = saveBtn;
     const buttons = document.createElement("div");
@@ -642,6 +644,100 @@ function renderGpxSummary(): HTMLElement {
     return wrap;
 }
 
+type PanelPurpose = "export" | "approve" | "download";
+
+function panelPurpose(): PanelPurpose {
+    if (cloudApprove()) return "approve";
+    if (cloudDownload()) return "download";
+    return "export";
+}
+
+/** Approve, and a download still on the stored cut, hide the encode options. */
+function isSimplePurpose(purpose: PanelPurpose): boolean {
+    return purpose === "approve" || (purpose === "download" && cloudDownloadMode() === "original");
+}
+
+let cloudBlockEl: HTMLDivElement | null = null;
+let cloudFormHost: HTMLElement | null = null;
+let renderedApproveForm: ((host: HTMLElement) => void) | null = null;
+let downloadModeButtons: HTMLButtonElement[] = [];
+
+/** Approve fields, or the original/custom switch. Hidden for a local export. */
+function renderCloudBlock(): HTMLElement {
+    const wrap = document.createElement("div");
+    wrap.className = "export-panel__cloud";
+    wrap.hidden = true;
+
+    const row = document.createElement("div");
+    row.id = "export-panel-download-mode";
+    row.className = "export-panel__segmented";
+    downloadModeButtons = [];
+    for (const mode of ["original", "custom"] as const) {
+        const button = document.createElement("button");
+        button.type = "button";
+        button.className = "export-panel__seg-btn";
+        button.dataset.mode = mode;
+        button.textContent = t(mode === "original" ? "export.download.original" : "export.download.custom");
+        button.addEventListener("click", () => {
+            if (cloudDownloadMode() === mode) return;
+            setCloudDownloadMode(mode);
+            notifyExportStateChanged();
+        });
+        row.append(button);
+        downloadModeButtons.push(button);
+    }
+    wrap.append(row);
+
+    const host = document.createElement("div");
+    host.id = "export-panel-approve-form";
+    cloudFormHost = host;
+    wrap.append(host);
+
+    const note = document.createElement("p");
+    note.id = "export-panel-original-note";
+    note.className = "export-panel__note";
+    note.textContent = t("export.download.originalNote");
+    wrap.append(note);
+
+    cloudBlockEl = wrap;
+    return wrap;
+}
+
+function syncCloudPanel(purpose: PanelPurpose, simple: boolean): void {
+    if (cloudBlockEl) cloudBlockEl.hidden = purpose === "export";
+    const modeRow = document.getElementById("export-panel-download-mode");
+    if (modeRow) modeRow.hidden = purpose !== "download";
+    const note = document.getElementById("export-panel-original-note");
+    if (note) note.hidden = !(purpose === "download" && cloudDownloadMode() === "original");
+    if (cloudFormHost) {
+        const form = purpose === "approve" ? cloudApproveForm() : null;
+        if (form !== renderedApproveForm) {
+            cloudFormHost.replaceChildren();
+            renderedApproveForm = form;
+            form?.(cloudFormHost);
+        }
+        cloudFormHost.hidden = purpose !== "approve";
+    }
+    for (const button of downloadModeButtons) {
+        setToggleSelected(button, button.dataset.mode === cloudDownloadMode(), "active");
+    }
+    if (modeGroupEl && simple) modeGroupEl.hidden = true;
+    if (videoOnlyEl && simple) videoOnlyEl.hidden = true;
+    const estimate = document.getElementById("export-panel-action-estimate");
+    if (estimate && simple) estimate.hidden = true;
+    if (gpxSummaryEl && simple) gpxSummaryEl.hidden = true;
+    if (fallbackWarnEl && simple) fallbackWarnEl.hidden = true;
+    const title = document.getElementById("export-panel-title");
+    if (title) {
+        title.textContent =
+            purpose === "approve"
+                ? t("export.approve")
+                : purpose === "download"
+                  ? t("export.download")
+                  : t("export.title");
+    }
+}
+
 /** Applies the current output kind to the DOM: hides every video control in gpx
  *  mode (showing the track summary instead), highlights the active segment, and
  *  swaps the Save button between the MP4 export and the .gpx download label. In
@@ -649,21 +745,29 @@ function renderGpxSummary(): HTMLElement {
  *  syncEncodeNote) must never gate a .gpx, which does no encoding. Safe before
  *  first render (refs may be null). */
 function syncOutputKindUi(): void {
-    const gpx = exportPanelState.outputKind === "gpx";
-    if (videoOnlyEl) videoOnlyEl.hidden = gpx;
+    const purpose = panelPurpose();
+    const simple = isSimplePurpose(purpose);
+    const gpx = !simple && exportPanelState.outputKind === "gpx";
+    if (videoOnlyEl) videoOnlyEl.hidden = gpx || simple;
     const estimate = document.getElementById("export-panel-action-estimate");
-    if (estimate) estimate.hidden = gpx;
-    if (fallbackWarnEl && gpx) fallbackWarnEl.hidden = true;
+    if (estimate) estimate.hidden = gpx || simple;
+    if (fallbackWarnEl && (gpx || simple)) fallbackWarnEl.hidden = true;
     if (gpxSummaryEl) gpxSummaryEl.hidden = !gpx;
     for (const btn of modeButtons) {
         setToggleSelected(btn, btn.dataset.mode === exportPanelState.outputKind, "active");
     }
+    syncCloudPanel(purpose, simple);
     if (saveBtnEl) {
-        saveBtnEl.textContent = cloudApprove() ? t("export.approve") : gpx ? t("export.gpx.start") : t("export.start");
+        saveBtnEl.textContent =
+            purpose === "approve"
+                ? t("export.approve")
+                : purpose === "download" && cloudDownloadMode() === "original"
+                  ? t("export.download")
+                  : gpx
+                    ? t("export.gpx.start")
+                    : t("export.start");
     }
     syncSaveAvailability();
-    // The summary content itself is filled by syncGpxSummary (called from the
-    // gpx branch of syncExportPanel, which runs right after this on every tick).
 }
 
 /**
@@ -1151,10 +1255,9 @@ function syncSaveAvailability(): void {
     const followPending = video && followWorkPending();
     if (followSaveNoteEl) followSaveNoteEl.hidden = !followPending;
     if (!saveBtnEl) return;
+    const simple = isSimplePurpose(panelPurpose());
     saveBtnEl.disabled =
-        cloudSaveSuppressed() ||
-        exportPanelState.configurationLocked ||
-        (video && (saveBlockedByEncode || followPending));
+        exportPanelState.configurationLocked || (!simple && video && (saveBlockedByEncode || followPending));
     if (followPending) saveBtnEl.setAttribute("aria-describedby", "export-panel-follow-save-note");
     else saveBtnEl.removeAttribute("aria-describedby");
 }
@@ -3198,27 +3301,25 @@ function runGpxOnlyDownload(): void {
     notify({ severity: "info", messageKey: "export.gpx.done" });
 }
 
+function currentRangeRequest(): CloudApproveRequest {
+    const range = exportPanelState.range;
+    return { startSec: range?.startTripSec ?? 0, endSec: range?.endTripSec ?? null };
+}
+
 async function onSaveClick(): Promise<void> {
-    const approve = cloudApprove();
-    // Freischalten must still run while a normal export would be locked.
-    if (!approve && exportPanelState.configurationLocked) return;
-    if (approve) {
-        const range = exportPanelState.range;
-        const request = { startSec: range?.startTripSec ?? 0, endSec: range?.endTripSec ?? null };
-        if (cloudApproveBlocked()) {
-            setCloudApproveAfterDescribe(() => approve(request));
-            const prompt = cloudApprovePrompt();
-            if (!prompt) {
-                notify({ severity: "warn", messageKey: "export.error.generic" });
-                return;
-            }
-            prompt();
-            return;
-        }
-        await approve(request);
+    if (exportPanelState.configurationLocked) return;
+    const purpose = panelPurpose();
+    const request = currentRangeRequest();
+    if (purpose === "approve") {
+        await cloudApprove()?.(request);
         return;
     }
-    if (cloudSaveSuppressed()) return;
+    const offered = cloudDownload();
+    if (purpose === "download" && cloudDownloadMode() === "original") {
+        if (offered?.cut) await offered.saveCut(request);
+        offered?.original();
+        return;
+    }
     if (exportPanelState.outputKind === "gpx") {
         runGpxOnlyDownload();
         return;
@@ -3479,7 +3580,7 @@ function renderDoneSummary(s: ExportDoneSummary): void {
             downloadBlob(pending.blob, pending.name);
         });
         summary.appendChild(dlBtn);
-        const save = dashbaseExportSink();
+        const save = cloudDownload() ? null : dashbaseExportSink();
         if (save) {
             const cloudBtn = document.createElement("button");
             cloudBtn.type = "button";

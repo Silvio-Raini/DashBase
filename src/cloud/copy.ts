@@ -30,6 +30,11 @@ export type CloudKey =
     | "openEditor"
     | "share"
     | "download"
+    | "downloadOriginal"
+    | "downloadCustom"
+    | "downloadOriginalNote"
+    | "clearTrim"
+    | "trimCleared"
     | "remove"
     | "search"
     | "grid"
@@ -274,6 +279,11 @@ const en: Record<CloudKey, string> = {
     openEditor: "Open in editor",
     share: "Share",
     download: "Download",
+    downloadOriginal: "Original",
+    downloadCustom: "Custom",
+    downloadOriginalNote: "Downloads the approved cut at its original quality.",
+    clearTrim: "Remove cut",
+    trimCleared: "The cut is gone. The whole recording shows everywhere again.",
     remove: "Delete",
     search: "Search recordings",
     grid: "Grid",
@@ -439,6 +449,11 @@ const de: Record<CloudKey, string> = {
     openEditor: "Im Editor öffnen",
     share: "Teilen",
     download: "Herunterladen",
+    downloadOriginal: "Original",
+    downloadCustom: "Benutzerdefiniert",
+    downloadOriginalNote: "Lädt den freigegebenen Schnitt in Originalqualität herunter.",
+    clearTrim: "Schnitt entfernen",
+    trimCleared: "Der Schnitt ist entfernt. Überall ist wieder die ganze Aufnahme zu sehen.",
     remove: "Löschen",
     search: "Aufnahmen suchen",
     grid: "Raster",

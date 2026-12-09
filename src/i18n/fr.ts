@@ -781,6 +781,11 @@ export const frDict = {
     "export.approve.error.tooShort": "Ce clip est trop court pour être validé — allonge-le un peu.",
     "export.approve.error.description": "Ajoute d'abord une description, puis valide le clip.",
     "export.approve.error.generic": "Impossible de valider ce clip — réessaie.",
+    "export.download.original": "Original", // TODO i18n:
+    "export.download.custom": "Custom",
+    "export.download.originalNote": "Downloads the approved cut at its original quality.",
+    "export.trim.clear": "Remove cut",
+    "export.trim.cleared": "The cut is gone. Everywhere shows the whole recording again.",
     "export.download": "Télécharger l’extrait",
     // TODO i18n:
     "export.saveToLibrary": "Save to library",

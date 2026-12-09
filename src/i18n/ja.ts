@@ -791,6 +791,11 @@ export const jaDict = {
     "export.approve.error.tooShort": "クリップが短すぎて公開できません。もう少し長くしてください。",
     "export.approve.error.description": "先に説明を入力してから、クリップを公開してください。",
     "export.approve.error.generic": "クリップを公開できませんでした。もう一度お試しください。",
+    "export.download.original": "Original", // TODO i18n:
+    "export.download.custom": "Custom",
+    "export.download.originalNote": "Downloads the approved cut at its original quality.",
+    "export.trim.clear": "Remove cut",
+    "export.trim.cleared": "The cut is gone. Everywhere shows the whole recording again.",
     "export.download": "クリップをダウンロード",
     // TODO i18n:
     "export.saveToLibrary": "Save to library",

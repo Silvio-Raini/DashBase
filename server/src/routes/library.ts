@@ -4,11 +4,9 @@ import type { Deps } from "../deps.js";
 import { collapseCaptureGroups, compareChannels } from "../capture-groups.js";
 import { acceptUpload, contentDisposition, planParts, quotaAllows, safeFilename } from "../files.js";
 import { jsonError, parseRange } from "../http.js";
-import { maxMeasuredSpeedMps, shiftPoints, trackDistanceM } from "../gps-text.js";
 import { captureStemFromFilename } from "../recorded-at.js";
-import { type BlurBox, type RenderPayload, readBlurBoxes } from "../render.js";
 import { isFsStorage } from "../storage/fs.js";
-import type { AssetRow, GpsPoint } from "../store/types.js";
+import type { AssetRow } from "../store/types.js";
 import { streamStored } from "../stream-response.js";
 
 export function registerLibrary(app: Hono, deps: Deps): void {
@@ -84,9 +82,12 @@ export function registerLibrary(app: Hono, deps: Deps): void {
     });
 
     app.get("/api/me/summary", async (c) => {
-        const summary = await deps.store.summary(userId(c));
+        const owner = userId(c);
+        const summary = await deps.store.summary(owner);
+        const listed = collapseCaptureGroups(await deps.store.listAssets(owner, { surface: "library" }));
         return c.json({
             ...summary,
+            videos: listed.length,
             recent: collapseCaptureGroups(summary.recent).map(presentAsset),
         });
     });
@@ -407,6 +408,7 @@ export function registerLibrary(app: Hono, deps: Deps): void {
     });
 
     app.post("/api/assets/:id/approve", async (c) => approveAsset(c, deps));
+    app.post("/api/assets/:id/trim", async (c) => updateTrim(c, deps));
 
     app.get("/api/assets/:id/content", async (c) => streamAsset(c, deps));
     app.get("/api/assets/:id/poster", async (c) => {
@@ -829,181 +831,64 @@ async function approveAsset(c: Context, deps: Deps): Promise<Response> {
     const body = await readBody(c);
     const description = (stringField(body, "description") || asset.description).trim();
     if (!description || description.length > 4000) return jsonError(c, 400, "description_required");
-    const overlay = body.overlay && typeof body.overlay === "object" ? body.overlay : asset.overlay;
+    const overlay = readOverlay(body.overlay) ?? overlayRecord(asset.overlay);
     const startSec = Math.max(0, numberField(body, "startSec") ?? 0);
     const endSec = numberField(body, "endSec");
     const duration = asset.durationSec;
     const full = endSec == null || (duration != null && startSec <= 0.05 && endSec >= duration - 0.05);
     if (!full && (endSec == null || endSec - startSec < 0.2)) return jsonError(c, 400, "invalid_range");
+    overlay.trimStartSec = full ? 0 : startSec;
+    overlay.trimEndSec = full ? null : endSec;
     const now = deps.now().toISOString();
     const group = await channelGroup(deps, asset);
     const pending = group.filter(
         (row) => row.id === asset.id || (row.reviewStatus === "pending" && row.kind === "original"),
     );
-    const batchId = await approvalBatch(deps, asset.userId, group, now);
-    const blurByChannel =
-        body.blurByChannel && typeof body.blurByChannel === "object"
-            ? (body.blurByChannel as Record<string, unknown>)
-            : {};
-    // Prefer the browser track (already clipped to the export range). Fall back
-    // to the stored original when the client sent none.
-    const clientPoints = readGpsPoints(body.points);
-    const range: ApproveRange = full ? { startSec: 0, endSec: null } : { startSec, endSec: endSec as number };
-    let primaryId = "";
     for (const member of pending) {
-        // The editor plays a recording without a stored channel as front.
-        const blur = readBlurBoxes(
-            blurByChannel[member.channel ?? "front"] ?? (member.id === asset.id ? body.blur : []),
-        );
-        const points = clientPoints.length > 0 ? clientPoints : await originalPoints(deps, member, range);
-        const exportId = await approveChannel(deps, member, {
-            range,
-            batchId,
-            blur,
-            points,
-            description,
-            overlay,
-            now,
-        });
-        if (member.id === asset.id) primaryId = exportId;
+        await deps.store.updateAsset(member.id, { reviewStatus: "approved", description, overlay }, now);
     }
-    const saved = await deps.store.getAsset(asset.userId, primaryId);
+    if (Object.hasOwn(body, "keywords"))
+        await deps.store.replaceTags(asset.userId, asset.id, stringList(body.keywords));
+    for (const playlistId of stringList(body.playlistIds)) {
+        if (uuidOrNull(playlistId)) await deps.store.addCollectionAsset(asset.userId, playlistId, asset.id);
+    }
+    const saved = await deps.store.getAsset(asset.userId, asset.id);
     return c.json({ asset: saved ? presentAsset(saved) : null });
 }
 
-interface ApproveRange {
-    startSec: number;
-    /** Null keeps the whole recording. */
-    endSec: number | null;
-}
-
-interface ApproveChannel {
-    range: ApproveRange;
-    batchId: string;
-    blur: BlurBox[];
-    points: GpsPoint[];
-    description: string;
-    overlay: unknown;
-    now: string;
-}
-
-/**
- * Clips of one approval share a batch, so the library lists, opens and deletes
- * the capture's camera angles together. A capture approved one camera at a
- * time joins the batch of its first clip.
- */
-async function approvalBatch(deps: Deps, owner: string, group: AssetRow[], now: string): Promise<string> {
-    const approved = new Set(group.filter((row) => row.reviewStatus === "approved").map((row) => row.id));
-    if (approved.size === 0) return randomUUID();
-    const clips = (await deps.store.listAssets(owner, { kind: "export" })).filter(
-        (row) => row.parentAssetId != null && approved.has(row.parentAssetId),
-    );
-    const batchId = clips.find((row) => row.batchId)?.batchId ?? randomUUID();
-    for (const clip of clips) {
-        if (clip.batchId !== batchId) await deps.store.updateAsset(clip.id, { batchId }, now);
+/** Stores or clears the visible cut on every camera of the capture. The file stays whole. */
+async function updateTrim(c: Context, deps: Deps): Promise<Response> {
+    const asset = await deps.store.getAsset(userId(c), c.req.param("id") ?? "");
+    if (!asset) return jsonError(c, 404, "not_found");
+    const body = await readBody(c);
+    const now = deps.now().toISOString();
+    const clear = body.clear === true;
+    const startSec = Math.max(0, numberField(body, "startSec") ?? 0);
+    const endSec = numberField(body, "endSec");
+    if (!clear && (endSec == null || endSec - startSec < 0.2)) return jsonError(c, 400, "invalid_range");
+    const group = await channelGroup(deps, asset);
+    for (const member of group) {
+        if (member.kind !== "original" && member.id !== asset.id) continue;
+        const overlay = overlayRecord(member.overlay);
+        overlay.trimStartSec = clear ? 0 : startSec;
+        overlay.trimEndSec = clear ? null : endSec;
+        await deps.store.updateAsset(member.id, { overlay }, now);
     }
-    return batchId;
+    const saved = await deps.store.getAsset(asset.userId, asset.id);
+    return c.json({ asset: saved ? presentAsset(saved) : null });
 }
 
-async function originalPoints(deps: Deps, asset: AssetRow, range: ApproveRange): Promise<GpsPoint[]> {
-    return shiftPoints(await deps.store.gpsPoints(asset.id), range.startSec, range.endSec);
+function overlayRecord(value: unknown): Record<string, unknown> {
+    return value && typeof value === "object" && !Array.isArray(value) ? { ...(value as Record<string, unknown>) } : {};
 }
 
-/** Queues the worker cut of one camera and marks its original approved; returns the clip id. */
-async function approveChannel(deps: Deps, asset: AssetRow, input: ApproveChannel): Promise<string> {
-    const { range, blur, points, now } = input;
-    const full = range.endSec == null;
-    const exportId = randomUUID();
-    const filename = asset.filename;
-    const storageKey = `users/${asset.userId}/assets/${exportId}/${filename}`;
-    let posterStorageKey: string | null = null;
-    if (asset.posterStorageKey) {
-        posterStorageKey = `${storageKey}.poster.jpg`;
-        await deps.storage.copy(asset.posterStorageKey, posterStorageKey);
-    }
-    const duration = asset.durationSec;
-    const cut =
-        range.endSec == null || duration == null
-            ? duration
-            : Math.min(range.endSec, duration) - Math.min(range.startSec, duration);
-    const recordedAt =
-        asset.recordedAt && range.startSec > 0
-            ? new Date(Date.parse(asset.recordedAt) + range.startSec * 1000).toISOString()
-            : asset.recordedAt;
-    await deps.store.insertAsset({
-        id: exportId,
-        userId: asset.userId,
-        filename,
-        contentType: asset.contentType,
-        byteSize: 0,
-        storageKey,
-        kind: "export",
-        parentAssetId: asset.id,
-        batchId: input.batchId,
-        createdAt: now,
-    });
-    await deps.store.updateAsset(
-        exportId,
-        {
-            // The render job cuts (and blurs) on the worker; the clip turns ready there.
-            status: "processing",
-            reviewStatus: "approved",
-            description: input.description,
-            overlay: input.overlay,
-            posterStorageKey,
-            durationSec: cut,
-            width: asset.width,
-            height: asset.height,
-            recordedAt,
-            cameraLabel: asset.cameraLabel,
-            channel: asset.channel,
-            sha256: full && blur.length === 0 ? asset.sha256 : null,
-            error: null,
-        },
-        now,
-    );
-    const payload: RenderPayload = {
-        sourceAssetId: asset.id,
-        startSec: full ? 0 : range.startSec,
-        endSec: range.endSec,
-        blur,
-    };
-    await deps.store.enqueueJob({
-        id: randomUUID(),
-        userId: asset.userId,
-        assetId: exportId,
-        kind: "render",
-        status: "queued",
-        attempts: 0,
-        maxAttempts: 3,
-        runAfter: now,
-        lockedAt: null,
-        lockedBy: null,
-        lastError: null,
-        payload,
-    });
-    await deps.store.updateAsset(
-        asset.id,
-        { reviewStatus: "approved", description: input.description, overlay: input.overlay },
-        now,
-    );
-    if (points.length > 0) {
-        const distanceM = trackDistanceM(points);
-        await deps.store.upsertGpsSummary({
-            id: randomUUID(),
-            userId: asset.userId,
-            assetId: exportId,
-            pointCount: points.length,
-            startedAt: recordedAt,
-            endedAt: null,
-            distanceM,
-            maxSpeedMps: maxMeasuredSpeedMps(points) ?? asset.maxSpeedMps,
-            createdAt: now,
-            points,
-        });
-        await deps.store.updateAsset(exportId, { hasGps: true, distanceM }, now);
-    }
-    return exportId;
+function stringList(value: unknown): string[] {
+    if (!Array.isArray(value)) return [];
+    return value
+        .filter((item): item is string => typeof item === "string")
+        .map((item) => item.trim())
+        .filter(Boolean)
+        .slice(0, 40);
 }
 
 function readOverlay(value: unknown): Record<string, unknown> | null {
@@ -1025,44 +910,6 @@ function readOverlay(value: unknown): Record<string, unknown> | null {
         overlay.markers = markers;
     }
     return overlay;
-}
-
-function readGpsPoints(value: unknown): GpsPoint[] {
-    if (!Array.isArray(value)) return [];
-    const points: GpsPoint[] = [];
-    for (const item of value) {
-        if (!item || typeof item !== "object") continue;
-        const row = item as {
-            lat?: unknown;
-            lon?: unknown;
-            t?: unknown;
-            speedMps?: unknown;
-            bearingDeg?: unknown;
-            accelXg?: unknown;
-            accelYg?: unknown;
-            accelZg?: unknown;
-        };
-        const lat = typeof row.lat === "number" ? row.lat : Number(row.lat);
-        const lon = typeof row.lon === "number" ? row.lon : Number(row.lon);
-        const t = typeof row.t === "number" ? row.t : Number(row.t);
-        if (!Number.isFinite(lat) || !Number.isFinite(lon) || !Number.isFinite(t)) continue;
-        if (lat === 0 && lon === 0) continue;
-        if (Math.abs(lat) > 90 || Math.abs(lon) > 180 || t < 0) continue;
-        const point: GpsPoint = { lat, lon, t };
-        if (typeof row.speedMps === "number" && Number.isFinite(row.speedMps) && row.speedMps >= 0) {
-            point.speedMps = row.speedMps;
-        }
-        if (typeof row.bearingDeg === "number" && Number.isFinite(row.bearingDeg)) point.bearingDeg = row.bearingDeg;
-        const accelXg = typeof row.accelXg === "number" ? row.accelXg : Number(row.accelXg);
-        const accelYg = typeof row.accelYg === "number" ? row.accelYg : Number(row.accelYg);
-        const accelZg = typeof row.accelZg === "number" ? row.accelZg : Number(row.accelZg);
-        if (Number.isFinite(accelXg)) point.accelXg = accelXg;
-        if (Number.isFinite(accelYg)) point.accelYg = accelYg;
-        if (Number.isFinite(accelZg)) point.accelZg = accelZg;
-        points.push(point);
-        if (points.length >= 20_000) break;
-    }
-    return points;
 }
 
 function settingsDocument(value: unknown): Record<string, string> | null {

@@ -8,6 +8,8 @@ interface PublicVideo {
     description: string;
     filename: string;
     durationSec: number | null;
+    trimStartSec?: number | null;
+    trimEndSec?: number | null;
     recordedAt: string | null;
     hasPoster: boolean;
     visibility: "public" | "unlisted";
@@ -122,7 +124,12 @@ async function renderVideo(root: HTMLElement, id: string, token: number): Promis
         video.preload = "metadata";
         if (data.video.hasPoster) video.poster = `/api/public/videos/${id}/poster`;
         video.src = `/api/public/videos/${id}/content`;
+        limitPlayback(video, data.video.trimStartSec, data.video.trimEndSec);
         page.append(video);
+        const download = el("button", "button", ct("download")) as HTMLButtonElement;
+        download.type = "button";
+        download.addEventListener("click", () => openDownloadChoice(data.video));
+        page.append(download);
     } catch (err) {
         if (token !== renderToken) return;
         page.append(backLink());
@@ -178,6 +185,69 @@ function publicChrome(): HTMLElement {
     signIn.href = "#/login";
     bar.append(brand, signIn);
     return bar;
+}
+
+function limitPlayback(
+    video: HTMLVideoElement,
+    start: number | null | undefined,
+    end: number | null | undefined,
+): void {
+    if (start == null || end == null || end - start < 0.2) return;
+    const clamp = (): void => {
+        if (video.currentTime < start - 0.05) video.currentTime = start;
+        if (video.currentTime > end) {
+            video.currentTime = end;
+            video.pause();
+        }
+    };
+    video.addEventListener("loadedmetadata", clamp);
+    video.addEventListener("timeupdate", clamp);
+    video.addEventListener("seeked", clamp);
+}
+
+function openDownloadChoice(video: PublicVideo): void {
+    const existing = document.getElementById("dashbase-download-choice");
+    existing?.remove();
+    const modal = document.createElement("div");
+    modal.id = "dashbase-download-choice";
+    modal.className = "modal-overlay export-modal";
+    const card = document.createElement("div");
+    card.className = "modal-card export-modal-card";
+    card.setAttribute("role", "dialog");
+    const title = document.createElement("h2");
+    title.textContent = ct("download");
+    const note = document.createElement("p");
+    note.textContent = ct("downloadOriginalNote");
+    const actions = document.createElement("div");
+    actions.className = "dashbase-describe-actions";
+    const original = document.createElement("button");
+    original.type = "button";
+    original.className = "dc-btn dc-btn--primary";
+    original.textContent = ct("downloadOriginal");
+    original.addEventListener("click", () => {
+        location.href = `/api/public/videos/${video.id}/content?download=1`;
+        modal.remove();
+    });
+    const custom = document.createElement("button");
+    custom.type = "button";
+    custom.className = "dc-btn dc-btn--secondary";
+    custom.textContent = ct("downloadCustom");
+    custom.addEventListener("click", () => {
+        modal.remove();
+        location.hash = `/library?assets=${encodeURIComponent(video.id)}&download=1&mode=custom`;
+    });
+    const close = document.createElement("button");
+    close.type = "button";
+    close.className = "dc-btn dc-btn--ghost";
+    close.textContent = ct("close");
+    close.addEventListener("click", () => modal.remove());
+    actions.append(original, custom, close);
+    card.append(title, note, actions);
+    modal.append(card);
+    modal.addEventListener("click", (event) => {
+        if (event.target === modal) modal.remove();
+    });
+    document.body.append(modal);
 }
 
 function backLink(): HTMLAnchorElement {

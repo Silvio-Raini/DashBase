@@ -20,6 +20,7 @@ interface DetailAsset {
     tags?: string[];
     collectionIds?: string[];
     visibility?: Visibility;
+    overlay?: { trimStartSec?: number; trimEndSec?: number | null } | null;
 }
 
 let currentId: string | null = null;
@@ -256,6 +257,30 @@ export async function showLibraryDetailRail(assetId: string): Promise<void> {
     back.addEventListener("click", () => {
         location.hash = "/library";
     });
+    const trimEnd = asset.overlay?.trimEndSec;
+    if (typeof trimEnd === "number" && trimEnd > (asset.overlay?.trimStartSec ?? 0) + 0.2) {
+        const clear = document.createElement("button");
+        clear.type = "button";
+        clear.className = "dc-btn dc-btn--secondary";
+        clear.textContent = ct("clearTrim");
+        clear.addEventListener("click", () => {
+            clear.disabled = true;
+            void api(`/api/assets/${assetId}/trim`, { method: "POST", body: JSON.stringify({ clear: true }) })
+                .then(() => {
+                    if (currentId !== assetId) return;
+                    status.hidden = false;
+                    status.textContent = ct("trimCleared");
+                    clear.hidden = true;
+                })
+                .catch(() => {
+                    if (currentId !== assetId) return;
+                    clear.disabled = false;
+                    status.hidden = false;
+                    status.textContent = ct("error");
+                });
+        });
+        actions.append(clear);
+    }
     actions.append(save, back);
 
     panel.append(

@@ -781,6 +781,11 @@ export const ptDict = {
     "export.approve.error.tooShort": "Este clipe é curto demais para aprovar — deixe-o um pouco mais longo.",
     "export.approve.error.description": "Adicione uma descrição primeiro e depois aprove o clipe.",
     "export.approve.error.generic": "Não foi possível aprovar este clipe — tente de novo.",
+    "export.download.original": "Original", // TODO i18n:
+    "export.download.custom": "Custom",
+    "export.download.originalNote": "Downloads the approved cut at its original quality.",
+    "export.trim.clear": "Remove cut",
+    "export.trim.cleared": "The cut is gone. Everywhere shows the whole recording again.",
     "export.download": "Baixar clipe",
     // TODO i18n:
     "export.saveToLibrary": "Save to library",

@@ -5,54 +5,54 @@ export interface CloudApproveRequest {
 
 export type CloudApprove = (request: CloudApproveRequest) => Promise<void>;
 
-let current: CloudApprove | null = null;
-let blocked = false;
-let saveSuppressed = false;
-let prompt: (() => void) | null = null;
-let afterDescribe: (() => Promise<void>) | null = null;
+/**
+ * An approved cloud recording opened in the editor. Its download offers the
+ * approved cut as stored ("original") or the local export options ("custom").
+ */
+export interface CloudDownload {
+    original: () => void;
+    /** Stored cut; null plays the whole recording. */
+    cut: CloudApproveRequest | null;
+    saveCut: (request: CloudApproveRequest) => Promise<void>;
+}
 
-export function setCloudApprove(handler: CloudApprove | null): void {
+export type CloudDownloadMode = "original" | "custom";
+
+let current: CloudApprove | null = null;
+let approveForm: ((host: HTMLElement) => void) | null = null;
+let download: CloudDownload | null = null;
+let downloadMode: CloudDownloadMode = "original";
+
+/** Pending recordings: the panel shows `renderForm` instead of export options. */
+export function setCloudApprove(
+    handler: CloudApprove | null,
+    renderForm: ((host: HTMLElement) => void) | null = null,
+): void {
     current = handler;
-    if (!handler) afterDescribe = null;
+    approveForm = handler ? renderForm : null;
 }
 
 export function cloudApprove(): CloudApprove | null {
     return current;
 }
 
-export function setCloudApproveBlocked(value: boolean): void {
-    blocked = value;
+export function cloudApproveForm(): ((host: HTMLElement) => void) | null {
+    return approveForm;
 }
 
-export function cloudApproveBlocked(): boolean {
-    return blocked;
+export function setCloudDownload(next: CloudDownload | null, mode: CloudDownloadMode = "original"): void {
+    download = next;
+    downloadMode = mode;
 }
 
-/** Opens the description dialog when Freischalten is used before a description exists. */
-export function setCloudApprovePrompt(handler: (() => void) | null): void {
-    prompt = handler;
+export function cloudDownload(): CloudDownload | null {
+    return download;
 }
 
-export function cloudApprovePrompt(): (() => void) | null {
-    return prompt;
+export function cloudDownloadMode(): CloudDownloadMode {
+    return downloadMode;
 }
 
-/** Continues Freischalten after the user saves a missing description. */
-export function setCloudApproveAfterDescribe(handler: (() => Promise<void>) | null): void {
-    afterDescribe = handler;
-}
-
-export function takeCloudApproveAfterDescribe(): (() => Promise<void>) | null {
-    const next = afterDescribe;
-    afterDescribe = null;
-    return next;
-}
-
-/** Approved cloud videos are played back here. Their save action must not encode a new file. */
-export function setCloudSaveSuppressed(value: boolean): void {
-    saveSuppressed = value;
-}
-
-export function cloudSaveSuppressed(): boolean {
-    return saveSuppressed;
+export function setCloudDownloadMode(mode: CloudDownloadMode): void {
+    downloadMode = mode;
 }

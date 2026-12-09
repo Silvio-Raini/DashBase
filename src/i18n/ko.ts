@@ -789,6 +789,11 @@ export const koDict = {
     "export.approve.error.tooShort": "클립이 너무 짧아 승인할 수 없어요. 조금 더 길게 만들어 주세요.",
     "export.approve.error.description": "먼저 설명을 추가한 다음 클립을 승인해 주세요.",
     "export.approve.error.generic": "클립을 승인하지 못했어요. 다시 시도해 주세요.",
+    "export.download.original": "Original", // TODO i18n:
+    "export.download.custom": "Custom",
+    "export.download.originalNote": "Downloads the approved cut at its original quality.",
+    "export.trim.clear": "Remove cut",
+    "export.trim.cleared": "The cut is gone. Everywhere shows the whole recording again.",
     "export.download": "클립 다운로드",
     // TODO i18n:
     "export.saveToLibrary": "Save to library",

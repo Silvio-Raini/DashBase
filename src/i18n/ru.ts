@@ -786,6 +786,11 @@ export const ruDict = {
     "export.approve.error.tooShort": "Клип слишком короткий для одобрения — сделай его чуть длиннее.",
     "export.approve.error.description": "Сначала добавь описание, потом одобри клип.",
     "export.approve.error.generic": "Не удалось одобрить клип — попробуй ещё раз.",
+    "export.download.original": "Original", // TODO i18n:
+    "export.download.custom": "Custom",
+    "export.download.originalNote": "Downloads the approved cut at its original quality.",
+    "export.trim.clear": "Remove cut",
+    "export.trim.cleared": "The cut is gone. Everywhere shows the whole recording again.",
     "export.download": "Скачать фрагмент",
     // TODO i18n:
     "export.saveToLibrary": "Save to library",

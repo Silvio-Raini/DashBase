@@ -781,6 +781,11 @@ export const esDict = {
     "export.approve.error.tooShort": "Este clip es demasiado corto para aprobarlo — hazlo un poco más largo.",
     "export.approve.error.description": "Primero añade una descripción y luego aprueba el clip.",
     "export.approve.error.generic": "No se pudo aprobar este clip — inténtalo de nuevo.",
+    "export.download.original": "Original", // TODO i18n:
+    "export.download.custom": "Custom",
+    "export.download.originalNote": "Downloads the approved cut at its original quality.",
+    "export.trim.clear": "Remove cut",
+    "export.trim.cleared": "The cut is gone. Everywhere shows the whole recording again.",
     "export.download": "Descargar clip",
     // TODO i18n:
     "export.saveToLibrary": "Save to library",
