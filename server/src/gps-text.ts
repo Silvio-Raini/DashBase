@@ -83,6 +83,17 @@ export function maxMeasuredSpeedMps(points: readonly { speedMps?: number }[]): n
     return max;
 }
 
+/** Points inside [startSec, endSec] with `t` made relative to startSec; a null end keeps the rest. */
+export function shiftPoints<T extends { t: number }>(
+    points: readonly T[],
+    startSec: number,
+    endSec: number | null,
+): T[] {
+    return points
+        .filter((point) => point.t >= startSec - 0.001 && (endSec == null || point.t <= endSec + 0.001))
+        .map((point) => ({ ...point, t: Math.max(0, point.t - startSec) }));
+}
+
 export function trackDistanceM(points: GpsPoint[]): number {
     let total = 0;
     for (let i = 1; i < points.length; i += 1) {

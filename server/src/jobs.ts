@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import type { Deps } from "./deps.js";
 import { extractStoredTelemetry, type StoredEvent } from "./gps-file.js";
-import { maxMeasuredSpeedMps, parseGpsText, trackDistanceM } from "./gps-text.js";
+import { maxMeasuredSpeedMps, parseGpsText, shiftPoints, trackDistanceM } from "./gps-text.js";
 import { posterJpeg, probeMedia } from "./probe.js";
 import { channelFromFilename, recordingTimeFromFilename } from "./recorded-at.js";
 import { readRenderPayload } from "./render.js";
@@ -97,8 +97,9 @@ async function processJob(deps: Deps, assetId: string): Promise<void> {
     });
     try {
         await storeGps(deps, asset);
-    } catch {
+    } catch (err) {
         // A missing track still leaves the recording pending. The file itself is intact.
+        console.error("gps extraction failed", asset.id, err instanceof Error ? err.message : "error");
     }
 }
 
@@ -140,13 +141,22 @@ async function renderJob(deps: Deps, job: JobRow): Promise<void> {
         readAt: null,
         createdAt: deps.now().toISOString(),
     });
+    if ((await deps.store.gpsPoints(target.id)).length > 0) return;
+    try {
+        await storeGpsFromParent(deps, { ...target, status: "ready" });
+    } catch (err) {
+        console.error("gps for clip failed", target.id, err instanceof Error ? err.message : "error");
+    }
 }
 
 const SIDECAR_LIMIT = 20 * 1024 * 1024;
 
-/** Fills tracks for recordings that became ready before embedded GPS was read. */
+/** Bump when the worker stores more per point, so older tracks of originals are read again. */
+const TELEMETRY_VERSION = 1;
+
+/** Fills tracks that were never read or predate the current telemetry. */
 export async function backfillGps(deps: Deps): Promise<void> {
-    const assets = await deps.store.listVideosMissingGps();
+    const assets = await deps.store.listVideosNeedingGps(TELEMETRY_VERSION);
     for (const asset of assets) {
         try {
             await storeGps(deps, asset);
@@ -157,6 +167,7 @@ export async function backfillGps(deps: Deps): Promise<void> {
 }
 
 async function storeGps(deps: Deps, asset: AssetRow): Promise<void> {
+    if (await storeGpsFromParent(deps, asset)) return;
     const chunks: Uint8Array[] = [];
     if (!asset.contentType.startsWith("video/")) {
         chunks.push(await readLimited(deps, asset.storageKey, SIDECAR_LIMIT));
@@ -175,10 +186,37 @@ async function storeGps(deps: Deps, asset: AssetRow): Promise<void> {
         ({ points, events } = await extractStoredTelemetry(deps, asset));
         examinedVideo = true;
     }
+    if (points.length === 0) {
+        // A re-read keeps a track that came from elsewhere, e.g. the browser.
+        const stored = await deps.store.gpsPoints(asset.id);
+        if (stored.length > 0) points = stored;
+    }
     const targets = await gpsTargets(deps, asset);
     if (targets.length === 0) return;
     if (points.length === 0 && !examinedVideo) return;
     await writePoints(deps, targets, points, events);
+}
+
+/**
+ * ffmpeg drops the camera's GPS boxes when it cuts, so an approved clip takes
+ * its range of the original's track. The clip starts `recordedAt` later than
+ * the original. False when there is no parent track to cut from.
+ */
+async function storeGpsFromParent(deps: Deps, asset: AssetRow): Promise<boolean> {
+    if (asset.kind !== "export" || !asset.parentAssetId) return false;
+    const parent = await deps.store.getAssetById(asset.parentAssetId);
+    if (!parent || parent.userId !== asset.userId) return false;
+    const parentPoints = await deps.store.gpsPoints(parent.id);
+    if (parentPoints.length === 0) return false;
+    const parentStart = parent.recordedAt ? Date.parse(parent.recordedAt) : Number.NaN;
+    const clipStart = asset.recordedAt ? Date.parse(asset.recordedAt) : Number.NaN;
+    const startSec =
+        Number.isFinite(parentStart) && Number.isFinite(clipStart) ? Math.max(0, (clipStart - parentStart) / 1000) : 0;
+    const endSec = asset.durationSec != null && asset.durationSec > 0 ? startSec + asset.durationSec : null;
+    const points = shiftPoints(parentPoints, startSec, endSec);
+    if (points.length === 0) return false;
+    await writePoints(deps, [asset], points, []);
+    return true;
 }
 
 async function writePoints(deps: Deps, targets: AssetRow[], points: GpsPoint[], events: StoredEvent[]): Promise<void> {
@@ -202,6 +240,7 @@ async function writePoints(deps: Deps, targets: AssetRow[], points: GpsPoint[], 
             maxSpeedMps,
             createdAt: now,
             points,
+            telemetryVersion: TELEMETRY_VERSION,
         });
         await storeEvents(deps, target, events, now);
     }

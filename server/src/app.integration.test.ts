@@ -6,7 +6,7 @@ import { ensureAdminUser } from "./admin-user.js";
 import { createApp } from "./app.js";
 import type { Deps } from "./deps.js";
 import { DEV_COOKIE_SECRET, type Env } from "./env.js";
-import { runDueJobs } from "./jobs.js";
+import { backfillGps, runDueJobs } from "./jobs.js";
 import { createMemoryStore } from "./store/memory.js";
 import type { ObjectStorage } from "./storage/s3.js";
 import { createStoragePathConfig } from "./storage-path.js";
@@ -362,5 +362,54 @@ describe("cloud API", () => {
             body: JSON.stringify({ email: ADMIN_EMAIL, password: ADMIN_PASSWORD }),
         });
         expect(response.status).toBe(403);
+    });
+
+    it("gives a clip without a track its range of the original's track", async () => {
+        const bag = deps();
+        await ensureAdminUser(bag.store, bag.env, bag.now());
+        const user = await bag.store.findUserByEmail(ADMIN_EMAIL);
+        if (!user) throw new Error("admin missing");
+        const at = bag.now().toISOString();
+        const asset = (id: string, kind: "original" | "export", parentAssetId: string | null) =>
+            bag.store.insertAsset({
+                id,
+                userId: user.id,
+                filename: "2026_0601_120000_F.MP4",
+                contentType: "video/mp4",
+                byteSize: 8,
+                storageKey: `users/${user.id}/assets/${id}/clip.mp4`,
+                kind,
+                parentAssetId,
+                createdAt: at,
+            });
+        await asset("00000000-0000-4000-8000-000000000001", "original", null);
+        await asset("00000000-0000-4000-8000-000000000002", "export", "00000000-0000-4000-8000-000000000001");
+        await bag.store.updateAsset(
+            "00000000-0000-4000-8000-000000000001",
+            { status: "ready", recordedAt: "2026-06-01T12:00:00.000Z", durationSec: 60 },
+            at,
+        );
+        await bag.store.updateAsset(
+            "00000000-0000-4000-8000-000000000002",
+            { status: "ready", recordedAt: "2026-06-01T12:00:10.000Z", durationSec: 5 },
+            at,
+        );
+        await bag.store.upsertGpsSummary({
+            id: "00000000-0000-4000-8000-000000000003",
+            userId: user.id,
+            assetId: "00000000-0000-4000-8000-000000000001",
+            pointCount: 60,
+            startedAt: null,
+            endedAt: null,
+            distanceM: null,
+            maxSpeedMps: null,
+            createdAt: at,
+            points: Array.from({ length: 60 }, (_, t) => ({ lat: 52, lon: 9 + t / 1000, t, speedMps: t })),
+            telemetryVersion: 1,
+        });
+        await backfillGps(bag);
+        const points = await bag.store.gpsPoints("00000000-0000-4000-8000-000000000002");
+        expect(points.map((point) => point.t)).toEqual([0, 1, 2, 3, 4, 5]);
+        expect(points[0]?.speedMps).toBe(10);
     });
 });

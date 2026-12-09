@@ -826,12 +826,15 @@ class PostgresStore implements Store {
     async upsertGpsSummary(input: Parameters<Store["upsertGpsSummary"]>[0]) {
         await this.sql`
             INSERT INTO gps_tracks (
-                id, user_id, asset_id, point_count, started_at, ended_at, distance_m, max_speed_mps, points, created_at
+                id, user_id, asset_id, point_count, started_at, ended_at, distance_m, max_speed_mps, points, created_at,
+                telemetry_version
             ) VALUES (
                 ${input.id}, ${input.userId}, ${input.assetId}, ${input.pointCount}, ${input.startedAt}, ${input.endedAt},
-                ${input.distanceM}, ${input.maxSpeedMps}, ${this.sql.json(asJson(input.points ?? []))}, ${input.createdAt}
+                ${input.distanceM}, ${input.maxSpeedMps}, ${this.sql.json(asJson(input.points ?? []))}, ${input.createdAt},
+                ${input.telemetryVersion ?? 0}
             )
             ON CONFLICT (asset_id) DO UPDATE SET
+                telemetry_version = EXCLUDED.telemetry_version,
                 point_count = EXCLUDED.point_count,
                 started_at = EXCLUDED.started_at,
                 ended_at = EXCLUDED.ended_at,
@@ -975,11 +978,17 @@ class PostgresStore implements Store {
             .filter((row) => row.points.length > 0);
     }
 
-    async listVideosMissingGps() {
+    async listVideosNeedingGps(telemetryVersion: number) {
         const rows = await this.sql<Record<string, unknown>[]>`
             SELECT ${this.sql.unsafe(ASSET)} FROM media_assets a
             WHERE a.deleted_at IS NULL AND a.status = 'ready' AND a.content_type LIKE 'video/%'
-            AND NOT EXISTS (SELECT 1 FROM gps_tracks g WHERE g.asset_id = a.id)`;
+            AND (
+                NOT EXISTS (SELECT 1 FROM gps_tracks g WHERE g.asset_id = a.id)
+                OR (a.kind = 'original' AND EXISTS (
+                    SELECT 1 FROM gps_tracks g WHERE g.asset_id = a.id AND g.telemetry_version < ${telemetryVersion}
+                ))
+            )
+            ORDER BY (a.kind = 'original') DESC, a.created_at`;
         return rows.map(assetOf);
     }
 

@@ -4,7 +4,7 @@ import type { Deps } from "../deps.js";
 import { collapseCaptureGroups } from "../capture-groups.js";
 import { acceptUpload, contentDisposition, planParts, quotaAllows, safeFilename } from "../files.js";
 import { jsonError, parseRange } from "../http.js";
-import { maxMeasuredSpeedMps, trackDistanceM } from "../gps-text.js";
+import { maxMeasuredSpeedMps, shiftPoints, trackDistanceM } from "../gps-text.js";
 import { captureStemFromFilename } from "../recorded-at.js";
 import { type RenderPayload, readBlurBoxes } from "../render.js";
 import { isFsStorage } from "../storage/fs.js";
@@ -957,21 +957,6 @@ function readOverlay(value: unknown): Record<string, unknown> | null {
         overlay.markers = markers;
     }
     return overlay;
-}
-
-function shiftPoints(points: GpsPoint[], startSec: number, endSec: number | null): GpsPoint[] {
-    return points
-        .filter((point) => point.t >= startSec - 0.001 && (endSec == null || point.t <= endSec + 0.001))
-        .map((point) => ({
-            lat: point.lat,
-            lon: point.lon,
-            t: Math.max(0, point.t - startSec),
-            ...(point.speedMps !== undefined ? { speedMps: point.speedMps } : {}),
-            ...(point.bearingDeg !== undefined ? { bearingDeg: point.bearingDeg } : {}),
-            ...(point.accelXg !== undefined ? { accelXg: point.accelXg } : {}),
-            ...(point.accelYg !== undefined ? { accelYg: point.accelYg } : {}),
-            ...(point.accelZg !== undefined ? { accelZg: point.accelZg } : {}),
-        }));
 }
 
 function readGpsPoints(value: unknown): GpsPoint[] {

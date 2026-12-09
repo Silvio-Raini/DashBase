@@ -35,6 +35,7 @@ export function createMemoryStore(): Store {
     }[] = [];
     const assets: AssetRow[] = [];
     const tracks = new Map<string, GpsPoint[]>();
+    const trackVersions = new Map<string, number>();
     const settings = new Map<string, Record<string, string>>();
     const instanceSettings = new Map<string, string>();
     const uploads: UploadRow[] = [];
@@ -534,18 +535,22 @@ export function createMemoryStore(): Store {
             asset.distanceM = input.distanceM;
             asset.maxSpeedMps = input.maxSpeedMps;
             if (input.points) tracks.set(input.assetId, input.points);
+            else if (!tracks.has(input.assetId)) tracks.set(input.assetId, []);
+            trackVersions.set(input.assetId, input.telemetryVersion ?? 0);
         },
         async gpsPoints(assetId) {
             return tracks.get(assetId) ?? [];
         },
-        async listVideosMissingGps() {
-            return assets.filter(
-                (row) =>
-                    !row.deletedAt &&
-                    row.status === "ready" &&
-                    row.contentType.startsWith("video/") &&
-                    !tracks.has(row.id),
-            );
+        async listVideosNeedingGps(telemetryVersion) {
+            const needs = assets.filter((row) => {
+                if (row.deletedAt || row.status !== "ready" || !row.contentType.startsWith("video/")) return false;
+                if (!tracks.has(row.id)) return true;
+                return row.kind === "original" && (trackVersions.get(row.id) ?? 0) < telemetryVersion;
+            });
+            return [
+                ...needs.filter((row) => row.kind === "original"),
+                ...needs.filter((row) => row.kind !== "original"),
+            ];
         },
         async listVideosMissingPoster() {
             return assets.filter(

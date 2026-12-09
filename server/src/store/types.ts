@@ -336,10 +336,13 @@ export interface Store {
         maxSpeedMps: number | null;
         createdAt: string;
         points?: GpsPoint[];
+        /** Set by the worker extraction; other writers leave 0. */
+        telemetryVersion?: number;
     }): Promise<void>;
     gpsPoints(assetId: string): Promise<GpsPoint[]>;
     listApprovedTracks(userId: string): Promise<{ assetId: string; filename: string; points: GpsPoint[] }[]>;
-    listVideosMissingGps(): Promise<AssetRow[]>;
+    /** Ready videos without a track, plus originals whose track predates `telemetryVersion`. Originals come first. */
+    listVideosNeedingGps(telemetryVersion: number): Promise<AssetRow[]>;
     listVideosMissingRecordedAt(): Promise<AssetRow[]>;
     listVideosMissingChannel(): Promise<AssetRow[]>;
     listVideosMissingPoster(): Promise<AssetRow[]>;
