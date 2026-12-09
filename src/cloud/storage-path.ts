@@ -1,4 +1,5 @@
 import { ApiError, api } from "./api.js";
+import { activateModal, deactivateModal } from "../ui/modal-helper.js";
 import { ct } from "./copy.js";
 
 interface StoragePathState {
@@ -158,6 +159,7 @@ function openStorageMigrateProgress(): StorageMigrateDialog {
     document.querySelector(".dashbase-storage-migrate-overlay")?.remove();
     const overlay = document.createElement("div");
     overlay.className = "dashbase-storage-path-overlay dashbase-storage-migrate-overlay";
+    overlay.tabIndex = -1;
     overlay.setAttribute("role", "dialog");
     overlay.setAttribute("aria-modal", "true");
     overlay.setAttribute("aria-busy", "true");
@@ -181,8 +183,18 @@ function openStorageMigrateProgress(): StorageMigrateDialog {
     panel.append(spinner, title, body);
     overlay.append(panel);
     document.body.append(overlay);
+    // Stay on top of Settings: register as the foreground dialog so siblings stay inert.
+    activateModal(overlay, {
+        onClose: () => {
+            /* Transfer cannot be cancelled mid-flight. */
+        },
+        initialFocus: overlay,
+    });
     return {
-        close: () => overlay.remove(),
+        close: () => {
+            deactivateModal(overlay);
+            overlay.remove();
+        },
     };
 }
 
@@ -191,6 +203,7 @@ function openStorageMigrateSuccess(): Promise<void> {
         document.querySelector(".dashbase-storage-migrate-overlay")?.remove();
         const overlay = document.createElement("div");
         overlay.className = "dashbase-storage-path-overlay dashbase-storage-migrate-overlay";
+        overlay.tabIndex = -1;
         overlay.setAttribute("role", "dialog");
         overlay.setAttribute("aria-modal", "true");
         overlay.setAttribute("aria-labelledby", "dashbase-storage-migrate-title");
@@ -220,28 +233,21 @@ function openStorageMigrateSuccess(): Promise<void> {
         done.textContent = ct("storagePathMigrateDone");
 
         const finish = () => {
+            deactivateModal(overlay);
             overlay.remove();
-            window.removeEventListener("keydown", onKey);
             resolve();
-        };
-        const onKey = (event: KeyboardEvent) => {
-            if (event.key === "Escape" || event.key === "Enter") {
-                event.preventDefault();
-                finish();
-            }
         };
 
         done.addEventListener("click", finish);
         overlay.addEventListener("click", (event) => {
             if (event.target === overlay) finish();
         });
-        window.addEventListener("keydown", onKey);
 
         actions.append(done);
         panel.append(mark, title, body, actions);
         overlay.append(panel);
         document.body.append(overlay);
-        done.focus();
+        activateModal(overlay, { onClose: finish, initialFocus: done });
     });
 }
 

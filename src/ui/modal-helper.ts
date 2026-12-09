@@ -45,7 +45,14 @@ function syncModalBackground(): void {
     releaseBackground?.();
     const top = stack.at(-1);
     setNotificationModal(top?.el ?? null);
-    releaseBackground = top ? isolateBackground(top.el) : null;
+    releaseBackground = top
+        ? isolateBackground(top.el, (element) => {
+              // Upload tray and storage migrate overlays stay clickable above settings.
+              if (element.id === "dashbase-upload-tray") return true;
+              if (element.classList.contains("dashbase-storage-path-overlay")) return true;
+              return false;
+          })
+        : null;
     if (!top) return;
     backgroundObserver ??= new MutationObserver(syncModalBackground);
     // Only new siblings along this path need isolation. Changes within the

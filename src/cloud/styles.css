@@ -306,7 +306,8 @@
     position: fixed;
     right: 16px;
     bottom: 16px;
-    z-index: 120;
+    /* Above settings (--dc-z-modal: 100) so Ausstehend stays clickable. */
+    z-index: var(--dc-z-modal-top, 120);
     display: flex;
     flex-direction: column;
     gap: 0;

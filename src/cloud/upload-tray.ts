@@ -163,15 +163,16 @@ function paintNow(): void {
     foot.className = "dashbase-upload-tray-foot";
     foot.hidden = collapsed || active > 0;
     if (!foot.hidden) {
-        const link = document.createElement("a");
-        link.className = "dc-btn dc-btn--primary";
-        link.href = "#/pending";
-        link.textContent = ct("pending");
-        link.addEventListener("click", () => {
+        const openPending = document.createElement("button");
+        openPending.type = "button";
+        openPending.className = "dc-btn dc-btn--primary";
+        openPending.textContent = ct("pending");
+        openPending.addEventListener("click", () => {
             items = items.filter((row) => row.status === "failed");
             paintNow();
+            location.hash = "/pending";
         });
-        foot.append(link);
+        foot.append(openPending);
     }
 
     host.replaceChildren(head, body, foot);

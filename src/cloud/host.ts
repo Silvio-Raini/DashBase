@@ -231,8 +231,12 @@ function showPlatform(): void {
     const node = ensurePlatform();
     node.hidden = false;
     for (const child of document.body.children) {
+        if (!(child instanceof HTMLElement)) continue;
         if (child === node || child.id === "dc-loader" || child.id === "dashbase-public") continue;
+        if (child.id === "dashbase-upload-tray") continue;
         if (child.classList.contains("topbar") || child.classList.contains("modal-overlay")) continue;
+        // Storage path / migrate dialogs are body-level overlays above the shell.
+        if (child.classList.contains("dashbase-storage-path-overlay")) continue;
         child.setAttribute("inert", "");
     }
 }
