@@ -739,7 +739,21 @@ async function channelGroup(deps: Deps, asset: AssetRow): Promise<AssetRow[]> {
         for (const row of await deps.store.listVideosWithFilenamePrefix(asset.userId, stem)) take(row);
     }
 
-    return [...byId.values()].sort((left, right) => {
+    // One recording per camera: a library export replaces its own original's channel.
+    const byChannel = new Map<string, AssetRow>();
+    if (asset.channel) byChannel.set(asset.channel, asset);
+    const members: AssetRow[] = [];
+    for (const row of byId.values()) {
+        if (!row.channel) {
+            members.push(row);
+            continue;
+        }
+        const owner = byChannel.get(row.channel);
+        if (owner && owner.id !== row.id) continue;
+        byChannel.set(row.channel, row);
+        members.push(row);
+    }
+    return members.sort((left, right) => {
         const leftRank = CHANNEL_ORDER[left.channel ?? ""] ?? 50;
         const rightRank = CHANNEL_ORDER[right.channel ?? ""] ?? 50;
         if (leftRank !== rightRank) return leftRank - rightRank;
