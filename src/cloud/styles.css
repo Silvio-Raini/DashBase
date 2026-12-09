@@ -87,7 +87,8 @@
 }
 
 /* Shared text-field look for Mediathek, auth, search and inline edits. */
-#dashbase-platform input:not([type="checkbox"]):not([type="radio"]):not([type="file"]):not([type="range"]):not([type="hidden"]),
+#dashbase-platform
+    input:not([type="checkbox"]):not([type="radio"]):not([type="file"]):not([type="range"]):not([type="hidden"]),
 #dashbase-platform textarea,
 .dashbase-library-detail-rail input,
 .dashbase-library-detail-rail textarea,
@@ -171,7 +172,8 @@
 }
 
 @media (pointer: coarse) {
-    #dashbase-platform input:not([type="checkbox"]):not([type="radio"]):not([type="file"]):not([type="range"]):not([type="hidden"]),
+    #dashbase-platform
+        input:not([type="checkbox"]):not([type="radio"]):not([type="file"]):not([type="range"]):not([type="hidden"]),
     #dashbase-platform textarea,
     .dashbase-library-detail-rail input,
     .dashbase-library-detail-rail textarea,
@@ -371,9 +373,16 @@
 
 .dashbase-upload-tray-row {
     display: grid;
-    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-columns: minmax(0, 1fr) auto auto;
     gap: 2px 8px;
     align-items: baseline;
+}
+
+.dashbase-upload-tray-retry {
+    grid-column: 3;
+    grid-row: 1;
+    padding: 0 6px;
+    font-size: var(--dc-text-xs, 12px);
 }
 
 .dashbase-upload-tray-name {

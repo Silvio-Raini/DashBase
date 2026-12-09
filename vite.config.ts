@@ -402,6 +402,9 @@ export default defineConfig(({ command }) => {
             "/api": {
                 target: "http://127.0.0.1:8787",
                 changeOrigin: true,
+                // Large multipart PUTs (16 MiB parts) must not hit proxy idle timeouts.
+                timeout: 0,
+                proxyTimeout: 0,
             },
         },
     },

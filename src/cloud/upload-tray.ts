@@ -77,9 +77,11 @@ async function pump(): Promise<void> {
                         ? storagePathMessage(err)
                         : err instanceof ApiError && err.code === "api_unreachable"
                           ? ct("apiUnreachable")
-                          : err instanceof Error
-                            ? err.message
-                            : ct("error");
+                          : err instanceof Error && err.message.startsWith("part upload failed")
+                            ? ct("partUploadFailed")
+                            : err instanceof Error
+                              ? err.message
+                              : ct("error");
             }
             paintNow();
         }
@@ -203,5 +205,18 @@ function row(item: UploadItem): HTMLElement {
     const size = document.createElement("small");
     size.textContent = formatBytes(item.file.size);
     node.append(name, meta, bar, size);
+    if (item.status === "failed") {
+        const retry = document.createElement("button");
+        retry.type = "button";
+        retry.className = "dc-btn dc-btn--ghost dashbase-upload-tray-retry";
+        retry.textContent = ct("uploadTrayRetry");
+        retry.addEventListener("click", () => {
+            item.status = "queued";
+            item.error = null;
+            paintNow();
+            void pump();
+        });
+        node.append(retry);
+    }
     return node;
 }

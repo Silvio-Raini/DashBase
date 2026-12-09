@@ -61,6 +61,7 @@ export function createFsStorage(getRoot: () => Promise<string | null>): FsObject
             const file = path.join(dir, `part-${partNumber}`);
             await writeFile(file, body);
             const etag = `"${createHash("md5").update(body).digest("hex")}"`;
+            await writeFile(`${file}.etag`, etag, "utf8");
             state.parts.set(partNumber, { etag, size: body.byteLength, file });
             multiparts.set(uploadId, state);
             return { etag, size: body.byteLength };
@@ -181,8 +182,18 @@ async function loadMultipart(
         if (!match) continue;
         const file = path.join(dir, name);
         const info = await stat(file);
-        const body = await readFile(file);
-        const etag = `"${createHash("md5").update(body).digest("hex")}"`;
+        // Prefer the sidecar written with each part so resume does not re-hash gigabytes.
+        let etag: string;
+        try {
+            etag = (await readFile(`${file}.etag`, "utf8")).trim();
+        } catch {
+            const hash = createHash("md5");
+            const stream = createReadStream(file);
+            for await (const chunk of stream) hash.update(chunk as Buffer);
+            etag = `"${hash.digest("hex")}"`;
+            await writeFile(`${file}.etag`, etag, "utf8");
+        }
+        if (!etag) throw new Error("missing multipart etag");
         parts.set(Number(match[1]), { etag, size: info.size, file });
     }
     const state = { key: meta.key, contentType: meta.contentType, parts };

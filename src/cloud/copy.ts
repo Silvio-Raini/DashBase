@@ -81,6 +81,8 @@ export type CloudKey =
     | "uploadTrayQueued"
     | "uploadTrayCollapse"
     | "uploadTrayExpand"
+    | "uploadTrayRetry"
+    | "partUploadFailed"
     | "emptyPending"
     | "emptyEditorPendingTitle"
     | "emptyEditorPendingHint"
@@ -182,9 +184,12 @@ const en: Record<CloudKey, string> = {
     uploadTrayQueued: "Waiting",
     uploadTrayCollapse: "Collapse uploads",
     uploadTrayExpand: "Expand uploads",
+    uploadTrayRetry: "Retry",
+    partUploadFailed: "Upload interrupted. Retry to continue from the last part.",
     emptyPending: "Nothing is waiting for review.",
     emptyEditorFailedTitle: "Processing failed",
-    emptyEditorFailedHint: "Select a failed recording on the left, then try again. Check storage path if files were moved.",
+    emptyEditorFailedHint:
+        "Select a failed recording on the left, then try again. Check storage path if files were moved.",
     retryProcessing: "Try again",
     assetNotReady: "This recording is not ready yet.",
     assetFailed: "Processing failed",
@@ -340,6 +345,8 @@ const de: Record<CloudKey, string> = {
     uploadTrayQueued: "Wartend",
     uploadTrayCollapse: "Uploads einklappen",
     uploadTrayExpand: "Uploads ausklappen",
+    uploadTrayRetry: "Erneut versuchen",
+    partUploadFailed: "Upload unterbrochen. Erneut versuchen setzt am letzten Teil fort.",
     emptyPending: "Nichts wartet auf Freigabe.",
     emptyEditorFailedTitle: "Verarbeitung fehlgeschlagen",
     emptyEditorFailedHint:

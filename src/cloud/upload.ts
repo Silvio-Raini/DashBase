@@ -20,6 +20,8 @@ interface OpenUploads {
     }[];
 }
 
+const PART_ATTEMPTS = 4;
+
 export async function uploadFile(
     file: File,
     kind: "original" | "export" | "sidecar",
@@ -63,7 +65,7 @@ export async function uploadFile(
             method: "POST",
             body: JSON.stringify({ partNumber: part }),
         });
-        const etag = await putPart(signed.url, blob, (loaded) => onProgress((sent + loaded) / file.size));
+        const etag = await putPartWithRetry(signed.url, blob, (loaded) => onProgress((sent + loaded) / file.size));
         await api(`/api/uploads/${created.uploadId}/parts`, {
             method: "POST",
             body: JSON.stringify({ partNumber: part, etag, size: blob.size }),
@@ -73,6 +75,20 @@ export async function uploadFile(
     }
     await api(`/api/uploads/${created.uploadId}/complete`, { method: "POST", body: "{}" });
     return created.assetId;
+}
+
+async function putPartWithRetry(url: string, blob: Blob, onProgress: (loaded: number) => void): Promise<string> {
+    let lastError: Error | null = null;
+    for (let attempt = 0; attempt < PART_ATTEMPTS; attempt += 1) {
+        try {
+            return await putPart(url, blob, onProgress);
+        } catch (err) {
+            lastError = err instanceof Error ? err : new Error("part upload failed");
+            if (attempt + 1 >= PART_ATTEMPTS) break;
+            await sleep(400 * 2 ** attempt);
+        }
+    }
+    throw lastError ?? new Error("part upload failed");
 }
 
 function putPart(url: string, blob: Blob, onProgress: (loaded: number) => void): Promise<string> {
@@ -93,6 +109,7 @@ function putPart(url: string, blob: Blob, onProgress: (loaded: number) => void):
             resolve(xhr.getResponseHeader("ETag") ?? "");
         };
         xhr.onerror = () => reject(new Error("part upload failed"));
+        xhr.ontimeout = () => reject(new Error("part upload failed"));
         xhr.send(blob);
     });
 }
@@ -118,6 +135,11 @@ async function putPartViaApi(url: string, blob: Blob, onProgress: (loaded: numbe
             }
         };
         xhr.onerror = () => reject(new Error("part upload failed"));
+        xhr.ontimeout = () => reject(new Error("part upload failed"));
         xhr.send(blob);
     });
+}
+
+function sleep(ms: number): Promise<void> {
+    return new Promise((resolve) => setTimeout(resolve, ms));
 }
