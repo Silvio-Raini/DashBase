@@ -20,6 +20,7 @@ interface DetailAsset {
     tags?: string[];
     collectionIds?: string[];
     visibility?: Visibility;
+    durationSec?: number | null;
     overlay?: { trimStartSec?: number; trimEndSec?: number | null } | null;
 }
 
@@ -257,8 +258,11 @@ export async function showLibraryDetailRail(assetId: string): Promise<void> {
     back.addEventListener("click", () => {
         location.hash = "/library";
     });
+    const trimStart = asset.overlay?.trimStartSec ?? 0;
     const trimEnd = asset.overlay?.trimEndSec;
-    if (typeof trimEnd === "number" && trimEnd > (asset.overlay?.trimStartSec ?? 0) + 0.2) {
+    const duration = asset.durationSec;
+    const coversFile = duration != null && trimStart <= 0.05 && trimEnd != null && trimEnd >= duration - 0.05;
+    if (typeof trimEnd === "number" && trimEnd > trimStart + 0.2 && !coversFile) {
         const clear = document.createElement("button");
         clear.type = "button";
         clear.className = "dc-btn dc-btn--secondary";

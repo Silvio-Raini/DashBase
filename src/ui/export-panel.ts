@@ -757,6 +757,7 @@ function syncOutputKindUi(): void {
         setToggleSelected(btn, btn.dataset.mode === exportPanelState.outputKind, "active");
     }
     syncCloudPanel(purpose, simple);
+    syncExportButton();
     if (saveBtnEl) {
         saveBtnEl.textContent =
             purpose === "approve"

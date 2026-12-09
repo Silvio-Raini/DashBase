@@ -13,6 +13,7 @@ import { dom } from "./dom.js";
 import { isMobileLayout, MOBILE_LAYOUT_QUERY } from "./media-queries.js";
 import { type OverflowableItem, initOverflowBar, visibleRightEdge } from "./overflow-bar.js";
 import { state } from "./state.js";
+import { exportButtonLabel } from "./player-export-button.js";
 import { applyVolumeLevel } from "./player-volume.js";
 import { initPlayerPopoverPosition } from "./player-popover.js";
 
@@ -239,7 +240,7 @@ export function initPlayerBarOverflow() {
         items.push({
             el: exportBtn,
             priority: 1,
-            label: () => t("player.export.label"),
+            label: exportButtonLabel,
             isAvailable: () => !exportBtn.hidden,
         });
     }
