@@ -29,10 +29,10 @@ Open `http://localhost:5173/#/dashboard`. The dev server redirects `/` to a loca
 - Postgres: `127.0.0.1:5432` via `docker-compose.dev.yml` (Coolify compose does not
   publish :5432 on the host), database `dashbase`, user and password `dashbase`
 - Object files: local `data/dashbase-objects` by default (change in Settings)
-- Optional MinIO (S3 backend only):  
-  `docker compose -f docker-compose.yml -f docker-compose.s3.yml up -d`  
-  → `http://127.0.0.1:9000` (console `:9001`). Not part of the Coolify compose;
-  official `minio/minio` Hub/Quay images are gone (source-only).
+- Optional MinIO (S3 backend only; not in Coolify compose):  
+  `docker compose -f docker-compose.yml -f docker-compose.s3.yml -f docker-compose.dev.yml up -d`  
+  → `http://127.0.0.1:9000` (console `:9001`). Without `.dev.yml` MinIO is only
+  on the compose network as `minio:9000`. Official Hub/Quay MinIO images are gone.
 
 Production-shaped stack (built image + Postgres, no MinIO):
 

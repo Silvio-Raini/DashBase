@@ -1,5 +1,5 @@
-# Local-only: publish App + Postgres on the host.
-# Coolify must not use this file (host :5432 / :8080 are often already taken).
+# Local-only: publish services on the host for browser / host-run tools.
+# Coolify must not use this file — host ports collide with existing services.
 #
 # Full stack on localhost:
 #   docker compose -f docker-compose.yml -f docker-compose.dev.yml up -d --build
@@ -7,6 +7,9 @@
 #
 # Host-run API only needs Postgres:
 #   docker compose -f docker-compose.yml -f docker-compose.dev.yml up -d postgres
+#
+# With optional MinIO on the host:
+#   docker compose -f docker-compose.yml -f docker-compose.s3.yml -f docker-compose.dev.yml up -d
 
 services:
   postgres:
@@ -16,3 +19,8 @@ services:
   app:
     ports:
       - "${APP_PUBLISH_PORT:-8080}:8080"
+
+  minio:
+    ports:
+      - "${MINIO_API_PUBLISH_PORT:-9000}:9000"
+      - "${MINIO_CONSOLE_PUBLISH_PORT:-9001}:9001"

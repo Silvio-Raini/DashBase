@@ -104,9 +104,9 @@ docker compose up -d --build
 docker compose -f docker-compose.yml -f docker-compose.dev.yml up -d --build
 ```
 
-Optional S3/MinIO for local experiments:
-`docker compose -f docker-compose.yml -f docker-compose.s3.yml up -d`
-(Chainguard image; official Hub/Quay MinIO images are no longer published).
+Optional S3/MinIO for local experiments (Chainguard image; add `.dev.yml` to
+publish :9000/:9001 on the host):
+`docker compose -f docker-compose.yml -f docker-compose.s3.yml -f docker-compose.dev.yml up -d`
 
 Static everydashcam-only (no API): `docker build -f docker/Dockerfile.static -t everydashcam .`
 

@@ -3,10 +3,15 @@
 # no longer published on Docker Hub/Quay (source-only); Chainguard publishes a
 # community image.
 #
-#   docker compose -f docker-compose.yml -f docker-compose.s3.yml up -d
+# No host port binds (same Coolify rule as docker-compose.yml). Reach MinIO as
+# hostname `minio` on the compose network. For localhost:9000 / console :9001
+# also load docker-compose.dev.yml.
 #
-# Then set S3_ENDPOINT / S3_ACCESS_KEY / S3_SECRET_KEY on the app (see
-# .env.example). API CORS below includes the Vite and Compose UI origins.
+#   docker compose -f docker-compose.yml -f docker-compose.s3.yml up -d
+#   docker compose -f docker-compose.yml -f docker-compose.s3.yml -f docker-compose.dev.yml up -d
+#
+# Then set S3_ENDPOINT=http://minio:9000 (in-compose) or http://127.0.0.1:9000
+# (with .dev.yml) plus S3_ACCESS_KEY / S3_SECRET_KEY (see .env.example).
 
 services:
   minio:
@@ -16,9 +21,9 @@ services:
       MINIO_ROOT_USER: dashbase
       MINIO_ROOT_PASSWORD: dashbase-secret
       MINIO_API_CORS_ALLOW_ORIGIN: "http://localhost:5173,http://127.0.0.1:5173,http://localhost:8080"
-    ports:
-      - "9000:9000"
-      - "9001:9001"
+    expose:
+      - "9000"
+      - "9001"
     volumes:
       - dashbase-minio:/data
 
