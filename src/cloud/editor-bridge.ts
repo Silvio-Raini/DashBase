@@ -186,13 +186,17 @@ export async function activateCloudEditor(assetIds: string[]): Promise<void> {
         return;
     }
     // Cover the empty "pick a recording" card while OPFS download / ingest runs.
-    const prepToken = showTripPreparation(100, () => {
-        editorSession += 1;
-        openedKey = "";
-        openedFile = null;
-        silenceEditorVideos();
-        applyRegroup([]);
-    });
+    const prepToken = showTripPreparation(
+        100,
+        () => {
+            editorSession += 1;
+            openedKey = "";
+            openedFile = null;
+            silenceEditorVideos();
+            applyRegroup([]);
+        },
+        "percent",
+    );
     if (dom.tripPreparationTitle) dom.tripPreparationTitle.textContent = ct("cloudOpen");
     try {
         const first = await api<{ asset: AssetMeta }>(`/api/assets/${expanded[0]}`);

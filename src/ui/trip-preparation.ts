@@ -2,7 +2,7 @@
 // absent until recording metadata and GPS are both ready; Cancel aborts the
 // owning workflow without trapping focus in a modal.
 
-import { t } from "../i18n/index.js";
+import { getDateLocale, t } from "../i18n/index.js";
 import { dom } from "./dom.js";
 import { setDrawerOpen, syncDrawerA11y } from "./mobile-drawer.js";
 
@@ -10,13 +10,20 @@ let cancelHandler: (() => void) | null = null;
 let preparationOwner = 0;
 let focusBeforePreparation: HTMLElement | null = null;
 let browseRestoreRaf = 0;
+let progressUnit: PreparationUnit = "count";
+
+/** "count" reads "3 of 12" recordings; "percent" suits work without a natural count. */
+export type PreparationUnit = "count" | "percent";
 
 function paintProgress(done: number, total: number): void {
     const safeTotal = Math.max(1, total);
     const safeDone = Math.min(Math.max(0, done), safeTotal);
     const isFinalizing = total > 0 && safeDone >= safeTotal;
     if (dom.tripPreparationProgress) {
-        dom.tripPreparationProgress.textContent = t("gpsLoad.progress", { done: safeDone, total: safeTotal });
+        dom.tripPreparationProgress.textContent =
+            progressUnit === "percent"
+                ? new Intl.NumberFormat(getDateLocale(), { style: "percent" }).format(safeDone / safeTotal)
+                : t("gpsLoad.progress", { done: safeDone, total: safeTotal });
     }
     if (dom.tripPreparationProgressbar) {
         dom.tripPreparationProgressbar.setAttribute("aria-valuemax", String(safeTotal));
@@ -30,9 +37,10 @@ function paintProgress(done: number, total: number): void {
 }
 
 /** Shows selected-trip preparation and returns its singleton owner token. */
-export function showTripPreparation(total: number, onCancel: () => void): number {
+export function showTripPreparation(total: number, onCancel: () => void, unit: PreparationUnit = "count"): number {
     const token = ++preparationOwner;
     cancelHandler = onCancel;
+    progressUnit = unit;
     const activeElement = document.activeElement;
     if (activeElement instanceof HTMLElement && !dom.tripPreparation?.contains(activeElement)) {
         focusBeforePreparation = activeElement;
