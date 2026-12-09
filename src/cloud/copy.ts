@@ -109,7 +109,10 @@ export type CloudKey =
     | "storagePathRestartHint"
     | "storagePathMigrateNotice"
     | "storagePathMigrating"
+    | "storagePathMigratingTitle"
     | "storagePathMigrated"
+    | "storagePathMigratedTitle"
+    | "storagePathMigrateDone"
     | "storagePathNested"
     | "storagePathMigrateFailed"
     | "storagePathHelpSummary"
@@ -207,7 +210,10 @@ const en: Record<CloudKey, string> = {
     storagePathMigrateNotice:
         "If you choose a different folder, all videos are moved there. That transfer is required — nothing stays at the old location.",
     storagePathMigrating: "Moving all videos to the new folder…",
+    storagePathMigratingTitle: "Moving videos",
     storagePathMigrated: "All videos were moved to the new folder.",
+    storagePathMigratedTitle: "Transfer complete",
+    storagePathMigrateDone: "Got it",
     storagePathNested: "The new folder cannot be inside the current storage folder, or the other way around.",
     storagePathMigrateFailed: "Could not move the videos to the new folder. The previous path is unchanged.",
     storagePathHelpSummary: "How do I find the path?",
@@ -357,7 +363,10 @@ const de: Record<CloudKey, string> = {
     storagePathMigrateNotice:
         "Wenn du einen anderen Ordner wählst, werden alle Videos dorthin übertragen. Das ist Pflicht — am bisherigen Ort bleibt nichts liegen.",
     storagePathMigrating: "Alle Videos werden in den neuen Ordner übertragen…",
+    storagePathMigratingTitle: "Videos werden übertragen",
     storagePathMigrated: "Alle Videos wurden in den neuen Ordner übertragen.",
+    storagePathMigratedTitle: "Übertragung abgeschlossen",
+    storagePathMigrateDone: "Verstanden",
     storagePathNested: "Der neue Ordner darf nicht im bisherigen Speicherordner liegen — und umgekehrt auch nicht.",
     storagePathMigrateFailed: "Die Videos konnten nicht übertragen werden. Der bisherige Pfad bleibt unverändert.",
     storagePathHelpSummary: "Wie finde ich den Pfad?",

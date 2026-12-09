@@ -32,6 +32,33 @@ export async function saveStoragePath(pathValue: string): Promise<StoragePathSav
     return { path: state.path, migrated: Boolean(state.migrated) };
 }
 
+/** True when both paths are set and differ after trimming trailing separators. */
+export function storagePathsDiffer(current: string, next: string): boolean {
+    const a = current.trim().replace(/[\\/]+$/, "");
+    const b = next.trim().replace(/[\\/]+$/, "");
+    return Boolean(a) && Boolean(b) && a !== b;
+}
+
+/**
+ * Saves the storage path and shows blocking progress / success modals when
+ * videos must move to the new folder.
+ */
+export async function saveStoragePathWithMigrateUi(
+    pathValue: string,
+    options: { expectMigrate?: boolean } = {},
+): Promise<StoragePathSaveResult> {
+    const progress = options.expectMigrate ? openStorageMigrateProgress() : null;
+    try {
+        const result = await saveStoragePath(pathValue);
+        progress?.close();
+        if (result.migrated) await openStorageMigrateSuccess();
+        return result;
+    } catch (err) {
+        progress?.close();
+        throw err;
+    }
+}
+
 /**
  * Blocks until a storage path is configured. Opens a required dialog when missing.
  * Returns false if the user cancels.
@@ -69,10 +96,6 @@ function promptStoragePath(initial = ""): Promise<boolean> {
         input.placeholder = storagePathPlaceholder();
         input.value = initial;
 
-        const status = document.createElement("p");
-        status.className = "dashbase-storage-path-status";
-        status.hidden = true;
-
         const error = document.createElement("p");
         error.className = "dashbase-storage-path-error";
         error.hidden = true;
@@ -99,17 +122,14 @@ function promptStoragePath(initial = ""): Promise<boolean> {
         save.addEventListener("click", () => {
             void (async () => {
                 error.hidden = true;
-                status.hidden = false;
-                status.textContent = ct("storagePathMigrating");
                 save.disabled = true;
                 cancel.disabled = true;
                 try {
-                    const result = await saveStoragePath(input.value);
-                    if (result.migrated) status.textContent = ct("storagePathMigrated");
-                    else status.hidden = true;
+                    await saveStoragePathWithMigrateUi(input.value, {
+                        expectMigrate: storagePathsDiffer(initial, input.value),
+                    });
                     close(true);
                 } catch (err) {
-                    status.hidden = true;
                     error.textContent = storagePathMessage(err);
                     error.hidden = false;
                     save.disabled = false;
@@ -123,10 +143,105 @@ function promptStoragePath(initial = ""): Promise<boolean> {
         });
 
         actions.append(cancel, save);
-        panel.append(title, hint, migrateNotice, createStoragePathHelp(true), input, status, error, actions);
+        panel.append(title, hint, migrateNotice, createStoragePathHelp(true), input, error, actions);
         overlay.append(panel);
         document.body.append(overlay);
         input.focus();
+    });
+}
+
+interface StorageMigrateDialog {
+    close: () => void;
+}
+
+function openStorageMigrateProgress(): StorageMigrateDialog {
+    document.querySelector(".dashbase-storage-migrate-overlay")?.remove();
+    const overlay = document.createElement("div");
+    overlay.className = "dashbase-storage-path-overlay dashbase-storage-migrate-overlay";
+    overlay.setAttribute("role", "dialog");
+    overlay.setAttribute("aria-modal", "true");
+    overlay.setAttribute("aria-busy", "true");
+    overlay.setAttribute("aria-labelledby", "dashbase-storage-migrate-title");
+
+    const panel = document.createElement("div");
+    panel.className = "dashbase-storage-path-panel dashbase-storage-migrate-panel";
+
+    const spinner = document.createElement("div");
+    spinner.className = "dashbase-storage-migrate-spinner";
+    spinner.setAttribute("aria-hidden", "true");
+
+    const title = document.createElement("h2");
+    title.id = "dashbase-storage-migrate-title";
+    title.textContent = ct("storagePathMigratingTitle");
+
+    const body = document.createElement("p");
+    body.className = "dashbase-storage-migrate-body";
+    body.textContent = ct("storagePathMigrating");
+
+    panel.append(spinner, title, body);
+    overlay.append(panel);
+    document.body.append(overlay);
+    return {
+        close: () => overlay.remove(),
+    };
+}
+
+function openStorageMigrateSuccess(): Promise<void> {
+    return new Promise((resolve) => {
+        document.querySelector(".dashbase-storage-migrate-overlay")?.remove();
+        const overlay = document.createElement("div");
+        overlay.className = "dashbase-storage-path-overlay dashbase-storage-migrate-overlay";
+        overlay.setAttribute("role", "dialog");
+        overlay.setAttribute("aria-modal", "true");
+        overlay.setAttribute("aria-labelledby", "dashbase-storage-migrate-title");
+
+        const panel = document.createElement("div");
+        panel.className = "dashbase-storage-path-panel dashbase-storage-migrate-panel";
+
+        const mark = document.createElement("div");
+        mark.className = "dashbase-storage-migrate-success-mark";
+        mark.setAttribute("aria-hidden", "true");
+        mark.textContent = "✓";
+
+        const title = document.createElement("h2");
+        title.id = "dashbase-storage-migrate-title";
+        title.textContent = ct("storagePathMigratedTitle");
+
+        const body = document.createElement("p");
+        body.className = "dashbase-storage-migrate-body";
+        body.textContent = ct("storagePathMigrated");
+
+        const actions = document.createElement("div");
+        actions.className = "dashbase-storage-path-actions";
+
+        const done = document.createElement("button");
+        done.type = "button";
+        done.className = "dc-btn dc-btn--primary";
+        done.textContent = ct("storagePathMigrateDone");
+
+        const finish = () => {
+            overlay.remove();
+            window.removeEventListener("keydown", onKey);
+            resolve();
+        };
+        const onKey = (event: KeyboardEvent) => {
+            if (event.key === "Escape" || event.key === "Enter") {
+                event.preventDefault();
+                finish();
+            }
+        };
+
+        done.addEventListener("click", finish);
+        overlay.addEventListener("click", (event) => {
+            if (event.target === overlay) finish();
+        });
+        window.addEventListener("keydown", onKey);
+
+        actions.append(done);
+        panel.append(mark, title, body, actions);
+        overlay.append(panel);
+        document.body.append(overlay);
+        done.focus();
     });
 }
 

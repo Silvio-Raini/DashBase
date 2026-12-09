@@ -1016,3 +1016,61 @@ video {
     display: grid;
     gap: 6px;
 }
+
+.dashbase-storage-migrate-panel {
+    text-align: center;
+}
+
+.dashbase-storage-migrate-panel h2 {
+    margin-top: 12px;
+}
+
+.dashbase-storage-migrate-body {
+    margin: 0 0 16px !important;
+    color: var(--fg) !important;
+    font-size: var(--dc-text-base, 1rem) !important;
+    font-weight: 500;
+    line-height: 1.45;
+}
+
+.dashbase-storage-migrate-spinner {
+    width: 40px;
+    height: 40px;
+    margin: 4px auto 0;
+    border: 3px solid color-mix(in srgb, var(--fg-mute) 35%, transparent);
+    border-top-color: var(--accent, var(--fg));
+    border-radius: 50%;
+    animation: dashbase-storage-migrate-spin 0.8s linear infinite;
+}
+
+.dashbase-storage-migrate-success-mark {
+    width: 48px;
+    height: 48px;
+    margin: 4px auto 0;
+    display: grid;
+    place-items: center;
+    border-radius: 50%;
+    background: color-mix(in srgb, var(--success, #2f9e44) 18%, transparent);
+    color: var(--success, #2f9e44);
+    font-size: 1.5rem;
+    font-weight: 700;
+    line-height: 1;
+}
+
+.dashbase-storage-migrate-panel .dashbase-storage-path-actions {
+    justify-content: center;
+}
+
+@keyframes dashbase-storage-migrate-spin {
+    to {
+        transform: rotate(360deg);
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .dashbase-storage-migrate-spinner {
+        animation: none;
+        border-top-color: color-mix(in srgb, var(--fg-mute) 35%, transparent);
+        border-right-color: var(--accent, var(--fg));
+    }
+}

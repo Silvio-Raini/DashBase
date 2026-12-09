@@ -8,9 +8,10 @@ import { closeRouteMap, openRouteMap } from "./route-map.js";
 import {
     createStoragePathHelp,
     fetchStoragePath,
-    saveStoragePath,
+    saveStoragePathWithMigrateUi,
     storagePathMessage,
     storagePathPlaceholder,
+    storagePathsDiffer,
 } from "./storage-path.js";
 import { createPlaylistFromPrompt, listPlaylists } from "./playlists.js";
 import { enqueueUploads } from "./upload-tray.js";
@@ -679,9 +680,6 @@ function fillStorageSettings(host: HTMLElement): void {
     host.append(text("p", ct("storagePathMigrateNotice")));
     host.append(createStoragePathHelp(false));
     host.append(text("p", ct("storagePathRestartHint")));
-    const storageStatus = text("p", "");
-    storageStatus.hidden = true;
-    host.append(storageStatus);
     const storageError = text("p", "");
     storageError.hidden = true;
     host.append(storageError);
@@ -702,32 +700,15 @@ function fillStorageSettings(host: HTMLElement): void {
         modalButton(ct("storagePathSave"), () => {
             if (token !== storageToken) return;
             storageError.hidden = true;
-            const nextPath = storagePath.value.trim();
-            const willMove =
-                Boolean(currentStoragePath) &&
-                nextPath.length > 0 &&
-                nextPath.replace(/[\\/]+$/, "") !== currentStoragePath.replace(/[\\/]+$/, "");
-            if (willMove) {
-                storageStatus.hidden = false;
-                storageStatus.textContent = ct("storagePathMigrating");
-            } else {
-                storageStatus.hidden = true;
-            }
-            void saveStoragePath(storagePath.value)
+            const willMove = storagePathsDiffer(currentStoragePath, storagePath.value);
+            void saveStoragePathWithMigrateUi(storagePath.value, { expectMigrate: willMove })
                 .then((saved) => {
                     if (token !== storageToken) return;
                     currentStoragePath = saved.path;
                     storagePath.value = saved.path;
-                    if (saved.migrated) {
-                        storageStatus.hidden = false;
-                        storageStatus.textContent = ct("storagePathMigrated");
-                    } else {
-                        storageStatus.hidden = true;
-                    }
                 })
                 .catch((err: unknown) => {
                     if (token !== storageToken) return;
-                    storageStatus.hidden = true;
                     storageError.textContent = storagePathMessage(err);
                     storageError.hidden = false;
                 });
