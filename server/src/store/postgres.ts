@@ -994,7 +994,7 @@ class PostgresStore implements Store {
             WHERE a.deleted_at IS NULL AND a.status = 'ready' AND a.content_type LIKE 'video/%'
             AND (
                 NOT EXISTS (SELECT 1 FROM gps_tracks g WHERE g.asset_id = a.id)
-                OR (a.kind = 'original' AND EXISTS (
+                OR (a.kind IN ('original', 'export') AND EXISTS (
                     SELECT 1 FROM gps_tracks g WHERE g.asset_id = a.id AND g.telemetry_version < ${telemetryVersion}
                 ))
             )

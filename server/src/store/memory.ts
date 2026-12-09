@@ -563,7 +563,10 @@ export function createMemoryStore(): Store {
             const needs = assets.filter((row) => {
                 if (row.deletedAt || row.status !== "ready" || !row.contentType.startsWith("video/")) return false;
                 if (!tracks.has(row.id)) return true;
-                return row.kind === "original" && (trackVersions.get(row.id) ?? 0) < telemetryVersion;
+                return (
+                    (row.kind === "original" || row.kind === "export") &&
+                    (trackVersions.get(row.id) ?? 0) < telemetryVersion
+                );
             });
             return [
                 ...needs.filter((row) => row.kind === "original"),

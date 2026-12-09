@@ -344,7 +344,7 @@ export interface Store {
     }): Promise<void>;
     gpsPoints(assetId: string): Promise<GpsPoint[]>;
     listApprovedTracks(userId: string): Promise<{ assetId: string; filename: string; points: GpsPoint[] }[]>;
-    /** Ready videos without a track, plus originals whose track predates `telemetryVersion`. Originals come first. */
+    /** Ready videos without a track or with one older than `telemetryVersion`. Originals come before their clips. */
     listVideosNeedingGps(telemetryVersion: number): Promise<AssetRow[]>;
     /** Ready videos without a playback copy and without an open job of `jobKind`. */
     listVideosWithoutPlayback(jobKind: string): Promise<AssetRow[]>;

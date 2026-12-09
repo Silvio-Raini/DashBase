@@ -94,6 +94,75 @@ export function shiftPoints<T extends { t: number }>(
         .map((point) => ({ ...point, t: Math.max(0, point.t - startSec) }));
 }
 
+interface TrackPoint {
+    lat: number;
+    lon: number;
+    t: number;
+    speedMps?: number;
+    bearingDeg?: number;
+}
+
+const SAME_PLACE_M = 30;
+const SAME_PLACE_WINDOW_SEC = 60;
+
+/**
+ * Track for an approved clip from its original's track. A stored clip track
+ * that sits where the original was at the same time is replaced by the cut.
+ * One that does not was shifted by the reviewer's GPS sync: it keeps its
+ * timing and takes speed and bearing from the original at the same place.
+ */
+export function clipTrackFromParent<T extends TrackPoint>(
+    parent: readonly T[],
+    startSec: number,
+    endSec: number | null,
+    stored: readonly T[],
+): T[] {
+    const cut = shiftPoints(parent, startSec, endSec);
+    if (stored.length === 0 || followsParent(stored, parent, startSec)) return cut;
+    return stored.map((point) => {
+        const twin = nearestPlace(parent, point, startSec);
+        if (!twin) return point;
+        const next = { ...point };
+        if (twin.speedMps !== undefined) next.speedMps = twin.speedMps;
+        if (twin.bearingDeg !== undefined) next.bearingDeg = twin.bearingDeg;
+        return next;
+    });
+}
+
+function followsParent(stored: readonly TrackPoint[], parent: readonly TrackPoint[], startSec: number): boolean {
+    const gaps: number[] = [];
+    for (const point of stored) {
+        const twin = nearestTime(parent, point.t + startSec);
+        if (twin) gaps.push(haversine(point.lat, point.lon, twin.lat, twin.lon));
+    }
+    if (gaps.length === 0) return false;
+    gaps.sort((a, b) => a - b);
+    return (gaps[Math.floor(gaps.length / 2)] ?? Number.POSITIVE_INFINITY) <= SAME_PLACE_M;
+}
+
+function nearestTime<T extends TrackPoint>(points: readonly T[], t: number): T | null {
+    let best: T | null = null;
+    for (const point of points) {
+        if (Math.abs(point.t - t) > 1) continue;
+        if (!best || Math.abs(point.t - t) < Math.abs(best.t - t)) best = point;
+    }
+    return best;
+}
+
+function nearestPlace<T extends TrackPoint>(points: readonly T[], target: TrackPoint, startSec: number): T | null {
+    let best: T | null = null;
+    let bestM = SAME_PLACE_M;
+    for (const point of points) {
+        if (Math.abs(point.t - (target.t + startSec)) > SAME_PLACE_WINDOW_SEC) continue;
+        const meters = haversine(point.lat, point.lon, target.lat, target.lon);
+        if (meters <= bestM) {
+            best = point;
+            bestM = meters;
+        }
+    }
+    return best;
+}
+
 export function trackDistanceM(points: GpsPoint[]): number {
     let total = 0;
     for (let i = 1; i < points.length; i += 1) {

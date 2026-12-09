@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import type { Deps } from "./deps.js";
 import { extractStoredTelemetry, type StoredEvent } from "./gps-file.js";
-import { maxMeasuredSpeedMps, parseGpsText, shiftPoints, trackDistanceM } from "./gps-text.js";
+import { clipTrackFromParent, maxMeasuredSpeedMps, parseGpsText, trackDistanceM } from "./gps-text.js";
 import { enqueuePlayback, PLAYBACK_JOB, playbackJob } from "./playback.js";
 import { posterJpeg, probeMedia } from "./probe.js";
 import { channelFromFilename, recordingTimeFromFilename } from "./recorded-at.js";
@@ -159,7 +159,7 @@ async function renderJob(deps: Deps, job: JobRow): Promise<void> {
 
 const SIDECAR_LIMIT = 20 * 1024 * 1024;
 
-/** Bump when the worker stores more per point, so older tracks of originals are read again. */
+/** Bump when the worker stores more per point, so older tracks are read again. */
 const TELEMETRY_VERSION = 1;
 
 /** Fills tracks that were never read or predate the current telemetry. */
@@ -207,8 +207,9 @@ async function storeGps(deps: Deps, asset: AssetRow): Promise<void> {
 
 /**
  * ffmpeg drops the camera's GPS boxes when it cuts, so an approved clip takes
- * its range of the original's track. The clip starts `recordedAt` later than
- * the original. False when there is no parent track to cut from.
+ * its range of the original's track (see clipTrackFromParent for a stored,
+ * GPS-synced clip track). The clip starts `recordedAt` later than the
+ * original. False when there is no parent track to cut from.
  */
 async function storeGpsFromParent(deps: Deps, asset: AssetRow): Promise<boolean> {
     if (asset.kind !== "export" || !asset.parentAssetId) return false;
@@ -221,7 +222,7 @@ async function storeGpsFromParent(deps: Deps, asset: AssetRow): Promise<boolean>
     const startSec =
         Number.isFinite(parentStart) && Number.isFinite(clipStart) ? Math.max(0, (clipStart - parentStart) / 1000) : 0;
     const endSec = asset.durationSec != null && asset.durationSec > 0 ? startSec + asset.durationSec : null;
-    const points = shiftPoints(parentPoints, startSec, endSec);
+    const points = clipTrackFromParent(parentPoints, startSec, endSec, await deps.store.gpsPoints(asset.id));
     if (points.length === 0) return false;
     await writePoints(deps, [asset], points, []);
     return true;
