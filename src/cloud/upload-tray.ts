@@ -112,6 +112,8 @@ function ensureRoot(): HTMLElement {
 
 function paintNow(): void {
     const host = ensureRoot();
+    const previousBody = host.querySelector(".dashbase-upload-tray-body");
+    const scrollTop = previousBody instanceof HTMLElement ? previousBody.scrollTop : 0;
     if (items.length === 0) {
         host.hidden = true;
         host.replaceChildren();
@@ -180,6 +182,7 @@ function paintNow(): void {
     }
 
     host.replaceChildren(head, body, foot);
+    if (scrollTop > 0) body.scrollTop = scrollTop;
 }
 
 function row(item: UploadItem): HTMLElement {
