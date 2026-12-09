@@ -44,7 +44,9 @@ export function shareCookie(value: string, env: Env): string {
 export function sameOrigin(c: Context, env: Env): boolean {
     const method = c.req.method;
     if (method === "GET" || method === "HEAD" || method === "OPTIONS") return true;
-    return c.req.header("origin") === env.publicOrigin;
+    const origin = c.req.header("origin")?.trim().replace(/\/$/, "") ?? "";
+    if (!origin) return false;
+    return origin === env.publicOrigin;
 }
 
 export function clientIp(c: Context, env: Env): string {

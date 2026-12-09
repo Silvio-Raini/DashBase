@@ -17,7 +17,17 @@ export function createApp(deps: Deps): Hono {
         c.header("x-content-type-options", "nosniff");
         c.header("referrer-policy", "no-referrer");
         c.header("x-robots-tag", "noindex, nofollow");
-        if (!sameOrigin(c, deps.env)) return c.json({ error: "bad_origin" }, 403);
+        if (!sameOrigin(c, deps.env)) {
+            return c.json(
+                {
+                    error: "bad_origin",
+                    // Helps Coolify setup: Origin must equal DASHBASE_PUBLIC_ORIGIN exactly.
+                    expected: deps.env.publicOrigin,
+                    received: c.req.header("origin") ?? null,
+                },
+                403,
+            );
+        }
         await next();
     });
     app.get("/api/health", async (c) => c.json({ ok: true, service: "dashbase" }));
