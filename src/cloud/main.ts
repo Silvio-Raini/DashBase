@@ -3,7 +3,7 @@ import { matchFilenameTime } from "../parsers/filename/index.js";
 import { formatMonthYear } from "../ui/date-format.js";
 import { formatDayHeading } from "../ui/format.js";
 import { ApiError, api } from "./api.js";
-import { cloudLang, ct, formatBytes } from "./copy.js";
+import { channelLabel, cloudLang, ct, formatBytes } from "./copy.js";
 import { closeRouteMap, openRouteMap } from "./route-map.js";
 import {
     createStoragePathHelp,
@@ -511,7 +511,7 @@ function mediaCard(asset: Asset, view: "grid" | "list"): HTMLElement {
         img.src = `/api/assets/${asset.id}/poster`;
         thumb.append(img);
     } else {
-        thumb.append(el("div", "poster-fallback", asset.channel ?? "●"));
+        thumb.append(el("div", "poster-fallback", channelLabel(asset.channel) ?? "●"));
     }
 
     const chips = el("div", "media-chips");
@@ -526,7 +526,8 @@ function mediaCard(asset: Asset, view: "grid" | "list"): HTMLElement {
 
     const title = libraryTitle(asset.description) || asset.filename;
     const metaBits = [formatBytes(asset.byteSize)];
-    if (asset.channel) metaBits.push(asset.channel);
+    const angle = channelLabel(asset.channel);
+    if (angle) metaBits.push(angle);
     const recorded = recordingDate(asset);
     if (recorded) metaBits.push(formatRecordedAt(recorded.toISOString()));
     const copy = el("div", "media-copy");

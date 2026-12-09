@@ -1,5 +1,5 @@
 import { api } from "./api.js";
-import { ct, formatBytes } from "./copy.js";
+import { channelLabel, ct, formatBytes } from "./copy.js";
 import {
     addAssetToPlaylist,
     createPlaylistFromPrompt,
@@ -66,7 +66,8 @@ export async function showLibraryDetailRail(assetId: string): Promise<void> {
     const meta = document.createElement("p");
     meta.className = "dashbase-library-detail-meta";
     const bits = [asset.filename, formatBytes(asset.byteSize)];
-    if (asset.channel) bits.push(asset.channel);
+    const angle = channelLabel(asset.channel);
+    if (angle) bits.push(angle);
     meta.textContent = bits.join(" · ");
 
     const title = document.createElement("input");
@@ -198,9 +199,7 @@ export async function showLibraryDetailRail(assetId: string): Promise<void> {
                 const on = box.checked;
                 status.hidden = false;
                 status.textContent = ct("saving");
-                const request = on
-                    ? addAssetToPlaylist(item.id, assetId)
-                    : removeAssetFromPlaylist(item.id, assetId);
+                const request = on ? addAssetToPlaylist(item.id, assetId) : removeAssetFromPlaylist(item.id, assetId);
                 void request
                     .then(() => {
                         if (currentId !== assetId) return;

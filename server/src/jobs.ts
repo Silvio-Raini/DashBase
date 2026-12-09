@@ -4,7 +4,7 @@ import { extractStoredGps } from "./gps-file.js";
 import { parseGpsText, trackDistanceM } from "./gps-text.js";
 import type { GpsPoint } from "./gps-text.js";
 import { posterJpeg, probeMedia } from "./probe.js";
-import { recordingTimeFromFilename } from "./recorded-at.js";
+import { channelFromFilename, recordingTimeFromFilename } from "./recorded-at.js";
 import type { AssetRow } from "./store/types.js";
 
 export async function runDueJobs(deps: Deps, limit = 2): Promise<number> {
@@ -69,6 +69,7 @@ async function processJob(deps: Deps, assetId: string): Promise<void> {
         }
     }
     const recordedAt = asset.recordedAt ?? (await recordingIsoFromName(asset.filename));
+    const channel = asset.channel ?? channelFromFilename(asset.filename);
     await deps.store.updateAsset(
         asset.id,
         {
@@ -80,6 +81,7 @@ async function processJob(deps: Deps, assetId: string): Promise<void> {
             posterStorageKey,
             error: null,
             ...(recordedAt ? { recordedAt } : {}),
+            ...(channel ? { channel } : {}),
         },
         deps.now().toISOString(),
     );
@@ -169,11 +171,21 @@ export async function backfillRecordedAt(deps: Deps): Promise<void> {
             if (!recordedAt) continue;
             await deps.store.updateAsset(asset.id, { recordedAt }, deps.now().toISOString());
         } catch (err) {
-            console.error(
-                "recorded-at backfill failed",
-                asset.id,
-                err instanceof Error ? err.message : "error",
-            );
+            console.error("recorded-at backfill failed", asset.id, err instanceof Error ? err.message : "error");
+        }
+    }
+}
+
+/** Fills channel from the dashcam filename for videos that still lack it. */
+export async function backfillChannel(deps: Deps): Promise<void> {
+    const missing = await deps.store.listVideosMissingChannel();
+    for (const asset of missing) {
+        try {
+            const channel = channelFromFilename(asset.filename);
+            if (!channel) continue;
+            await deps.store.updateAsset(asset.id, { channel }, deps.now().toISOString());
+        } catch (err) {
+            console.error("channel backfill failed", asset.id, err instanceof Error ? err.message : "error");
         }
     }
 }
@@ -222,7 +234,8 @@ async function recordingIsoFromName(filename: string): Promise<string | null> {
 }
 
 async function gpsTargets(deps: Deps, asset: AssetRow): Promise<AssetRow[]> {
-    if (asset.contentType.startsWith("video/") && (asset.kind === "original" || asset.kind === "export")) return [asset];
+    if (asset.contentType.startsWith("video/") && (asset.kind === "original" || asset.kind === "export"))
+        return [asset];
     if (!asset.batchId) return [];
     const siblings = await deps.store.assetsInBatch(asset.userId, asset.batchId);
     const videos = siblings.filter((row) => row.kind === "original" && row.contentType.startsWith("video/"));

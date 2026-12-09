@@ -1,10 +1,12 @@
 /**
- * Recording clock from the dashcam filename.
+ * Recording clock and camera channel from the dashcam filename.
  *
  * The browser editor uses the full `src/parsers/filename` techniques. The API
  * image only ships `server/`, so this module keeps a compact, throw-safe subset
  * that covers common OEM spellings (including `YYYY_MMDD_HHMMSS_F.MP4`).
  */
+
+export type FilenameChannel = "front" | "rear" | "interior" | "side";
 
 export async function recordingTimeFromFilename(filename: string): Promise<Date | null> {
     try {
@@ -33,9 +35,7 @@ export function parseRecordingTimeFromName(filename: string): Date | null {
     }
 
     // YYYY-MM-DD_HH_MM_SS / YYYY-MM-DD_HH-MM-SS
-    match = stem.match(
-        /(?:^|[^0-9])(\d{4})-(\d{2})-(\d{2})[_-](\d{2})[_-](\d{2})[_-](\d{2})(?:[^0-9]|$)/,
-    );
+    match = stem.match(/(?:^|[^0-9])(\d{4})-(\d{2})-(\d{2})[_-](\d{2})[_-](\d{2})[_-](\d{2})(?:[^0-9]|$)/);
     if (match) {
         const date = fromParts(
             Number(match[1]),
@@ -57,6 +57,57 @@ export function parseRecordingTimeFromName(filename: string): Date | null {
     }
 
     return null;
+}
+
+/** Camera mount letter from common OEM filenames (`…_F.MP4`, `…_R.MP4`, …). */
+export function channelFromFilename(filename: string): FilenameChannel | null {
+    try {
+        return parseChannelFromName(filename);
+    } catch {
+        return null;
+    }
+}
+
+export function parseChannelFromName(filename: string): FilenameChannel | null {
+    const base = filename.split(/[/\\]/).pop() ?? filename;
+    // Viofo / Novatek: YYYY_MMDD_HHMMSS_[seq][P|E]F.mp4
+    let match = base.match(/^(\d{4})_(\d{4})_(\d{6})_(\d+)?([PE]?)([A-Z])\.(mp4|mov)$/i);
+    if (match) return mnemonicChannel(match[6]!);
+    // Compact YYYYMMDD_HHMMSS_F
+    match = base.match(/^(\d{8})[_-](\d{6})[_-]([A-Z])\.(mp4|mov)$/i);
+    if (match) return mnemonicChannel(match[3]!);
+    return null;
+}
+
+/**
+ * Shared prefix of a multi-channel capture (`2024_0613_124039_` for
+ * `2024_0613_124039_F.MP4` / `_R.MP4`). Null when the name is not that shape.
+ */
+export function captureStemFromFilename(filename: string): string | null {
+    try {
+        const base = filename.split(/[/\\]/).pop() ?? filename;
+        const match = base.match(/^((\d{4})_(\d{4})_(\d{6})_(\d+)?([PE]?))([A-Z])\.(mp4|mov)$/i);
+        return match ? match[1]!.toLowerCase() : null;
+    } catch {
+        return null;
+    }
+}
+
+function mnemonicChannel(letter: string): FilenameChannel {
+    switch (letter.toUpperCase()) {
+        case "F":
+            return "front";
+        case "R":
+        case "B":
+            return "rear";
+        case "I":
+            return "interior";
+        case "C":
+            return "interior";
+        default:
+            // T (telephoto) and unknown letters share the free "side" slot.
+            return "side";
+    }
 }
 
 function fromYmdHms(ymd: string, hms: string): Date | null {

@@ -156,11 +156,13 @@ export async function activateCloudEditor(assetIds: string[]): Promise<void> {
             live.textContent = ct("projectSaved");
         });
     }
-    const key = assetIds.join(",");
+    const expanded = await expandChannelAssets(assetIds);
+    if (!stillOpen()) return;
+    const key = expanded.join(",");
     if (!key) return;
     if (key === openedKey) {
         try {
-            const live = await api<{ asset: AssetMeta }>(`/api/assets/${assetIds[0]}`);
+            const live = await api<{ asset: AssetMeta }>(`/api/assets/${expanded[0]}`);
             if (stillOpen()) {
                 bindApprove(live.asset, status);
                 bindCloudMarkerSync(live.asset.id, live.asset.overlay);
@@ -182,10 +184,10 @@ export async function activateCloudEditor(assetIds: string[]): Promise<void> {
     });
     if (dom.tripPreparationTitle) dom.tripPreparationTitle.textContent = ct("cloudOpen");
     try {
-        const first = await api<{ asset: AssetMeta }>(`/api/assets/${assetIds[0]}`);
+        const first = await api<{ asset: AssetMeta }>(`/api/assets/${expanded[0]}`);
         if (!stillOpen()) return;
         bindApprove(first.asset, status);
-        await openAssets(assetIds, status, prepToken);
+        await openAssets(expanded, status, prepToken);
         if (!stillOpen()) {
             silenceEditorVideos();
             applyRegroup([]);
@@ -210,6 +212,27 @@ export async function activateCloudEditor(assetIds: string[]): Promise<void> {
     } finally {
         hideTripPreparation(prepToken);
     }
+}
+
+/** Pulls front/rear/interior siblings so one open shows the full multichannel trip. */
+async function expandChannelAssets(assetIds: string[]): Promise<string[]> {
+    const out: string[] = [];
+    const seen = new Set<string>();
+    for (const id of assetIds) {
+        try {
+            const group = await api<{ assets: { id: string }[] }>(`/api/assets/${id}/channels`);
+            for (const asset of group.assets) {
+                if (seen.has(asset.id)) continue;
+                seen.add(asset.id);
+                out.push(asset.id);
+            }
+        } catch {
+            if (seen.has(id)) continue;
+            seen.add(id);
+            out.push(id);
+        }
+    }
+    return out;
 }
 
 function bindApprove(asset: AssetMeta, status: HTMLElement): void {

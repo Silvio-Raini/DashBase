@@ -83,6 +83,10 @@ export type CloudKey =
     | "uploadTrayExpand"
     | "uploadTrayRetry"
     | "partUploadFailed"
+    | "channelFront"
+    | "channelRear"
+    | "channelInterior"
+    | "channelSide"
     | "emptyPending"
     | "emptyEditorPendingTitle"
     | "emptyEditorPendingHint"
@@ -186,6 +190,10 @@ const en: Record<CloudKey, string> = {
     uploadTrayExpand: "Expand uploads",
     uploadTrayRetry: "Retry",
     partUploadFailed: "Upload interrupted. Retry to continue from the last part.",
+    channelFront: "Front",
+    channelRear: "Rear",
+    channelInterior: "Interior",
+    channelSide: "Side",
     emptyPending: "Nothing is waiting for review.",
     emptyEditorFailedTitle: "Processing failed",
     emptyEditorFailedHint:
@@ -347,6 +355,10 @@ const de: Record<CloudKey, string> = {
     uploadTrayExpand: "Uploads ausklappen",
     uploadTrayRetry: "Erneut versuchen",
     partUploadFailed: "Upload unterbrochen. Erneut versuchen setzt am letzten Teil fort.",
+    channelFront: "Vorderansicht",
+    channelRear: "Heckansicht",
+    channelInterior: "Innenansicht",
+    channelSide: "Seitenansicht",
     emptyPending: "Nichts wartet auf Freigabe.",
     emptyEditorFailedTitle: "Verarbeitung fehlgeschlagen",
     emptyEditorFailedHint:
@@ -478,6 +490,22 @@ export function cloudLang(): "de" | "en" {
 
 export function ct(key: CloudKey): string {
     return (cloudLang() === "de" ? de : en)[key];
+}
+
+/** Localized camera angle label for library / pending cards. */
+export function channelLabel(channel: string | null | undefined): string | null {
+    switch (channel) {
+        case "front":
+            return ct("channelFront");
+        case "rear":
+            return ct("channelRear");
+        case "interior":
+            return ct("channelInterior");
+        case "side":
+            return ct("channelSide");
+        default:
+            return channel?.trim() ? channel : null;
+    }
 }
 
 export function formatBytes(bytes: number): string {

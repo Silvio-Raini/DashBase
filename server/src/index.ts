@@ -4,7 +4,7 @@ import { ensureAdminUser } from "./admin-user.js";
 import { createApp } from "./app.js";
 import { ConfigError } from "./config-error.js";
 import { loadEnv } from "./env.js";
-import { backfillGps, backfillPosters, backfillRecordedAt, runDueJobs } from "./jobs.js";
+import { backfillChannel, backfillGps, backfillPosters, backfillRecordedAt, runDueJobs } from "./jobs.js";
 import { createPostgresStore } from "./store/postgres.js";
 import { createFsStorage } from "./storage/fs.js";
 import { mountStaticSite } from "./static-site.js";
@@ -63,6 +63,9 @@ async function main(): Promise<void> {
         void backfillRecordedAt(deps).catch((err: unknown) => {
             console.error("recorded-at backfill failed", err instanceof Error ? err.message : "error");
         });
+        void backfillChannel(deps).catch((err: unknown) => {
+            console.error("channel backfill failed", err instanceof Error ? err.message : "error");
+        });
         void backfillGps(deps).catch((err: unknown) => {
             console.error("gps backfill failed", err instanceof Error ? err.message : "error");
         });
@@ -82,6 +85,6 @@ main().catch((err: unknown) => {
         console.error(`\n${err.message}\n`);
         process.exit(1);
     }
-    console.error(err instanceof Error ? err.stack ?? err.message : err);
+    console.error(err instanceof Error ? (err.stack ?? err.message) : err);
     process.exit(1);
 });

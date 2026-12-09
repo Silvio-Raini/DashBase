@@ -282,7 +282,11 @@ export interface Store {
     listCollections(userId: string): Promise<CollectionRow[]>;
     getCollection(userId: string, id: string): Promise<CollectionRow | null>;
     getCollectionById(id: string): Promise<CollectionRow | null>;
-    updateCollection(userId: string, id: string, patch: Partial<Pick<CollectionRow, "name" | "visibility">>): Promise<CollectionRow | null>;
+    updateCollection(
+        userId: string,
+        id: string,
+        patch: Partial<Pick<CollectionRow, "name" | "visibility">>,
+    ): Promise<CollectionRow | null>;
     listCollectionIdsForAsset(userId: string, assetId: string): Promise<string[]>;
     listCollectionAssetIds(collectionId: string): Promise<string[]>;
     addCollectionAsset(userId: string, collectionId: string, assetId: string): Promise<boolean>;
@@ -332,7 +336,9 @@ export interface Store {
     listApprovedTracks(userId: string): Promise<{ assetId: string; filename: string; points: GpsPoint[] }[]>;
     listVideosMissingGps(): Promise<AssetRow[]>;
     listVideosMissingRecordedAt(): Promise<AssetRow[]>;
+    listVideosMissingChannel(): Promise<AssetRow[]>;
     listVideosMissingPoster(): Promise<AssetRow[]>;
+    listVideosWithFilenamePrefix(userId: string, prefix: string): Promise<AssetRow[]>;
     assetsInBatch(userId: string, batchId: string): Promise<AssetRow[]>;
     takeAssetTree(userId: string, id: string): Promise<AssetRow[]>;
     getSettings(userId: string): Promise<Record<string, string>>;

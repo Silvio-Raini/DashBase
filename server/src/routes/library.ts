@@ -4,6 +4,7 @@ import type { Deps } from "../deps.js";
 import { acceptUpload, contentDisposition, planParts, quotaAllows, safeFilename } from "../files.js";
 import { jsonError, parseRange } from "../http.js";
 import { trackDistanceM } from "../gps-text.js";
+import { captureStemFromFilename } from "../recorded-at.js";
 import { isFsStorage } from "../storage/fs.js";
 import { streamCopyRange } from "../trim.js";
 import type { AssetRow, GpsPoint } from "../store/types.js";
@@ -273,6 +274,14 @@ export function registerLibrary(app: Hono, deps: Deps): void {
         const tags = await deps.store.tagsForAsset(asset.userId, asset.id);
         const collectionIds = await deps.store.listCollectionIdsForAsset(asset.userId, asset.id);
         return c.json({ asset: { ...presentAsset(asset), tags, collectionIds } });
+    });
+
+    // Same capture's camera angles (front/rear/interior) for multichannel open.
+    app.get("/api/assets/:id/channels", async (c) => {
+        const asset = await deps.store.getAsset(userId(c), c.req.param("id"));
+        if (!asset) return jsonError(c, 404, "not_found");
+        const group = await channelGroup(deps, asset);
+        return c.json({ assets: group.map(presentAsset) });
     });
 
     app.post("/api/assets/:id/retry", async (c) => {
@@ -667,6 +676,56 @@ export async function streamStored(c: Context, deps: Deps, asset: AssetRow, down
     return new Response(opened.body, { status: opened.status, headers });
 }
 
+const CHANNEL_ORDER: Record<string, number> = {
+    front: 0,
+    rear: 1,
+    interior: 2,
+    side: 3,
+};
+
+/** Ready original videos that belong to the same multi-camera capture. */
+async function channelGroup(deps: Deps, asset: AssetRow): Promise<AssetRow[]> {
+    const byId = new Map<string, AssetRow>();
+    byId.set(asset.id, asset);
+    const stem = captureStemFromFilename(asset.filename);
+
+    const take = (row: AssetRow): void => {
+        if (row.kind !== "original" || !row.contentType.startsWith("video/")) return;
+        if (row.id !== asset.id && row.status !== "ready") return;
+        if (row.id === asset.id) {
+            byId.set(row.id, row);
+            return;
+        }
+        if (stem) {
+            if (captureStemFromFilename(row.filename) === stem) byId.set(row.id, row);
+            return;
+        }
+        if (
+            asset.batchId &&
+            row.batchId === asset.batchId &&
+            asset.recordedAt &&
+            row.recordedAt &&
+            asset.recordedAt === row.recordedAt
+        ) {
+            byId.set(row.id, row);
+        }
+    };
+
+    if (asset.batchId) {
+        for (const row of await deps.store.assetsInBatch(asset.userId, asset.batchId)) take(row);
+    }
+    if (stem) {
+        for (const row of await deps.store.listVideosWithFilenamePrefix(asset.userId, stem)) take(row);
+    }
+
+    return [...byId.values()].sort((left, right) => {
+        const leftRank = CHANNEL_ORDER[left.channel ?? ""] ?? 50;
+        const rightRank = CHANNEL_ORDER[right.channel ?? ""] ?? 50;
+        if (leftRank !== rightRank) return leftRank - rightRank;
+        return left.filename.localeCompare(right.filename);
+    });
+}
+
 function presentAsset(asset: AssetRow) {
     return {
         id: asset.id,
@@ -854,10 +913,7 @@ function readOverlay(value: unknown): Record<string, unknown> | null {
 
 function shiftPoints(points: GpsPoint[], startSec: number, endSec: number | null): GpsPoint[] {
     return points
-        .filter(
-            (point) =>
-                point.t >= startSec - 0.001 && (endSec == null || point.t <= endSec + 0.001),
-        )
+        .filter((point) => point.t >= startSec - 0.001 && (endSec == null || point.t <= endSec + 0.001))
         .map((point) => ({
             lat: point.lat,
             lon: point.lon,

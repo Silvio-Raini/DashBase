@@ -989,11 +989,27 @@ class PostgresStore implements Store {
         return rows.map(assetOf);
     }
 
+    async listVideosMissingChannel() {
+        const rows = await this.sql<Record<string, unknown>[]>`
+            SELECT ${this.sql.unsafe(ASSET)} FROM media_assets a
+            WHERE a.deleted_at IS NULL AND a.content_type LIKE 'video/%' AND a.channel IS NULL`;
+        return rows.map(assetOf);
+    }
+
     async listVideosMissingPoster() {
         const rows = await this.sql<Record<string, unknown>[]>`
             SELECT ${this.sql.unsafe(ASSET)} FROM media_assets a
             WHERE a.deleted_at IS NULL AND a.status = 'ready' AND a.content_type LIKE 'video/%'
             AND a.poster_storage_key IS NULL`;
+        return rows.map(assetOf);
+    }
+
+    async listVideosWithFilenamePrefix(userId: string, prefix: string) {
+        const rows = await this.sql<Record<string, unknown>[]>`
+            SELECT ${this.sql.unsafe(ASSET)} FROM media_assets a
+            WHERE a.user_id = ${userId} AND a.deleted_at IS NULL AND a.kind = 'original'
+            AND a.content_type LIKE 'video/%'
+            AND lower(a.filename) LIKE ${`${escapeLike(prefix.toLowerCase())}%`} ESCAPE '\\'`;
         return rows.map(assetOf);
     }
 

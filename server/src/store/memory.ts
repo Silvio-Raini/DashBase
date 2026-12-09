@@ -557,8 +557,20 @@ export function createMemoryStore(): Store {
             );
         },
         async listVideosMissingRecordedAt() {
+            return assets.filter((row) => !row.deletedAt && row.contentType.startsWith("video/") && !row.recordedAt);
+        },
+        async listVideosMissingChannel() {
+            return assets.filter((row) => !row.deletedAt && row.contentType.startsWith("video/") && !row.channel);
+        },
+        async listVideosWithFilenamePrefix(userId, prefix) {
+            const needle = prefix.toLowerCase();
             return assets.filter(
-                (row) => !row.deletedAt && row.contentType.startsWith("video/") && !row.recordedAt,
+                (row) =>
+                    row.userId === userId &&
+                    !row.deletedAt &&
+                    row.kind === "original" &&
+                    row.contentType.startsWith("video/") &&
+                    row.filename.toLowerCase().startsWith(needle),
             );
         },
         async listApprovedTracks(userId) {
