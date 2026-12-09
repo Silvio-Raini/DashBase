@@ -960,6 +960,7 @@ if (embeddedRoot) startCloudApp(embeddedRoot, { standalone: true });
 function message(err: unknown): string {
     if (err instanceof ApiError) {
         if (err.code === "invalid_credentials") return ct("invalidCredentials");
+        if (err.code === "api_unreachable") return ct("apiUnreachable");
         return err.code;
     }
     return ct("error");

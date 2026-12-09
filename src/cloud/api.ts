@@ -10,9 +10,27 @@ export class ApiError extends Error {
 export async function api<T>(path: string, init: RequestInit = {}): Promise<T> {
     const headers = new Headers(init.headers);
     if (init.body && !headers.has("content-type")) headers.set("content-type", "application/json");
-    const response = await fetch(path, { ...init, headers, credentials: "include" });
+    let response: Response;
+    try {
+        response = await fetch(path, { ...init, headers, credentials: "include" });
+    } catch {
+        throw new ApiError(503, "api_unreachable");
+    }
     const text = await response.text();
-    const data = text ? (JSON.parse(text) as T & { error?: string }) : ({} as T);
-    if (!response.ok) throw new ApiError(response.status, (data as { error?: string }).error ?? "server_error");
+    let data = {} as T & { error?: string };
+    if (text) {
+        try {
+            data = JSON.parse(text) as T & { error?: string };
+        } catch {
+            if (response.status >= 500) throw new ApiError(response.status, "api_unreachable");
+            throw new ApiError(response.status, "server_error");
+        }
+    }
+    if (!response.ok) {
+        throw new ApiError(
+            response.status,
+            data.error ?? (response.status === 502 || response.status === 503 ? "api_unreachable" : "server_error"),
+        );
+    }
     return data;
 }

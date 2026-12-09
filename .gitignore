@@ -42,6 +42,8 @@ Thumbs.db
 /.env
 /.env.local
 /.env.*.local
+/server/.env
+
 
 # Default local object storage (created on API start when no path is set yet)
 /data/

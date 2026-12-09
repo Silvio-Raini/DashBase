@@ -8,6 +8,7 @@ export type CloudKey =
     | "loginEnvHint"
     | "passwordEnvHint"
     | "invalidCredentials"
+    | "apiUnreachable"
     | "logout"
     | "dashboard"
     | "library"
@@ -144,6 +145,7 @@ const en: Record<CloudKey, string> = {
     loginEnvHint: "Use the email and password from DASHBASE_ADMIN_EMAIL and DASHBASE_ADMIN_PASSWORD.",
     passwordEnvHint: "Change the password by updating DASHBASE_ADMIN_PASSWORD and restarting the app.",
     invalidCredentials: "Wrong email or password. Check DASHBASE_ADMIN_EMAIL and DASHBASE_ADMIN_PASSWORD.",
+    apiUnreachable: "API is not running. Start it with DASHBASE_ADMIN_EMAIL and DASHBASE_ADMIN_PASSWORD set.",
     logout: "Sign out",
     dashboard: "Overview",
     library: "Library",
@@ -293,6 +295,7 @@ const de: Record<CloudKey, string> = {
     loginEnvHint: "E-Mail und Passwort aus DASHBASE_ADMIN_EMAIL und DASHBASE_ADMIN_PASSWORD verwenden.",
     passwordEnvHint: "Passwort ändern: DASHBASE_ADMIN_PASSWORD setzen und die App neu starten.",
     invalidCredentials: "E-Mail oder Passwort falsch. DASHBASE_ADMIN_EMAIL und DASHBASE_ADMIN_PASSWORD prüfen.",
+    apiUnreachable: "API läuft nicht. Mit DASHBASE_ADMIN_EMAIL und DASHBASE_ADMIN_PASSWORD starten.",
     logout: "Abmelden",
     dashboard: "Übersicht",
     library: "Mediathek",
