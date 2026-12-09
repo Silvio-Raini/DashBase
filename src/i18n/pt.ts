@@ -776,6 +776,11 @@ export const ptDict = {
     "export.opt.gpx": "Salvar também um .gpx",
     "export.start": "Salvar",
     "export.approve": "Aprovar",
+    "export.approve.error.unreachable": "Não foi possível conectar ao servidor, então o clipe não foi aprovado — tente de novo em instantes.",
+    "export.approve.error.alreadyApproved": "Esta gravação já está aprovada. Ela está na biblioteca.",
+    "export.approve.error.tooShort": "Este clipe é curto demais para aprovar — deixe-o um pouco mais longo.",
+    "export.approve.error.description": "Adicione uma descrição primeiro e depois aprove o clipe.",
+    "export.approve.error.generic": "Não foi possível aprovar este clipe — tente de novo.",
     "export.download": "Baixar clipe",
     // TODO i18n:
     "export.saveToLibrary": "Save to library",

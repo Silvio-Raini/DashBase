@@ -772,6 +772,11 @@ export const zhDict = {
     "export.opt.gpx": "另存一个 .gpx 文件",
     "export.start": "保存",
     "export.approve": "发布",
+    "export.approve.error.unreachable": "无法连接服务器，剪辑未发布——请稍后再试。",
+    "export.approve.error.alreadyApproved": "这段录像已经发布，可以在媒体库中找到。",
+    "export.approve.error.tooShort": "剪辑太短，无法发布——请稍微延长一些。",
+    "export.approve.error.description": "请先添加描述，再发布剪辑。",
+    "export.approve.error.generic": "无法发布此剪辑——请重试。",
     "export.download": "下载片段",
     // TODO i18n:
     "export.saveToLibrary": "Save to library",

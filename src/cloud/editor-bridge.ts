@@ -11,7 +11,9 @@ import type { Channel } from "../parsers/types.js";
 import { isRemoteSource, remoteSourceUrl, sourceByteSize } from "../remote-source.js";
 import { activeBlurRegions } from "../ui/blur-regions-state.js";
 import { tripAllCandidates, type VideoCandidate } from "../trips.js";
-import { api } from "./api.js";
+import type { I18nKey } from "../i18n/keys.js";
+import { createLogger } from "../log.js";
+import { ApiError, api } from "./api.js";
 import { cloudBlurBoxes } from "./cloud-blur.js";
 import { applyCloudEvents } from "./cloud-events.js";
 import { clipTripEvents, clipTripGpsPoints, hydrateCloudGps } from "./cloud-gps.js";
@@ -58,6 +60,8 @@ const NAV: { hash: string; key: "dashboard" | "library" | "collections" | "pendi
     { hash: "#/pending", key: "pending" },
     { hash: "#/map", key: "map" },
 ];
+
+const log = createLogger("cloud-editor");
 
 let bar: HTMLElement | null = null;
 let statusNode: HTMLElement | null = null;
@@ -300,16 +304,40 @@ function bindApprove(asset: AssetMeta, status: HTMLElement): void {
                 }),
             });
         } catch (err: unknown) {
-            const message = err instanceof Error ? err.message : ct("error");
-            status.textContent = message;
+            const messageKey = approveErrorKey(err);
+            log.warn("approve failed", {
+                status: err instanceof ApiError ? err.status : null,
+                code: err instanceof ApiError ? err.code : err instanceof Error ? err.message : "error",
+            });
+            status.textContent = "";
             const { notify } = await import("../ui/notifications.js");
-            notify({ severity: "error", messageKey: "export.error.generic" });
+            notify({ severity: "error", messageKey });
+            if (messageKey === "export.approve.error.alreadyApproved") {
+                setCloudApprove(null);
+                location.hash = "/library";
+            }
             return;
         }
         setCloudApprove(null);
         setCloudApproveBlocked(false);
         location.hash = "/library";
     });
+}
+
+/**
+ * A request cut off by a deploy or a busy proxy may still have approved the
+ * clip on the server; a retry then reports already_approved.
+ */
+function approveErrorKey(err: unknown): I18nKey {
+    if (err instanceof ApiError) {
+        if (err.code === "already_approved") return "export.approve.error.alreadyApproved";
+        if (err.code === "invalid_range") return "export.approve.error.tooShort";
+        if (err.code === "description_required") return "export.approve.error.description";
+        if (err.code === "api_unreachable" || err.status >= 500) return "export.approve.error.unreachable";
+        return "export.approve.error.generic";
+    }
+    if (err instanceof Error && err.message === ct("descriptionRequired")) return "export.approve.error.description";
+    return "export.approve.error.generic";
 }
 
 /** Blur zones are drawn per camera; a recording without a stored channel plays as front. */

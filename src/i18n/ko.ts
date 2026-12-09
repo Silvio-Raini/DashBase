@@ -784,6 +784,11 @@ export const koDict = {
     "export.opt.gpx": ".gpx 파일도 저장",
     "export.start": "저장",
     "export.approve": "승인",
+    "export.approve.error.unreachable": "서버에 연결할 수 없어 클립이 승인되지 않았어요. 잠시 후 다시 시도해 주세요.",
+    "export.approve.error.alreadyApproved": "이 녹화는 이미 승인되었어요. 라이브러리에서 찾을 수 있어요.",
+    "export.approve.error.tooShort": "클립이 너무 짧아 승인할 수 없어요. 조금 더 길게 만들어 주세요.",
+    "export.approve.error.description": "먼저 설명을 추가한 다음 클립을 승인해 주세요.",
+    "export.approve.error.generic": "클립을 승인하지 못했어요. 다시 시도해 주세요.",
     "export.download": "클립 다운로드",
     // TODO i18n:
     "export.saveToLibrary": "Save to library",

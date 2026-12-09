@@ -776,6 +776,11 @@ export const plDict = {
     "export.opt.gpx": "Dodatkowo plik .gpx",
     "export.start": "Zapisz",
     "export.approve": "Zatwierdź",
+    "export.approve.error.unreachable": "Nie udało się połączyć z serwerem, klip nie został zatwierdzony — spróbuj ponownie za chwilę.",
+    "export.approve.error.alreadyApproved": "To nagranie jest już zatwierdzone. Znajdziesz je w bibliotece.",
+    "export.approve.error.tooShort": "Ten klip jest za krótki do zatwierdzenia — wydłuż go trochę.",
+    "export.approve.error.description": "Najpierw dodaj opis, potem zatwierdź klip.",
+    "export.approve.error.generic": "Nie udało się zatwierdzić klipu — spróbuj ponownie.",
     "export.download": "Pobierz fragment",
     // TODO i18n:
     "export.saveToLibrary": "Save to library",

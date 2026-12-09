@@ -786,6 +786,11 @@ export const jaDict = {
     "export.opt.gpx": ".gpx ファイルも保存",
     "export.start": "保存",
     "export.approve": "公開",
+    "export.approve.error.unreachable": "サーバーに接続できず、クリップは公開されませんでした。少し待ってからもう一度お試しください。",
+    "export.approve.error.alreadyApproved": "この録画はすでに公開済みです。ライブラリにあります。",
+    "export.approve.error.tooShort": "クリップが短すぎて公開できません。もう少し長くしてください。",
+    "export.approve.error.description": "先に説明を入力してから、クリップを公開してください。",
+    "export.approve.error.generic": "クリップを公開できませんでした。もう一度お試しください。",
     "export.download": "クリップをダウンロード",
     // TODO i18n:
     "export.saveToLibrary": "Save to library",

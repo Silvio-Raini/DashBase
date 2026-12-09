@@ -776,6 +776,11 @@ export const frDict = {
     "export.opt.gpx": "Aussi un fichier .gpx",
     "export.start": "Enregistrer",
     "export.approve": "Valider",
+    "export.approve.error.unreachable": "Impossible de joindre le serveur, le clip n'a pas été validé — réessaie dans un instant.",
+    "export.approve.error.alreadyApproved": "Cet enregistrement est déjà validé. Tu le trouveras dans la médiathèque.",
+    "export.approve.error.tooShort": "Ce clip est trop court pour être validé — allonge-le un peu.",
+    "export.approve.error.description": "Ajoute d'abord une description, puis valide le clip.",
+    "export.approve.error.generic": "Impossible de valider ce clip — réessaie.",
     "export.download": "Télécharger l’extrait",
     // TODO i18n:
     "export.saveToLibrary": "Save to library",

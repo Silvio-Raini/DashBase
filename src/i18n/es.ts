@@ -776,6 +776,11 @@ export const esDict = {
     "export.opt.gpx": "Guardar también un .gpx",
     "export.start": "Guardar",
     "export.approve": "Aprobar",
+    "export.approve.error.unreachable": "No se pudo conectar con el servidor y el clip no se aprobó — inténtalo de nuevo en un momento.",
+    "export.approve.error.alreadyApproved": "Esta grabación ya está aprobada. La encontrarás en la biblioteca.",
+    "export.approve.error.tooShort": "Este clip es demasiado corto para aprobarlo — hazlo un poco más largo.",
+    "export.approve.error.description": "Primero añade una descripción y luego aprueba el clip.",
+    "export.approve.error.generic": "No se pudo aprobar este clip — inténtalo de nuevo.",
     "export.download": "Descargar clip",
     // TODO i18n:
     "export.saveToLibrary": "Save to library",

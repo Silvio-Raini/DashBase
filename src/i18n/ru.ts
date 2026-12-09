@@ -781,6 +781,11 @@ export const ruDict = {
     "export.opt.gpx": "Ещё и файл .gpx",
     "export.start": "Сохранить",
     "export.approve": "Одобрить",
+    "export.approve.error.unreachable": "Сервер недоступен, клип не одобрен — попробуй ещё раз чуть позже.",
+    "export.approve.error.alreadyApproved": "Эта запись уже одобрена. Она в медиатеке.",
+    "export.approve.error.tooShort": "Клип слишком короткий для одобрения — сделай его чуть длиннее.",
+    "export.approve.error.description": "Сначала добавь описание, потом одобри клип.",
+    "export.approve.error.generic": "Не удалось одобрить клип — попробуй ещё раз.",
     "export.download": "Скачать фрагмент",
     // TODO i18n:
     "export.saveToLibrary": "Save to library",
