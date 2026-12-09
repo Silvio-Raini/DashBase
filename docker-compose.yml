@@ -5,9 +5,11 @@
 #   docker compose up -d --build
 #   open http://localhost:8080/#/dashboard
 #
-# Optional S3-compatible MinIO lives in docker-compose.s3.yml (Coolify and
-# plain `docker compose up` must not pull MinIO; Compose profiles are ignored
-# by Coolify).
+# Postgres is NOT published on the host (Coolify hosts often already use
+# :5432). App reaches it as hostname `postgres` on the compose network.
+# For a host-run API (`npm run dev:api`), also load docker-compose.dev.yml.
+#
+# Optional S3/MinIO: docker-compose.s3.yml
 
 services:
   postgres:
@@ -16,8 +18,6 @@ services:
       POSTGRES_USER: dashbase
       POSTGRES_PASSWORD: dashbase
       POSTGRES_DB: dashbase
-    ports:
-      - "5432:5432"
     volumes:
       - dashbase-postgres:/var/lib/postgresql/data
     healthcheck:
@@ -25,11 +25,12 @@ services:
       interval: 5s
       timeout: 5s
       retries: 20
+    # Reachable on the compose network as postgres:5432 — no host bind.
 
   app:
     build: .
     ports:
-      - "8080:8080"
+      - "${APP_PUBLISH_PORT:-8080}:8080"
     environment:
       PORT: "8080"
       DATABASE_URL: postgres://dashbase:dashbase@postgres:5432/dashbase

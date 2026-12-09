@@ -93,7 +93,8 @@ push to `main`.
    to that HTTPS origin so cookies and CSRF origin checks match.
 
 Migrations run automatically on container start. Local parity (app + Postgres
-only — no MinIO; object files use `/app/data`):
+only — no MinIO; object files use `/app/data`). Postgres stays on the compose
+network (not host `:5432`) so Coolify does not collide with an existing DB:
 
 ```sh
 docker compose up -d --build

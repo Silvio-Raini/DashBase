@@ -16,7 +16,7 @@ are written under `<path>/objects/`. There is no `.env` setting for this path.
 From the repository root (API + Vite on the host, Postgres in Docker):
 
 ```bash
-docker compose up -d postgres
+docker compose -f docker-compose.yml -f docker-compose.dev.yml up -d postgres
 npm --prefix server ci
 npm run db:migrate
 npm run dev:api
@@ -26,7 +26,8 @@ npm run dev
 Open `http://localhost:5173/#/dashboard`. The dev server redirects `/` to a locale path and keeps the hash, so the address becomes `/de/#/dashboard` or `/en/#/dashboard`. `cloud.html` forwards to the same hash.
 
 - API: `http://127.0.0.1:8787` (Vite proxies `/api`)
-- Postgres: `127.0.0.1:5432`, database `dashbase`, user and password `dashbase`
+- Postgres: `127.0.0.1:5432` via `docker-compose.dev.yml` (Coolify compose does not
+  publish :5432 on the host), database `dashbase`, user and password `dashbase`
 - Object files: local `data/dashbase-objects` by default (change in Settings)
 - Optional MinIO (S3 backend only):  
   `docker compose -f docker-compose.yml -f docker-compose.s3.yml up -d`  
