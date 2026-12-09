@@ -154,12 +154,13 @@ See also [docs/dashbase-dev.md](dashbase-dev.md) and
 ### Full DashBase (UI + API)
 
 ```sh
-docker compose up -d --build
+docker compose -f docker-compose.yml -f docker-compose.dev.yml up -d --build
 ```
 
 Open [localhost:8080](http://localhost:8080). Persist `/app/data`. Required env
 vars are listed in [`.env.example`](../.env.example). Health:
-`GET /health`.
+`GET /health`. On Coolify use only `docker-compose.yml` (no host port binds;
+set the public domain / port in Coolify).
 
 ### Static everydashcam only (no accounts/API)
 

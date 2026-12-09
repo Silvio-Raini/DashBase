@@ -92,13 +92,16 @@ push to `main`.
 6. **Domain:** attach the Coolify domain / HTTPS; set `DASHBASE_PUBLIC_ORIGIN`
    to that HTTPS origin so cookies and CSRF origin checks match.
 
-Migrations run automatically on container start. Local parity (app + Postgres
-only — no MinIO; object files use `/app/data`). Postgres stays on the compose
-network (not host `:5432`) so Coolify does not collide with an existing DB:
+Migrations run automatically on container start. The Coolify compose file does
+**not** bind host ports (Coolify’s proxy reaches container `:8080`; app talks
+to `postgres:5432` on the compose network):
 
 ```sh
+# Coolify / CI-shaped (no host :8080 / :5432)
 docker compose up -d --build
-# UI: http://localhost:8080/#/dashboard
+
+# Local UI on http://localhost:8080
+docker compose -f docker-compose.yml -f docker-compose.dev.yml up -d --build
 ```
 
 Optional S3/MinIO for local experiments:

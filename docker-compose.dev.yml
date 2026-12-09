@@ -1,9 +1,18 @@
-# Local-only: publish Postgres on the host for `npm run dev:api`.
-# Coolify must not use this file (host :5432 is often already taken).
+# Local-only: publish App + Postgres on the host.
+# Coolify must not use this file (host :5432 / :8080 are often already taken).
 #
+# Full stack on localhost:
+#   docker compose -f docker-compose.yml -f docker-compose.dev.yml up -d --build
+#   open http://localhost:8080/#/dashboard
+#
+# Host-run API only needs Postgres:
 #   docker compose -f docker-compose.yml -f docker-compose.dev.yml up -d postgres
 
 services:
   postgres:
     ports:
       - "${POSTGRES_PUBLISH_PORT:-5432}:5432"
+
+  app:
+    ports:
+      - "${APP_PUBLISH_PORT:-8080}:8080"

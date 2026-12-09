@@ -3,12 +3,12 @@
 # Default installs use on-disk storage (DASHBASE_DATA_DIR) — no MinIO.
 #
 #   docker compose up -d --build
-#   open http://localhost:8080/#/dashboard
 #
-# Postgres is NOT published on the host (Coolify hosts often already use
-# :5432). App reaches it as hostname `postgres` on the compose network.
-# For a host-run API (`npm run dev:api`), also load docker-compose.dev.yml.
+# No host port binds: Coolify proxies to container port 8080 on the compose
+# network; Postgres is reached as hostname `postgres`. Publishing :5432/:8080
+# on the host breaks when those ports are already taken.
 #
+# Local host access (UI + host-run API): also load docker-compose.dev.yml
 # Optional S3/MinIO: docker-compose.s3.yml
 
 services:
@@ -25,12 +25,11 @@ services:
       interval: 5s
       timeout: 5s
       retries: 20
-    # Reachable on the compose network as postgres:5432 — no host bind.
 
   app:
     build: .
-    ports:
-      - "${APP_PUBLISH_PORT:-8080}:8080"
+    expose:
+      - "8080"
     environment:
       PORT: "8080"
       DATABASE_URL: postgres://dashbase:dashbase@postgres:5432/dashbase
