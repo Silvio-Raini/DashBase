@@ -1,0 +1,1481 @@
+/* =========================================================================
+   6. VIEWER + PLAYER GRID + RESIZE HANDLES
+   ========================================================================= */
+.viewer {
+    /* The viewer background follows the theme: black on dark
+       (--bg = --dc-black), bone on light. The video itself (inside
+       .video-frame) stays on a black canvas regardless of theme. */
+    background: var(--bg);
+    display: flex;
+    flex-direction: column;
+    /* min-width/height: 0 - so the inner intrinsic content (the Chart.js
+       canvas with inline-style width=Npx after the first render on a wide
+       window) doesn't stretch the grid track in main.layout. Without this
+       the window "sticks" at the canvas width while shrinking (chicken-egg:
+       chart.js responsive catches the parent's resize via ResizeObserver,
+       but the parent doesn't shrink because the canvas inline-width holds it).
+       overflow: hidden is a safety net - if something still overflows, it
+       gets clipped instead of shifting the layout. */
+    min-width: 0;
+    min-height: 0;
+    overflow: hidden;
+    position: relative;
+    /* Container scope for viewer-internal responsive rules
+       (video-grid, channel-switcher, mini-map). The viewer's width depends
+       on the window width and the sidebar - a container query reacts
+       precisely to the player's visible width, without attribute hidden and
+       without @media, which measures the window. */
+    container-type: inline-size;
+    container-name: viewer;
+}
+
+.player-wrap {
+    --fullscreen-action-size: 38px;
+    flex: 1;
+    background: var(--bg);
+    display: grid;
+    /* Default grid: video full-width on top, chart + bar below.
+       Chart-panel height is fixed (--chart-height) - resize removed (see
+       player-resize.ts): inside lives a fixed stack of the whole-trip row
+       (one control target tall) + ruler 14 + canvas 104 (plot ~70 + the
+       two driving lanes under it), plus the panel's 1px
+       top border. The default is declared once here; the :has() rules below
+       and mobile blocks override the variable, and every usage reads the bare
+       var with no per-usage fallback.
+       When map is expanded grid-template-areas change (see .map-expanded). */
+    --chart-zoom-target-size: 24px;
+    --chart-height: calc(var(--chart-zoom-target-size) + 119px);
+    grid-template-rows: minmax(0, 1fr) auto auto var(--chart-height);
+    /* minmax(0, 1fr) instead of 1fr: a bare track falls back to min-content,
+       and the chart-canvas with inline width=Npx would prevent the column from shrinking. */
+    grid-template-columns: minmax(0, 1fr);
+    /* Bar between video and timeline: transport controls sit next to the
+       chart the user scrubs on, instead of at the far bottom edge. The GPS
+       readout row goes below the bar so the actions stay in one block and the
+       readings in another. Its row is `auto`, so hiding the row from the View
+       menu collapses the track to zero. Mobile keeps its own bar-at-bottom
+       template (sticky bar, see the mobile block) and drops the readout
+       entirely; fullscreen overlays all three at the bottom. */
+    grid-template-areas:
+        "video"
+        "bar"
+        "readout"
+        "chart";
+    min-height: 0;
+    position: relative;
+    /* Container scope for player-grid rules (map-expanded -> stack-on-narrow).
+       container-name: pwrap separates it from the viewer-container above;
+       rules like "map full-width when player-wrap < 768" must measure
+       the player-wrap itself, not its parent. */
+    container-type: inline-size;
+    container-name: pwrap;
+}
+/* Export mode: dock the trim bar (clip-range controls, #export-trim-bar) in
+   its own row right above the timeline stack. Only the templates
+   reachable in export mode grow the "trim" area; the two guards keep this
+   rule out of the templates that must survive intact: :not(.player-expanded) for
+   the fullscreen video-only template (the fixed-position export panel cannot
+   render inside the fullscreen subtree anyway), :not(.map-expanded) for the
+   3-column map template. applyMapLayout already drops .map-expanded while
+   exporting, so the second guard is CSS-side insurance for that JS invariant,
+   not the primary mechanism. The mobile grid override lives in the mobile
+   block below and carries the same guards. */
+body.export-mode .player-wrap:not(.player-expanded):not(.map-expanded) {
+    grid-template-rows: minmax(0, 1fr) auto auto auto var(--chart-height);
+    grid-template-areas:
+        "video"
+        "bar"
+        "readout"
+        "trim"
+        "chart";
+}
+/* Belt for the fullscreen + export-mode combination: without a "trim" area in
+   the template the bar would auto-place into an implicit row and shrink the
+   fullscreen video. */
+.player-wrap.player-expanded .export-trim-bar {
+    display: none;
+}
+.player-wrap.map-expanded {
+    grid-template-rows: minmax(0, 1fr) auto auto var(--chart-height);
+    /* Map-pane default via clamp(280, 34%, 480): on a narrow laptop the map
+       doesn't eat 38% (at 1280 that's ~380px - video was left with only
+       ~614px), and on a wide desktop it doesn't balloon past 700+. min: 220
+       guards against an overly thin map on manual resize. */
+    grid-template-columns:
+        minmax(0, 1fr)
+        4px
+        minmax(220px, var(--map-width, clamp(280px, 34%, 480px)));
+    /* The map pane matches the video row only: the bar, the readout and the
+       timeline keep their full width below both, so the chart does not lose
+       horizontal resolution to the map column. */
+    grid-template-areas:
+        "video vmr map"
+        "bar bar bar"
+        "readout readout readout"
+        "chart chart chart";
+}
+/* Touch targets: the whole-trip row and its controls grow with them. */
+@media (pointer: coarse) {
+    .player-wrap {
+        --chart-zoom-target-size: 36px;
+    }
+}
+/* In no-gps trips the chart.js canvas is hidden (see chart.css); keep the
+   timeline rows and the no-GPS note readable without reserving chart space.
+   The panel takes the note's height: its wrapping depends on the locale and
+   the panel width, which no fixed height covers. */
+.player-wrap.no-chart-data {
+    --chart-height: auto;
+}
+/* Canvas hidden from the "View" menu: .player-chart no longer collapses - it
+   still holds the whole-trip row and the ruler, and shrinks to them. The events
+   layer is drawn on the canvas, so it takes no height of its own.
+   :not(.no-chart-data) - in no-gps the canvas is hidden via display:none (no
+   hidden attribute) and the rule above applies. */
+.player-wrap:has(#player-chart-canvas[hidden]):not(.no-chart-data) {
+    --chart-height: calc(var(--chart-zoom-target-size) + 15px);
+}
+/* Export mode adds trim tabs over the ruler. Leave room for their grips (a 4px
+   inset, the grip and 4px of clearance), or the panel clips the grips and a tap
+   on their lower half lands on the player bar. The body qualifier outranks the
+   mobile repeat of the rule above. */
+body.export-mode .player-wrap:has(#player-chart-canvas[hidden]):not(.no-chart-data) {
+    --chart-height: calc(var(--chart-zoom-target-size) + 9px + var(--range-tab-grip-h));
+}
+.player-wrap .video-frame {
+    grid-area: video;
+}
+.player-wrap .player-chart {
+    grid-area: chart;
+}
+.player-wrap .player-bar {
+    grid-area: bar;
+}
+.player-wrap .player-readout {
+    grid-area: readout;
+}
+.player-panels {
+    display: contents;
+}
+.player-wrap .map-wrap {
+    grid-area: map;
+    min-width: 0;
+    min-height: 0;
+}
+.player-wrap .player-col-resize {
+    grid-area: vmr;
+}
+/* Without a GPS track the data canvas disappears, but the recorded-time ruler
+   and the whole-trip row remain useful for seeking, zooming and selecting an
+   export range. */
+
+.player-wrap:not(.map-expanded) .map-wrap,
+.player-wrap:not(.map-expanded) .player-col-resize {
+    display: none;
+}
+
+/* A narrow desktop viewer gives the map the whole content area. Query the
+   parent when changing the player's grid: a size container cannot query itself.
+   Children query pwrap separately because fullscreen can widen it beyond viewer. */
+@container viewer (max-width: 767px) {
+    .player-wrap:not(.player-expanded).map-expanded {
+        grid-template-rows: minmax(0, 1fr) auto;
+        grid-template-columns: 1fr;
+        grid-template-areas:
+            "map"
+            "bar";
+    }
+}
+@container pwrap (max-width: 767px) {
+    .player-wrap:not(.player-expanded).map-expanded .video-frame,
+    .player-wrap:not(.player-expanded).map-expanded .player-fullscreen-actions,
+    .player-wrap:not(.player-expanded).map-expanded .player-chart,
+    .player-wrap:not(.player-expanded).map-expanded .player-readout,
+    .player-wrap:not(.player-expanded).map-expanded .player-col-resize {
+        /* Map-expanded on a narrow player = map fills the whole grid. */
+        display: none;
+    }
+    /* The base rule ".player-wrap:not(.map-expanded) .map-wrap { display: none }"
+       no longer blocks map-wrap (since it's expanded), but display: block
+       guarantees nothing inside this media query hides the map again. */
+    .player-wrap:not(.player-expanded).map-expanded .map-wrap {
+        display: block;
+    }
+}
+
+.player-col-resize {
+    width: 4px;
+    cursor: col-resize;
+    background: transparent;
+    /* Anchor for the coarse-pointer hit-area pseudo below. */
+    position: relative;
+    transition: background var(--dc-dur-fast) var(--dc-ease);
+}
+.player-col-resize:hover,
+.player-col-resize.dragging,
+.player-col-resize:focus-visible {
+    background: var(--accent);
+    outline: none;
+}
+/* On a wide touch layout (iPad landscape, >768px so the mobile rules that hide
+   this handle do not apply) a 4px grid track is impossible to grab. Widen only
+   the grab zone via a pseudo-element so the visible 4px spine and the video/map
+   split stay put (mirrors .timeline-range__tab in player-composition.css). */
+@media (pointer: coarse) {
+    .player-col-resize::before {
+        content: "";
+        position: absolute;
+        top: 0;
+        bottom: 0;
+        left: -20px;
+        right: -20px;
+    }
+}
+
+.video-frame {
+    /* Video is always on black - this is the frame around <video>, contrast
+       with the frame content matters in both themes. */
+    background: var(--dc-black);
+    overflow: hidden;
+    position: relative;
+    min-height: 0;
+}
+
+/* Multichannel player. Tiles are placed absolutely by the layout engine
+   (src/ui/player-layout.ts), each tile exactly the size of its camera's
+   picture; the grid is only the positioning box. data-mode (main | equal) and
+   data-strip (bottom | right | overlay) on the grid and data-role (main |
+   thumb | equal) on a tile exist for looks, never for geometry. */
+
+.video-grid {
+    width: 100%;
+    height: 100%;
+    position: relative;
+}
+
+/* Loading overlay - shown while buffering after a seek in MSE mode,
+   while mediabunny catches up with the first keyframe at the wanted
+   position (usually 200-500ms on a fast disk, up to 1-2s on slow hardware/
+   HEVC 4K). Without the overlay the user sees a black frame and thinks the
+   player froze.
+
+   CRITICAL: display: flex OVERRIDES the browser's default [hidden] {
+   display: none } - the hidden attribute stops working. Hence the
+   condition via :not([hidden]) - only a visible overlay gets flex. */
+.video-loading-overlay:not([hidden]) {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    background: rgba(0, 0, 0, 0.4);
+    z-index: 5; /* above video-tile, below .video-minimap */
+    pointer-events: none; /* zoom-pans must pass through */
+    animation: video-loading-overlay-in var(--dc-dur-fast) var(--dc-ease);
+}
+@keyframes video-loading-overlay-in {
+    from {
+        opacity: 0;
+    }
+}
+
+.video-tile {
+    /* Placed by player-layout.ts with inline left/top/width/height. The tile
+       is also the containing block of .channel-label and the editors. */
+    position: absolute;
+    background: var(--dc-black);
+    overflow: hidden;
+    min-width: 0;
+    min-height: 0;
+    cursor: default;
+}
+/* A smaller camera reads as a separate picture against the main one and
+   invites the click that makes it the main camera. */
+.video-grid[data-mode="main"] .video-tile[data-role="thumb"],
+.video-grid[data-mode="equal"] .video-tile[data-role="equal"] {
+    cursor: pointer;
+}
+.video-grid[data-mode="main"] .video-tile[data-role="thumb"]:hover,
+.video-grid[data-mode="equal"] .video-tile[data-role="equal"]:hover {
+    box-shadow: inset 0 0 0 2px var(--accent);
+}
+/* A tile without a picture never takes the main place on a click. */
+.video-grid .video-tile.tile-absent,
+.video-grid .video-tile.tile-unplayable {
+    cursor: default;
+    box-shadow: none;
+}
+.video-tile.tile-overlay {
+    z-index: 2;
+    border-radius: var(--dc-radius-md);
+    box-shadow:
+        0 0 0 2px rgba(255, 255, 255, 0.85),
+        var(--dc-shadow-popup);
+    cursor: move;
+    touch-action: none;
+}
+.video-tile.tile-overlay.pip-dragging {
+    cursor: grabbing;
+    box-shadow:
+        0 0 0 2px var(--accent),
+        var(--dc-shadow-popup);
+}
+
+/* Divider between the main camera and the strip: drag to resize the smaller
+   cameras, double-click to return to the automatic size. A thin visible line
+   with a wider grab zone over the tile gap. */
+.camera-divider {
+    position: absolute;
+    z-index: 3;
+    touch-action: none;
+    outline: none;
+}
+.camera-divider[hidden] {
+    display: none;
+}
+.camera-divider[data-orientation="horizontal"] {
+    height: 12px;
+    margin-top: -6px;
+    cursor: row-resize;
+}
+.camera-divider[data-orientation="vertical"] {
+    width: 12px;
+    margin-left: -6px;
+    cursor: col-resize;
+}
+.camera-divider::after {
+    content: "";
+    position: absolute;
+    background: var(--accent);
+    opacity: 0;
+    transition: opacity var(--dc-dur-fast) var(--dc-ease);
+}
+.camera-divider[data-orientation="horizontal"]::after {
+    left: 0;
+    right: 0;
+    top: 5px;
+    height: 2px;
+}
+.camera-divider[data-orientation="vertical"]::after {
+    top: 0;
+    bottom: 0;
+    left: 5px;
+    width: 2px;
+}
+.camera-divider:hover::after,
+.camera-divider.dragging::after,
+.camera-divider:focus-visible::after {
+    opacity: 1;
+}
+@media (pointer: coarse) {
+    .camera-divider[data-orientation="horizontal"] {
+        height: 28px;
+        margin-top: -14px;
+    }
+    .camera-divider[data-orientation="horizontal"]::after {
+        top: 13px;
+    }
+    .camera-divider[data-orientation="vertical"] {
+        width: 28px;
+        margin-left: -14px;
+    }
+    .camera-divider[data-orientation="vertical"]::after {
+        left: 13px;
+    }
+}
+
+/* Channel label in the tile's corner - so the user sees which camera is the
+   main one now that a click swaps them. */
+.channel-label {
+    position: absolute;
+    bottom: var(--dc-space-1);
+    left: var(--dc-space-1);
+    padding: var(--dc-space-1) var(--dc-space-2);
+    background: rgba(0, 0, 0, 0.6);
+    color: var(--dc-bone);
+    font-family: var(--dc-font-ui);
+    font-size: var(--dc-text-xs);
+    font-weight: 500;
+    border-radius: var(--dc-radius-xs);
+    pointer-events: none;
+    user-select: none;
+}
+/* On single-channel there's just one tile, the label is redundant. */
+.video-grid[data-channel-count="1"] .channel-label {
+    display: none;
+}
+/* Smaller cameras are compact - shrink the label. */
+.video-tile[data-role="thumb"] .channel-label {
+    padding: 1px var(--dc-space-1);
+    font-size: var(--dc-text-3xs);
+}
+
+/* A camera present in the trip but unplayable: keep its tile (don't let it
+   silently vanish from the grid) - black cell, its label, and a centered
+   "can't play" note. The note is hidden on normal tiles. */
+.tile-unplayable-msg,
+.tile-absent-msg {
+    display: none;
+}
+.video-tile.tile-unplayable {
+    background: var(--dc-black);
+}
+/* A camera with no footage at this moment keeps its place with a note
+   instead of disappearing (camera-availability.ts). Its video is hidden: an
+   element left on another clip's frame would pass for live footage. */
+.video-tile.tile-absent > video {
+    visibility: hidden;
+}
+/* While viewing, a lighter cell than the letterbox shows where the camera
+   sits. The export draws it black, so its preview stays black too. */
+body:not(.export-mode) .video-tile.tile-absent {
+    background: var(--dc-ash-2);
+}
+.video-tile.tile-absent .tile-absent-msg,
+.video-tile.tile-unplayable .tile-unplayable-msg {
+    display: block;
+    position: absolute;
+    top: 50%;
+    left: 50%;
+    transform: translate(-50%, -50%);
+    max-width: 80%;
+    text-align: center;
+    color: var(--dc-bone);
+    font-family: var(--dc-font-ui);
+    font-size: var(--dc-text-sm);
+    line-height: 1.3;
+    pointer-events: none;
+    user-select: none;
+}
+
+.tile-playback-retry {
+    display: flex;
+    position: relative;
+    margin: var(--dc-space-2) auto 0;
+    pointer-events: auto;
+    z-index: 2;
+}
+
+.player-wrap video {
+    width: 100%;
+    height: 100%;
+    object-fit: contain;
+    display: block;
+    background: var(--dc-black);
+}
+
+/* Center play/pause flash: brief confirmation after a click/Space toggle on the
+   video. Decorative, never catches input. Sits below the channel-switcher (z 6)
+   and loading overlay (z 5). */
+.tile-toggle-flash {
+    position: absolute;
+    top: 50%;
+    left: 50%;
+    transform: translate(-50%, -50%);
+    width: 64px;
+    height: 64px;
+    display: grid;
+    place-items: center;
+    background: rgba(0, 0, 0, 0.45);
+    color: var(--dc-bone);
+    border-radius: 50%;
+    pointer-events: none;
+    z-index: 4;
+    animation: tile-toggle-flash-anim 0.45s ease-out forwards;
+}
+.tile-toggle-flash svg {
+    width: 28px;
+    height: 28px;
+}
+@keyframes tile-toggle-flash-anim {
+    from {
+        opacity: 0.9;
+        transform: translate(-50%, -50%) scale(0.7);
+    }
+    to {
+        opacity: 0;
+        transform: translate(-50%, -50%) scale(1.25);
+    }
+}
+@keyframes tile-toggle-flash-fade {
+    from {
+        opacity: 0.9;
+        transform: translate(-50%, -50%);
+    }
+    to {
+        opacity: 0;
+        transform: translate(-50%, -50%);
+    }
+}
+/* Reduced motion: fade only, no scale - but still an animation so animationend
+   fires and the node is removed. */
+@media (prefers-reduced-motion: reduce) {
+    .tile-toggle-flash {
+        animation-name: tile-toggle-flash-fade;
+    }
+}
+
+/* Preload-slot: an invisible second <video> in each tile, keeping a "hot"
+   decoder ready for the trip's next file. Sits absolute over the
+   active-slot (same dimensions), hidden via visibility: hidden +
+   pointer-events: none. The decoder keeps working under visibility:hidden -
+   the browser considers the element "rendering" (unlike display:none), but
+   doesn't paint it. On swap (see swapActiveSlot in src/ui/dom.ts) the
+   .preload-slot class moves to the ex-active element, and roles swap. */
+.video-tile video.preload-slot {
+    position: absolute;
+    inset: 0;
+    visibility: hidden;
+    pointer-events: none;
+    z-index: -1;
+}
+
+/* === Digital zoom on a camera tile ===
+   Tile state at scale > 1: grab/grabbing cursor, touch-action: none on the
+   video so pointer events aren't handed to the browser as scroll/pinch.
+   The transform itself is applied inline via JS (see applyVideoZoom in
+   player-zoom.ts). */
+.video-tile.zoomed video {
+    cursor: grab;
+    touch-action: none;
+}
+.video-tile.zoomed.dragging video {
+    cursor: grabbing;
+}
+
+/* Keep reset above the draggable GPS map, its close button, and the zoom
+   preview (layers 5–7). A different corner alone cannot protect this touch
+   control because the user can move the map anywhere in the frame. */
+.zoom-badge {
+    position: absolute;
+    top: var(--dc-space-1);
+    left: var(--dc-space-1);
+    z-index: 8;
+    display: inline-flex;
+    align-items: center;
+    gap: var(--dc-space-1);
+    padding: 2px var(--dc-space-2);
+    border: none;
+    border-radius: var(--dc-radius-xs);
+    background: rgba(0, 0, 0, 0.6);
+    color: var(--dc-bone);
+    font-family: var(--dc-font-ui);
+    font-size: var(--dc-text-xs);
+    cursor: pointer;
+}
+.zoom-badge:hover {
+    background: rgba(0, 0, 0, 0.8);
+    color: var(--accent);
+}
+.zoom-badge__icon {
+    display: inline-flex;
+}
+.zoom-badge__icon svg {
+    width: 14px;
+    height: 14px;
+    display: block;
+}
+/* Touch: grow to a comfortable hit target per the mobile-first touch rules. */
+@media (pointer: coarse) {
+    .zoom-badge {
+        min-height: 44px;
+        padding-inline: var(--dc-space-3);
+        font-size: var(--dc-text-sm);
+    }
+    .zoom-badge__icon svg {
+        width: 18px;
+        height: 18px;
+    }
+}
+/* Pinch entry point: at 1x every camera video must hand a two-finger pinch to
+   our JS (player-zoom.ts) instead of letting the browser zoom the whole page.
+   pan-y keeps single-finger vertical scroll of the mobile viewer working, while a
+   two-finger pinch (not a pan-y gesture) is yielded to us. When zoomed, the
+   .zoomed rule above (touch-action:none) takes over so a single finger pans.
+   Export mode is excluded: its tiles carry crop and pip-drag gestures. */
+body:not(.export-mode) .video-tile:not(.zoomed) > video {
+    touch-action: pan-y;
+}
+
+/* === Channel reorder: drag a tile by its grip handle to swap with another ===
+   The handle is the only drag initiator (a click on the tile body plays or
+   swaps cameras, pan still works when zoomed) - a dedicated hit target keeps
+   the pointer gestures unambiguous.
+
+   Visibility: only in multi-channel casual mode, and only where the pointer
+   can hover, revealed on tile hover. Hidden on single-channel
+   (data-channel-count="1" - nothing to reorder) and in export-mode (the tiles
+   carry their own pip-drag/crop/watermark interactions there). Without hover
+   it would have to stay on screen over every picture, a small target a few
+   pixels from the tap that swaps cameras; touch screens swap with that tap
+   and reorder in the View menu's camera list instead. */
+.tile-drag-handle {
+    position: absolute;
+    top: var(--dc-space-1);
+    right: var(--dc-space-1);
+    z-index: 4;
+    display: none;
+    align-items: center;
+    justify-content: center;
+    width: 26px;
+    height: 26px;
+    padding: 0;
+    border: 0;
+    border-radius: var(--dc-radius-sm);
+    background: rgba(0, 0, 0, 0.55);
+    color: var(--dc-bone);
+    cursor: grab;
+    /* pointer events drive the drag; block the browser's scroll/pan default so
+       a finger drag on the handle moves the tile, not the page. */
+    touch-action: none;
+    opacity: 0;
+    transition: opacity var(--dc-dur-base) var(--dc-ease);
+}
+
+.tile-drag-handle svg {
+    display: block;
+}
+
+@media (hover: hover) {
+    .video-grid:not([data-channel-count="1"]) .video-tile:not([hidden]) .tile-drag-handle {
+        display: inline-flex;
+    }
+
+    .video-tile:hover .tile-drag-handle {
+        opacity: 1;
+    }
+}
+
+.tile-drag-handle:hover {
+    background: rgba(0, 0, 0, 0.75);
+    opacity: 1;
+}
+
+/* Export-mode owns the tiles (pip insets, crop, watermark) - no reorder handle. */
+body.export-mode .tile-drag-handle {
+    display: none;
+}
+
+/* The tile being dragged: dim + grab cursor so the source is obvious. */
+.video-tile.reorder-source {
+    opacity: 0.4;
+}
+
+.video-tile.reorder-source .tile-drag-handle {
+    cursor: grabbing;
+    opacity: 1;
+}
+
+/* While any reorder drag is active, stop the videos from eating the pointer so
+   the hover/tap affordances on other tiles stay quiet (the hit-test is
+   geometric, not elementFromPoint, but the videos must not show their own
+   cursors / swallow events mid-drag). */
+.video-grid.reordering .video-tile video {
+    pointer-events: none;
+}
+
+/* Drop placeholder: a dashed "lands here" panel injected into the drop-target
+   tile (player-tile-reorder.ts). It carries the DRAGGED channel's name so the
+   user reads "front goes into THIS slot" - far clearer than tinting the tile
+   that already lives there. Covers the tile via inset:0 inside its relative box,
+   so it tracks the slot across every layout (grid / pip / focus thumb). */
+.tile-drop-placeholder {
+    position: absolute;
+    inset: var(--dc-space-1);
+    z-index: 5;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    border: 2px dashed var(--accent);
+    border-radius: var(--dc-radius-sm);
+    background: color-mix(in srgb, var(--accent) 18%, rgba(0, 0, 0, 0.45));
+    color: var(--dc-bone);
+    font-family: var(--dc-font-ui);
+    font-size: var(--dc-text-sm);
+    font-weight: 600;
+    text-align: center;
+    padding: var(--dc-space-1) var(--dc-space-2);
+    pointer-events: none;
+    user-select: none;
+    animation: tile-drop-placeholder-in var(--dc-dur-fast) var(--dc-ease-out);
+}
+@keyframes tile-drop-placeholder-in {
+    from {
+        opacity: 0;
+        transform: scale(0.985);
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .video-loading-overlay:not([hidden]),
+    .tile-drop-placeholder {
+        animation: none;
+    }
+}
+
+/* Floating label that tracks the pointer during a tile drag so the gesture is
+   not blind. position:fixed + body-level so it rides above everything; JS sets
+   left/top each move. pointer-events:none so it never becomes the hit-test. */
+.tile-drag-ghost {
+    position: fixed;
+    z-index: var(--dc-z-splash);
+    left: 0;
+    top: 0;
+    padding: var(--dc-space-1) var(--dc-space-2);
+    border-radius: var(--dc-radius-pill);
+    background: var(--accent);
+    color: var(--dc-black);
+    font-family: var(--dc-font-ui);
+    font-size: var(--dc-text-sm);
+    font-weight: 600;
+    line-height: 1;
+    box-shadow: var(--dc-shadow-popup);
+    pointer-events: none;
+    user-select: none;
+    white-space: nowrap;
+}
+
+/* Birds-eye zoom preview: a canvas mirroring the zoomed video + yellow viewport frame on top.
+   Absolute inside .video-frame, TOP-RIGHT corner. The top-left is owned by
+   the GPS mini-map (map.css .mini-map): its default anchor is baked into the
+   drag/persistence math in ui/map.ts, so the zoom preview is the one that
+   yields the corner. For the focus primary the space above the right
+   thumbnail column is empty, so nothing collides here. A zoomed split tile
+   gets the preview in its own corner instead (data-placement="tile" below).
+   aspect-ratio is set inline from JS = ${vW}/${vH} of the zoomed video.
+   The --zoom-minimap-frame-* insets keep it clear of the frame edges and,
+   in fullscreen, of the exit/pin actions. */
+.video-minimap {
+    --zoom-minimap-frame-top: var(--dc-space-3);
+    --zoom-minimap-frame-right: var(--dc-space-3);
+    position: absolute;
+    top: var(--zoom-minimap-frame-top);
+    right: var(--zoom-minimap-frame-right);
+    z-index: 7;
+    width: clamp(140px, 22%, 220px);
+    background: rgba(0, 0, 0, 0.55);
+    border: 1px solid rgba(255, 255, 255, 0.25);
+    border-radius: var(--dc-radius-sm);
+    box-shadow: var(--dc-shadow-popup);
+    overflow: hidden;
+    cursor: crosshair;
+    touch-action: none;
+    user-select: none;
+}
+.video-minimap[hidden] {
+    display: none;
+}
+/* Split tile: the zoomed tile's own top-right corner, below its 28px corner
+   buttons (camera settings, reorder grip) and never closer to the frame edges
+   than the insets above. JS passes the tile box in frame coordinates. */
+.video-minimap[data-placement="tile"] {
+    top: max(calc(var(--zoom-tile-top) + var(--dc-space-1) * 2 + 28px), var(--zoom-minimap-frame-top));
+    right: max(calc(var(--zoom-tile-right) + var(--dc-space-2)), var(--zoom-minimap-frame-right));
+    width: clamp(120px, calc(var(--zoom-tile-width) * 0.3), 200px);
+}
+.video-minimap-canvas {
+    width: 100%;
+    height: 100%;
+    display: block;
+    pointer-events: none;
+}
+.video-minimap-frame {
+    position: absolute;
+    border: 2px solid var(--accent);
+    border-radius: var(--dc-radius-xs);
+    box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.6);
+    pointer-events: none;
+}
+/* Fullscreen exit and pin stay reachable independently of toolbar overflow. */
+.player-fullscreen-actions {
+    position: absolute;
+    grid-area: video;
+    top: var(--dc-space-3);
+    right: var(--dc-space-3);
+    z-index: 12;
+    display: none;
+    align-items: center;
+    gap: var(--dc-space-2);
+    max-width: calc(100% - 2 * var(--dc-space-3));
+}
+.player-fullscreen-actions .player-btn {
+    height: var(--fullscreen-action-size);
+    border: 1px solid color-mix(in srgb, var(--fg) 18%, transparent);
+    border-radius: var(--dc-radius-md);
+    background: color-mix(in srgb, var(--bg-elev) 90%, transparent);
+    color: var(--fg);
+    backdrop-filter: blur(12px);
+    box-shadow: var(--dc-shadow-card);
+}
+.player-fullscreen-actions .player-btn:hover {
+    background: var(--bg-hover);
+}
+.player-fullscreen-actions .player-btn[hidden],
+.player-fullscreen-actions svg[hidden] {
+    display: none;
+}
+.player-fullscreen-actions .player-fullscreen-btn {
+    width: auto;
+    gap: var(--dc-space-2);
+    padding: 0 var(--dc-space-3);
+    font-family: var(--dc-font-ui);
+    font-size: var(--dc-text-sm);
+    font-weight: 600;
+    white-space: nowrap;
+}
+.fullscreen-key {
+    padding: 2px var(--dc-space-1);
+    border: 1px solid var(--border);
+    border-radius: var(--dc-radius-xs);
+    color: var(--fg-dim);
+    font-family: var(--dc-font-mono);
+    font-size: var(--dc-text-2xs);
+    line-height: 1.2;
+}
+.player-fullscreen-actions .player-controls-pin {
+    width: var(--fullscreen-action-size);
+}
+.player-controls-pin[aria-pressed="true"] {
+    color: var(--accent);
+    border-color: var(--accent);
+    background: var(--accent-dim);
+}
+.player-fullscreen-hint {
+    position: absolute;
+    top: calc(100% + var(--dc-space-2));
+    right: 0;
+    width: max-content;
+    max-width: min(320px, calc(100vw - 2 * var(--dc-space-4)));
+    padding: var(--dc-space-2) var(--dc-space-3);
+    border: 1px solid var(--border);
+    border-radius: var(--dc-radius-md);
+    background: color-mix(in srgb, var(--bg-elev) 94%, transparent);
+    color: var(--fg-dim);
+    font: var(--dc-text-sm) / 1.5 var(--dc-font-ui);
+    box-shadow: var(--dc-shadow-card);
+    pointer-events: none;
+}
+/* The class covers native fullscreen and the viewport fallback. Absolute
+   controls never contribute implicit grid rows or resize the video. */
+body.has-expanded-player {
+    overflow: hidden;
+}
+body.has-expanded-player .viewer {
+    /* Size containment makes fixed descendants use the viewer's bounds. The
+       fallback needs the viewport while keeping live video elements in place. */
+    container-type: normal;
+    overflow: visible;
+    z-index: var(--dc-z-splash);
+}
+.player-wrap.player-expanded {
+    --fullscreen-inset: var(--dc-space-4);
+    --fullscreen-bottom: max(var(--fullscreen-inset), env(safe-area-inset-bottom, 0px));
+    --fullscreen-bar-h: var(--player-controls-measured-h, calc(var(--player-transport-size) + 12px + 2px));
+    --fullscreen-side: max(var(--fullscreen-inset), calc((100% - 1120px) / 2));
+    position: fixed;
+    inset: 0;
+    z-index: var(--dc-z-splash);
+    width: 100%;
+    height: 100dvh;
+    min-height: 0;
+    margin: 0;
+    background: var(--dc-black);
+    grid-template-rows: minmax(0, 1fr);
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-areas: "video";
+}
+.player-wrap.player-expanded .video-frame {
+    grid-area: video;
+    display: block;
+    width: 100%;
+    height: 100%;
+    min-height: 0;
+    max-width: none;
+    max-height: none;
+    aspect-ratio: auto;
+    margin: 0;
+}
+.player-wrap.player-expanded .player-col-resize,
+.player-wrap.player-expanded .map-wrap {
+    display: none;
+}
+.player-wrap.player-expanded .player-chart,
+.player-wrap.player-expanded .player-readout,
+.player-wrap.player-expanded .player-bar {
+    position: absolute;
+    grid-area: auto;
+    left: max(var(--fullscreen-side), env(safe-area-inset-left, 0px));
+    right: max(var(--fullscreen-side), env(safe-area-inset-right, 0px));
+    z-index: 10;
+    background: color-mix(in srgb, var(--bg-elev) 92%, transparent);
+    backdrop-filter: blur(12px);
+}
+.player-wrap.player-expanded .player-chart,
+.player-wrap.player-expanded .player-readout,
+.player-wrap.player-expanded .player-bar,
+.player-wrap.player-expanded .player-fullscreen-actions {
+    transform: translateY(8px);
+    opacity: 0;
+    pointer-events: none;
+    transition:
+        transform 180ms var(--dc-ease-out),
+        opacity 180ms var(--dc-ease-out);
+}
+.player-wrap.player-expanded .player-fullscreen-actions {
+    display: flex;
+    grid-area: auto;
+    top: max(var(--fullscreen-inset), env(safe-area-inset-top, 0px));
+    right: max(var(--fullscreen-inset), env(safe-area-inset-right, 0px));
+    transform: translateY(-6px);
+}
+.player-wrap.player-expanded .player-readout {
+    bottom: calc(var(--fullscreen-bottom) + var(--fullscreen-bar-h));
+    border-inline: 1px solid var(--border);
+}
+.player-wrap.player-expanded .player-chart {
+    bottom: calc(var(--fullscreen-bottom) + var(--fullscreen-bar-h) + var(--readout-stack-h, 0px));
+    height: var(--chart-height);
+    border: 1px solid var(--border);
+    border-bottom: 0;
+    border-radius: var(--dc-radius-lg) var(--dc-radius-lg) 0 0;
+}
+.player-wrap.player-expanded .player-bar {
+    bottom: var(--fullscreen-bottom);
+    min-height: calc(var(--player-transport-size) + 12px + 2px);
+    padding: 6px var(--dc-space-3);
+    border: 1px solid var(--border);
+    border-radius: 0 0 var(--dc-radius-lg) var(--dc-radius-lg);
+    box-shadow: var(--dc-shadow-popup);
+}
+.player-wrap.player-expanded:is(.controls-visible, :has(:focus-visible)) .player-chart,
+.player-wrap.player-expanded:is(.controls-visible, :has(:focus-visible)) .player-readout,
+.player-wrap.player-expanded:is(.controls-visible, :has(:focus-visible)) .player-bar,
+.player-wrap.player-expanded:is(.controls-visible, :has(:focus-visible)) .player-fullscreen-actions {
+    transform: translateY(0);
+    opacity: 1;
+    pointer-events: auto;
+}
+.player-wrap.player-expanded:not(.controls-visible):not(:has(:focus-visible)) {
+    cursor: none;
+}
+/* Dialogs and map content remain usable while the transport is hidden. */
+.player-wrap.player-expanded:not(.controls-visible) .modal-overlay,
+.player-wrap.player-expanded:not(.controls-visible) .map-wrap {
+    cursor: auto;
+}
+.player-wrap.player-expanded.map-expanded {
+    grid-template-columns:
+        minmax(0, 1fr)
+        4px
+        minmax(220px, var(--map-width, clamp(280px, 34%, 480px)));
+    grid-template-areas: "video vmr map";
+}
+/* Grid-area confines the overlays to the video column while the map is open. */
+.player-wrap.player-expanded.map-expanded .player-chart,
+.player-wrap.player-expanded.map-expanded .player-readout,
+.player-wrap.player-expanded.map-expanded .player-bar {
+    grid-area: video;
+}
+.player-wrap.player-expanded.map-expanded .player-col-resize,
+.player-wrap.player-expanded.map-expanded .map-wrap {
+    display: block;
+}
+.player-wrap.player-expanded .video-minimap {
+    --zoom-minimap-frame-top: calc(var(--fullscreen-inset) + var(--fullscreen-action-size) + var(--dc-space-2));
+    --zoom-minimap-frame-right: var(--fullscreen-inset);
+}
+@media (min-width: 768px), (max-height: 500px) and (orientation: landscape) {
+    .player-expanded.map-expanded {
+        --fullscreen-map-top: calc(var(--fullscreen-inset) + var(--fullscreen-action-size) + var(--dc-space-2));
+    }
+    .player-expanded .map-controls,
+    .player-expanded .map-collapse-btn,
+    .player-expanded .map-wrap > .map-no-gps {
+        top: calc(var(--fullscreen-map-top) + 8px);
+    }
+    .player-expanded .maplibregl-ctrl-top-right {
+        top: var(--fullscreen-map-top);
+    }
+}
+.player-wrap.fullscreen-entering .player-chart,
+.player-wrap.fullscreen-entering .player-readout,
+.player-wrap.fullscreen-entering .player-bar,
+.player-wrap.fullscreen-entering .player-fullscreen-actions {
+    animation: fullscreen-controls-enter 220ms var(--dc-ease-out);
+}
+.player-wrap.fullscreen-leaving .player-chart,
+.player-wrap.fullscreen-leaving .player-readout,
+.player-wrap.fullscreen-leaving .player-bar,
+.player-wrap.fullscreen-leaving .player-fullscreen-actions {
+    animation: fullscreen-controls-enter 160ms var(--dc-ease-out);
+}
+@keyframes fullscreen-controls-enter {
+    from {
+        opacity: 0;
+        transform: translateY(6px);
+    }
+    to {
+        opacity: 1;
+        transform: translateY(0);
+    }
+}
+@media (prefers-reduced-motion: reduce) {
+    .player-wrap.player-expanded .player-chart,
+    .player-wrap.player-expanded .player-readout,
+    .player-wrap.player-expanded .player-bar,
+    .player-wrap.player-expanded .player-fullscreen-actions {
+        transition: none;
+    }
+    .player-wrap:is(.fullscreen-entering, .fullscreen-leaving) .player-chart,
+    .player-wrap:is(.fullscreen-entering, .fullscreen-leaving) .player-readout,
+    .player-wrap:is(.fullscreen-entering, .fullscreen-leaving) .player-bar,
+    .player-wrap:is(.fullscreen-entering, .fullscreen-leaving) .player-fullscreen-actions {
+        animation: none;
+    }
+}
+
+/* ==========================================================================
+   MOBILE
+   ========================================================================== */
+/* Breakpoint matches --dc-bp-mobile (768px); we use the raw number because
+   @media does not accept custom properties.
+
+   Comma-OR includes landscape phones: their width is usually >767
+   (iPhone 14 Pro is 852 in landscape), but height <500 - on the desktop
+   layout the video does not fit and the chart collapses to a strip. We
+   apply the base mobile rules (compact chart, stacked grid, 16:9 video)
+   to both. Landscape-specific overrides (horizontal map split, vertical
+   scroll) live in a dedicated block below. */
+@media (max-width: 767px), (max-height: 500px) and (orientation: landscape) {
+    /* === Mobile scroll model ===
+       viewer becomes the scroll container so content (video 16:9 = ~475h
+       in landscape + chart + bar + map when expanded) is reachable on a
+       short viewport. player-wrap detaches from flex:1 so its grid sizes
+       to content rather than being clamped to viewer height (with flex:1
+       the grid was squashing the video below its aspect-ratio and pushing
+       the bar off-screen with no way to scroll). The bar's sticky-bottom
+       positioning lives in player-bar.css. */
+    .viewer {
+        overflow-y: auto;
+        overflow-x: hidden;
+    }
+    /* Chart panel: the whole-trip row + 14 ruler + 80 canvas + 1 border. The
+       compact canvas keeps the mobile footprint tight.
+       --mobile-bar-h mirrors the player-bar min-height in player-bar.css
+       (60px base + env(safe-area-inset-bottom) for the iOS home indicator
+       in landscape). Exposed as a var so the video-frame max-height calc
+       below reads the same number - if the bar grows, video shrinks in
+       sync and the full 16:9 frame stays above the bar. */
+    .player-wrap:not(.player-expanded) {
+        flex: 0 0 auto;
+        min-height: 100%;
+        --chart-height: calc(var(--chart-zoom-target-size) + 95px);
+        --mobile-bar-h: var(--player-controls-measured-h, calc(60px + env(safe-area-inset-bottom, 0px)));
+    }
+    /* Video-frame on mobile: as tall as the camera composition, ALWAYS fully
+       visible in the first viewport screen. --video-frame-sizing: content
+       hands the height to player-layout.ts, which lays the cameras out
+       against the max-height ceiling (never the current height, which would
+       stick at whatever a smaller box once chose) and writes the composition
+       height to --video-content-height. Until it does, the 16:9 box is the
+       fallback.
+       The ceiling subtracts the sticky bar, the in-flow topbar and the
+       Video/Map/Events nav above the player: the scroll content only has
+       100svh - topbar - nav to live in, so without those terms the frame's
+       bottom slice hides behind the opaque sticky bar on the first screen.
+       --mobile-bar-h keeps the bar term in lock-step with player-bar.css.
+       svh, not dvh: dvh changes as iOS Safari shows/hides the URL bar on
+       scroll, which would cause visible wobble in the video frame. svh
+       locks to the smallest (URL-bar visible) layout - costs ~50-80px of
+       potential video height in the URL-bar-hidden state, in exchange for
+       a stable size that never resizes mid-scroll.
+       Landscape horizontal split (map-expanded) re-clamps to the 50vh row -
+       see MOBILE LANDSCAPE block below. */
+    .player-wrap:not(.player-expanded):not(.map-expanded) .video-frame,
+    .player-wrap:not(.player-expanded).map-expanded .video-frame {
+        --video-frame-sizing: content;
+        display: block;
+        aspect-ratio: 16 / 9;
+        width: 100%;
+        max-height: calc(
+            100svh -
+            var(--mobile-bar-h, 60px) -
+            var(--dc-topbar-h-mobile) -
+            var(--mobile-view-nav-h, 0px)
+        );
+        min-height: 0;
+    }
+    .player-wrap:not(.player-expanded) .video-frame[style*="--video-content-height"] {
+        aspect-ratio: auto;
+        height: var(--video-content-height);
+    }
+    /* With the map open below, the cameras share the 16:9 box of the frame
+       width: a taller composition would push the map under the sticky bar. */
+    .player-wrap:not(.player-expanded).map-expanded .video-frame {
+        max-height: min(
+            calc(100svh - var(--mobile-bar-h, 60px) - var(--dc-topbar-h-mobile) - var(--mobile-view-nav-h, 0px)),
+            calc(100cqw * 9 / 16)
+        );
+    }
+    /* The mobile default above comes later than the desktop overrides with the
+       same specificity, so the hidden-canvas and no-GPS heights repeat here. */
+    .player-wrap:not(.player-expanded):has(#player-chart-canvas[hidden]):not(.no-chart-data) {
+        --chart-height: calc(var(--chart-zoom-target-size) + 15px);
+    }
+    .player-wrap.no-chart-data {
+        --chart-height: auto;
+    }
+    /* Stacked no-map grid: video, chart, a flexible spacer, then the bar.
+       Same for portrait and landscape - landscape just overflows the viewport
+       and the viewer scrolls. The minmax(0,1fr) spacer pushes the sticky
+       player-bar down to the viewport's bottom edge so a 16:9 clip on a tall
+       portrait phone does not strand the bar mid-screen with a dark void below
+       it (the video cannot fill that height without cropping). When content
+       overflows (short landscape, map-expanded), the spacer collapses to 0 and
+       the viewer scrolls with the bar sticky. Export is a player-bar button now
+       (no separate exportbar row). */
+    .player-wrap:not(.player-expanded):not(.map-expanded) {
+        grid-template-rows: auto var(--chart-height) minmax(0, 1fr) auto;
+        grid-template-areas:
+            "video"
+            "chart"
+            "."
+            "bar";
+    }
+    /* Export mode keeps the mobile stack + spacer and slots the trim bar
+       between video and chart, mirroring the desktop rule near the base
+       template (same guards, same specificity) - this one wins by cascade
+       order (later in the file), so the spacer row survives on phones. */
+    body.export-mode .player-wrap:not(.player-expanded):not(.map-expanded) {
+        grid-template-rows: auto auto var(--chart-height) minmax(0, 1fr) auto;
+        grid-template-areas:
+            "video"
+            "trim"
+            "chart"
+            "."
+            "bar";
+    }
+    /* Map-expanded portrait vertical split: video 16:9, map (50vh - a
+       decent map area on portrait), chart, bar. Chart stays visible so
+       the user can still scrub the timeline; exportbar hides because the
+       primary action in map-mode is exploring the route, not exporting.
+       Landscape horizontal split is overridden in the block below. */
+    .player-wrap:not(.player-expanded).map-expanded {
+        grid-template-rows: auto auto var(--chart-height) auto;
+        grid-template-columns: 1fr;
+        grid-template-areas:
+            "video"
+            "map"
+            "chart"
+            "bar";
+    }
+    .player-wrap:not(.player-expanded).map-expanded .player-col-resize {
+        display: none;
+    }
+    /* @container pwrap (max-width: 768px) earlier in the file sets
+       display:none on .player-chart in map-expanded (the old "map fills
+       the whole grid" pattern). Mobile rule needs to unhide both chart
+       and video explicitly - in split mode the user expects both. */
+    .player-wrap:not(.player-expanded).map-expanded .player-chart {
+        display: flex;
+    }
+    .player-wrap:not(.player-expanded).map-expanded .map-wrap {
+        /* Explicit min-height: in the scrollable mobile model rows are
+           auto, and a MapLibre container (absolute children inside) has
+           no intrinsic height - without this the map collapses to 0.
+           50svh gives a useful map area on portrait (~420h on 844h
+           viewport); landscape horizontal split overrides this below.
+           svh (not vh) for iOS URL-bar stability - matches the video-frame
+           rule. */
+        display: block;
+        min-height: 50svh;
+    }
+    /* Fullscreen portrait shares the viewport between video and map. */
+    .player-wrap.player-expanded.map-expanded {
+        grid-template-columns: 1fr;
+        grid-template-rows: minmax(0, 1fr) minmax(0, 1fr);
+        grid-template-areas:
+            "video"
+            "map";
+    }
+    .player-wrap.player-expanded.map-expanded .player-col-resize {
+        display: none;
+    }
+    /* Vertical split: controls stay at the screen bottom (standard player
+       muscle memory), overlapping the map's lower band only while visible -
+       auto-hide gives the map back. The desktop video-column confinement
+       would park them mid-screen here. */
+    .player-wrap.player-expanded.map-expanded .player-chart,
+    .player-wrap.player-expanded.map-expanded .player-readout,
+    .player-wrap.player-expanded.map-expanded .player-bar {
+        grid-area: auto;
+    }
+    .player-wrap.player-expanded {
+        --fullscreen-inset: var(--dc-space-2);
+        --fullscreen-bar-h: var(--player-controls-measured-h, 60px);
+        --fullscreen-side: var(--fullscreen-inset);
+    }
+    .player-wrap {
+        --fullscreen-action-size: 40px;
+    }
+    .fullscreen-key {
+        display: none;
+    }
+}
+
+/* ==========================================================================
+   MOBILE LANDSCAPE - horizontal-split overrides for map-expanded.
+   ========================================================================== */
+@media (max-height: 500px) and (orientation: landscape) {
+    .player-wrap.player-expanded.map-expanded {
+        grid-template-rows: minmax(0, 1fr);
+        grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+        grid-template-areas: "video map";
+    }
+    .player-wrap:not(.player-expanded).map-expanded {
+        /* 50svh (not vh): matches the video-frame max-height in the same
+           layout block - both must reference the same unit so the row
+           height and the video's height clamp stay in lock-step. */
+        grid-template-rows: 50svh var(--chart-height) auto;
+        grid-template-columns: 1fr 1fr;
+        grid-template-areas:
+            "video map"
+            "chart chart"
+            "bar bar";
+    }
+    .player-wrap:not(.player-expanded).map-expanded .video-frame {
+        /* Horizontal split: video shares its row height with the map at
+           50svh, so that row is the composition's height ceiling instead of
+           (viewport - bar). svh (not vh) for the same iOS URL-bar stability
+           reason as in the base rule. */
+        max-height: 50svh;
+        min-height: 0;
+    }
+    .player-wrap:not(.player-expanded).map-expanded .map-wrap {
+        /* The 50vh row above already provides the height - drop the
+           portrait min-height which would force extra rows. */
+        min-height: 0;
+    }
+}
+
+/* Keep playback and exit outside the video; only the detail stack scrolls
+   when the viewport cannot fit the selected panels at their normal height. */
+.player-wrap.player-expanded.player-panels-below {
+    --fullscreen-map-top: 0px;
+    padding: env(safe-area-inset-top, 0px) env(safe-area-inset-right, 0px) env(safe-area-inset-bottom, 0px)
+        env(safe-area-inset-left, 0px);
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: auto minmax(0, 1fr) auto auto;
+    grid-template-areas:
+        "actions"
+        "video"
+        "panels"
+        "bar";
+}
+.player-wrap.player-expanded.player-panels-below.map-expanded {
+    grid-template-columns:
+        minmax(0, 1fr)
+        4px
+        minmax(220px, var(--map-width, clamp(280px, 34%, 480px)));
+    grid-template-areas:
+        "actions actions actions"
+        "video vmr map"
+        "panels panels panels"
+        "bar bar bar";
+}
+.player-wrap.player-expanded.player-panels-below .player-panels {
+    display: flex;
+    flex-direction: column;
+    grid-area: panels;
+    min-width: 0;
+    min-height: 0;
+    max-height: min(
+        40dvh,
+        calc(
+            100dvh -
+            var(--fullscreen-bar-h) -
+            var(--fullscreen-action-size) -
+            2 *
+            var(--dc-space-1) -
+            env(safe-area-inset-top, 0px) -
+            env(safe-area-inset-bottom, 0px) -
+            80px
+        )
+    );
+    overflow: auto;
+    overscroll-behavior: contain;
+    background: var(--bg-elev);
+}
+.player-wrap.player-expanded.player-panels-below .player-chart,
+.player-wrap.player-expanded.player-panels-below .player-readout,
+.player-wrap.player-expanded.player-panels-below .player-bar,
+.player-wrap.player-expanded.player-panels-below .player-fullscreen-actions {
+    position: relative;
+    inset: auto;
+    transform: none;
+    opacity: 1;
+    pointer-events: auto;
+    animation: none;
+    transition: none;
+    background: var(--bg-elev);
+    backdrop-filter: none;
+    border-radius: 0;
+    box-shadow: none;
+}
+.player-wrap.player-expanded.player-panels-below .player-readout:not([hidden]) {
+    display: flex;
+}
+.player-wrap.player-expanded.player-panels-below .player-readout,
+.player-wrap.player-expanded.player-panels-below .player-chart {
+    flex: none;
+    grid-area: auto;
+    border-inline: 0;
+}
+.player-wrap.player-expanded.player-panels-below .player-chart {
+    overflow: visible;
+}
+.player-wrap.player-expanded.player-panels-below .chart-zoom-row {
+    position: sticky;
+    top: 0;
+    z-index: 8;
+    background: var(--bg-elev);
+}
+.player-wrap.player-expanded.player-panels-below .player-bar {
+    grid-area: bar;
+    border-inline: 0;
+    border-bottom: 0;
+}
+.player-wrap.player-expanded.player-panels-below .player-fullscreen-actions {
+    grid-area: actions;
+    justify-content: flex-end;
+    max-width: none;
+    padding: var(--dc-space-1) var(--dc-space-2);
+}
+.player-wrap.player-expanded.player-panels-below:not(.controls-visible) {
+    cursor: auto;
+}
+.player-wrap.player-expanded.player-panels-below .video-minimap {
+    --zoom-minimap-frame-top: var(--dc-space-3);
+    --zoom-minimap-frame-right: var(--dc-space-3);
+}
+.player-wrap.player-expanded.player-panels-below .video-frame {
+    container-type: size;
+}
+body.export-mode .player-wrap.player-expanded.player-panels-below .video-frame {
+    display: flex;
+}
+@media (max-width: 767px) and (orientation: portrait) {
+    .player-wrap.player-expanded.player-panels-below.map-expanded {
+        grid-template-columns: minmax(0, 1fr);
+        grid-template-rows: auto minmax(0, 1fr) minmax(0, 1fr) auto auto;
+        grid-template-areas:
+            "actions"
+            "video"
+            "map"
+            "panels"
+            "bar";
+    }
+}
+@media (max-height: 500px) and (orientation: landscape) {
+    .player-wrap.player-expanded.player-panels-below.map-expanded {
+        grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+        grid-template-areas:
+            "actions actions"
+            "video map"
+            "panels panels"
+            "bar bar";
+    }
+}
+
+.mobile-view-nav,
+.mobile-events-list {
+    display: none;
+}
+@media (max-width: 767px), (max-height: 500px) and (orientation: landscape) {
+    /* The nav's height, which the video frame's first-screen ceiling subtracts. */
+    .viewer:has(> .mobile-view-nav:not([hidden])) {
+        --mobile-view-nav-h: 45px;
+    }
+    .mobile-view-nav:not([hidden]) {
+        display: flex;
+        flex: none;
+        box-sizing: border-box;
+        height: var(--mobile-view-nav-h);
+        position: sticky;
+        top: 0;
+        z-index: 5;
+        background: var(--bg-elev);
+        border-bottom: 1px solid var(--border);
+    }
+    .mobile-view-nav button {
+        flex: 1;
+        min-height: 44px;
+        border: 0;
+        border-bottom: 2px solid transparent;
+        background: transparent;
+        color: var(--fg);
+        font: inherit;
+        font-size: var(--dc-text-sm);
+        cursor: pointer;
+    }
+    .mobile-view-nav button[aria-pressed="true"],
+    .mobile-view-nav button[aria-expanded="true"] {
+        border-bottom-color: var(--accent);
+    }
+    .mobile-view-nav button:disabled {
+        color: var(--fg-mute);
+        opacity: 0.6;
+        cursor: default;
+    }
+    .mobile-events-list:not([hidden]) {
+        display: flex;
+        flex: none;
+        flex-direction: column;
+        gap: 6px;
+        padding: 8px;
+        background: var(--bg-elev);
+        max-height: 35dvh;
+        overflow-y: auto;
+    }
+    .mobile-events-list button {
+        min-height: 44px;
+        text-align: left;
+    }
+    body.export-mode .mobile-events-list {
+        display: none;
+    }
+}
+
+/* Forced colors drop backgrounds and box shadows: the resize spines, the
+   picture-in-picture frame and the hover ring of a tile get system colors. A
+   transparent border is painted, so the mobile tabs reset theirs to the
+   canvas and only the current tab keeps an underline. */
+@media (forced-colors: active) {
+    .player-col-resize:hover,
+    .player-col-resize.dragging,
+    .player-col-resize:focus-visible,
+    .camera-divider::after {
+        background: Highlight;
+    }
+    .video-tile.tile-overlay {
+        outline: 2px solid CanvasText;
+    }
+    .video-tile.tile-overlay.pip-dragging,
+    .video-grid[data-mode="main"] .video-tile[data-role="thumb"]:hover,
+    .video-grid[data-mode="equal"] .video-tile[data-role="equal"]:hover {
+        outline: 2px solid Highlight;
+        outline-offset: -2px;
+    }
+    .player-controls-pin[aria-pressed="true"] {
+        background: Highlight;
+        color: HighlightText;
+        forced-color-adjust: none;
+    }
+    .mobile-view-nav button {
+        border-bottom-color: Canvas;
+    }
+    .mobile-view-nav button[aria-pressed="true"],
+    .mobile-view-nav button[aria-expanded="true"] {
+        border-bottom-color: Highlight;
+    }
+}

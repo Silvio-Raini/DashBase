@@ -1,0 +1,263 @@
+import { randomUUID } from "node:crypto";
+import type { Deps } from "./deps.js";
+import { extractStoredGps } from "./gps-file.js";
+import { parseGpsText, trackDistanceM } from "./gps-text.js";
+import type { GpsPoint } from "./gps-text.js";
+import { posterJpeg, probeMedia } from "./probe.js";
+import { recordingTimeFromFilename } from "./recorded-at.js";
+import type { AssetRow } from "./store/types.js";
+
+export async function runDueJobs(deps: Deps, limit = 2): Promise<number> {
+    const now = deps.now().toISOString();
+    const staleBefore = new Date(deps.now().getTime() - 15 * 60 * 1000).toISOString();
+    await deps.store.requeueStaleJobs(now, staleBefore);
+    await expireUploads(deps, now);
+    let ran = 0;
+    for (let i = 0; i < limit; i += 1) {
+        const job = await deps.store.claimJob("dashbase-worker", deps.now().toISOString());
+        if (!job) break;
+        ran += 1;
+        try {
+            await processJob(deps, job.assetId);
+            await deps.store.finishJob(job.id, deps.now().toISOString());
+        } catch (err) {
+            const message = err instanceof Error ? err.message : "processing failed";
+            const delayMs = Math.min(15 * 60 * 1000, 2000 * 2 ** Math.max(0, job.attempts - 1));
+            const retryAt = new Date(deps.now().getTime() + delayMs).toISOString();
+            await deps.store.failJob(job.id, message.slice(0, 500), deps.now().toISOString(), retryAt);
+            if (job.attempts >= job.maxAttempts) {
+                await deps.store.updateAsset(
+                    job.assetId,
+                    { status: "failed", error: message.slice(0, 500) },
+                    deps.now().toISOString(),
+                );
+                await deps.store.insertNotification({
+                    id: randomUUID(),
+                    userId: job.userId,
+                    kind: "asset.failed",
+                    payload: { assetId: job.assetId },
+                    readAt: null,
+                    createdAt: deps.now().toISOString(),
+                });
+            }
+        }
+    }
+    return ran;
+}
+
+async function processJob(deps: Deps, assetId: string): Promise<void> {
+    const asset = await deps.store.getAssetById(assetId);
+    if (!asset) throw new Error("asset missing");
+    const head = await deps.storage.head(asset.storageKey);
+    if (!head) throw new Error("object missing");
+    if (head.size !== asset.byteSize) throw new Error("stored size does not match the upload");
+    const sha256 = await deps.storage.sha256(asset.storageKey);
+    let durationSec: number | null = null;
+    let width: number | null = null;
+    let height: number | null = null;
+    let posterStorageKey: string | null = null;
+    if (asset.contentType.startsWith("video/")) {
+        const media = await mediaInput(deps, asset.storageKey);
+        const probe = await probeMedia(media);
+        durationSec = probe?.durationSec ?? null;
+        width = probe?.width ?? null;
+        height = probe?.height ?? null;
+        const poster = await posterJpeg(media);
+        if (poster) {
+            posterStorageKey = `${asset.storageKey}.poster.jpg`;
+            await deps.storage.put(posterStorageKey, poster, "image/jpeg");
+        }
+    }
+    const recordedAt = asset.recordedAt ?? (await recordingIsoFromName(asset.filename));
+    await deps.store.updateAsset(
+        asset.id,
+        {
+            status: "ready",
+            sha256,
+            durationSec,
+            width,
+            height,
+            posterStorageKey,
+            error: null,
+            ...(recordedAt ? { recordedAt } : {}),
+        },
+        deps.now().toISOString(),
+    );
+    await deps.store.insertNotification({
+        id: randomUUID(),
+        userId: asset.userId,
+        kind: "asset.ready",
+        payload: { assetId: asset.id, filename: asset.filename },
+        readAt: null,
+        createdAt: deps.now().toISOString(),
+    });
+    try {
+        await storeGps(deps, asset);
+    } catch {
+        // A missing track still leaves the recording pending. The file itself is intact.
+    }
+}
+
+const SIDECAR_LIMIT = 20 * 1024 * 1024;
+
+/** Fills tracks for recordings that became ready before embedded GPS was read. */
+export async function backfillGps(deps: Deps): Promise<void> {
+    const assets = await deps.store.listVideosMissingGps();
+    for (const asset of assets) {
+        try {
+            await storeGps(deps, asset);
+        } catch (err) {
+            console.error("gps backfill failed", asset.id, err instanceof Error ? err.message : "error");
+        }
+    }
+}
+
+async function storeGps(deps: Deps, asset: AssetRow): Promise<void> {
+    const chunks: Uint8Array[] = [];
+    if (!asset.contentType.startsWith("video/")) {
+        chunks.push(await readLimited(deps, asset.storageKey, SIDECAR_LIMIT));
+    }
+    if (asset.batchId) {
+        const siblings = await deps.store.assetsInBatch(asset.userId, asset.batchId);
+        for (const sibling of siblings) {
+            if (sibling.id === asset.id || sibling.kind !== "sidecar") continue;
+            chunks.push(await readLimited(deps, sibling.storageKey, SIDECAR_LIMIT));
+        }
+    }
+    let points = chunks.flatMap((chunk) => parseGpsText(chunk));
+    let examinedVideo = false;
+    if (points.length === 0 && asset.contentType.startsWith("video/")) {
+        points = await extractStoredGps(deps, asset);
+        examinedVideo = true;
+    }
+    const targets = await gpsTargets(deps, asset);
+    if (targets.length === 0) return;
+    if (points.length === 0 && !examinedVideo) return;
+    await writePoints(deps, targets, points);
+}
+
+async function writePoints(deps: Deps, targets: AssetRow[], points: GpsPoint[]): Promise<void> {
+    const distanceM = points.length > 0 ? trackDistanceM(points) : null;
+    const now = deps.now().toISOString();
+    for (const target of targets) {
+        const recordedAt = target.recordedAt ?? (await recordingIsoFromName(target.filename));
+        if (recordedAt && !target.recordedAt) {
+            await deps.store.updateAsset(target.id, { recordedAt }, now);
+            target.recordedAt = recordedAt;
+        }
+        await deps.store.upsertGpsSummary({
+            id: randomUUID(),
+            userId: target.userId,
+            assetId: target.id,
+            pointCount: points.length,
+            startedAt: recordedAt,
+            endedAt: null,
+            distanceM,
+            maxSpeedMps: null,
+            createdAt: now,
+            points,
+        });
+    }
+}
+
+/** Fills recorded_at from the dashcam filename for videos that still lack it. */
+export async function backfillRecordedAt(deps: Deps): Promise<void> {
+    const missing = await deps.store.listVideosMissingRecordedAt();
+    for (const asset of missing) {
+        try {
+            const recordedAt = await recordingIsoFromName(asset.filename);
+            if (!recordedAt) continue;
+            await deps.store.updateAsset(asset.id, { recordedAt }, deps.now().toISOString());
+        } catch (err) {
+            console.error(
+                "recorded-at backfill failed",
+                asset.id,
+                err instanceof Error ? err.message : "error",
+            );
+        }
+    }
+}
+
+/** Creates posters for ready videos that were processed without a readable media path. */
+export async function backfillPosters(deps: Deps): Promise<void> {
+    const missing = await deps.store.listVideosMissingPoster();
+    for (const asset of missing) {
+        try {
+            const media = await mediaInput(deps, asset.storageKey);
+            const poster = await posterJpeg(media);
+            if (!poster) continue;
+            const posterStorageKey = `${asset.storageKey}.poster.jpg`;
+            await deps.storage.put(posterStorageKey, poster, "image/jpeg");
+            const probe = await probeMedia(media);
+            await deps.store.updateAsset(
+                asset.id,
+                {
+                    posterStorageKey,
+                    ...(probe?.durationSec != null ? { durationSec: probe.durationSec } : {}),
+                    ...(probe?.width != null ? { width: probe.width } : {}),
+                    ...(probe?.height != null ? { height: probe.height } : {}),
+                },
+                deps.now().toISOString(),
+            );
+        } catch (err) {
+            console.error("poster backfill failed", asset.id, err instanceof Error ? err.message : "error");
+        }
+    }
+}
+
+async function mediaInput(deps: Deps, storageKey: string): Promise<string> {
+    const local = deps.storage.localPath ? await deps.storage.localPath(storageKey) : null;
+    if (local) return local;
+    return deps.storage.presignGet(storageKey, 300);
+}
+
+async function recordingIsoFromName(filename: string): Promise<string | null> {
+    const date = await recordingTimeFromFilename(filename);
+    return date ? date.toISOString() : null;
+}
+
+async function gpsTargets(deps: Deps, asset: AssetRow): Promise<AssetRow[]> {
+    if (asset.contentType.startsWith("video/") && (asset.kind === "original" || asset.kind === "export")) return [asset];
+    if (!asset.batchId) return [];
+    const siblings = await deps.store.assetsInBatch(asset.userId, asset.batchId);
+    const videos = siblings.filter((row) => row.kind === "original" && row.contentType.startsWith("video/"));
+    return videos.length > 0 ? videos : [];
+}
+
+async function readLimited(deps: Deps, key: string, maxBytes: number): Promise<Uint8Array> {
+    const opened = await deps.storage.open(key);
+    const reader = opened.body.getReader();
+    const chunks: Uint8Array[] = [];
+    let total = 0;
+    while (total < maxBytes) {
+        const step = await reader.read();
+        if (step.done) break;
+        if (!step.value) continue;
+        const room = maxBytes - total;
+        const slice = step.value.byteLength > room ? step.value.subarray(0, room) : step.value;
+        chunks.push(slice);
+        total += slice.byteLength;
+        if (step.value.byteLength > room) break;
+    }
+    await reader.cancel().catch(() => undefined);
+    const out = new Uint8Array(total);
+    let offset = 0;
+    for (const chunk of chunks) {
+        out.set(chunk, offset);
+        offset += chunk.byteLength;
+    }
+    return out;
+}
+
+async function expireUploads(deps: Deps, now: string): Promise<void> {
+    const expired = await deps.store.listExpiredUploads(now);
+    for (const upload of expired) {
+        try {
+            const asset = await deps.store.getAssetById(upload.assetId);
+            if (asset) await deps.storage.abortMultipart(asset.storageKey, upload.s3UploadId);
+        } catch {
+            // The multipart upload may already be gone. The row still has to close.
+        }
+        await deps.store.abortUpload(upload.userId, upload.id, now);
+    }
+}

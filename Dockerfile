@@ -1,0 +1,59 @@
+# DashBase production image for Coolify / docker compose.
+# Builds the Vite web UI and runs the Node API (serves /api + static dist/).
+#
+#   docker build -t dashbase .
+#   docker run --rm -p 8080:8080 -e PORT=8080 ... dashbase
+#
+# Static everydashcam-only image (nginx, no API):
+#   docker build -f docker/Dockerfile.static -t everydashcam .
+
+FROM node:24-alpine AS frontend
+WORKDIR /app
+COPY package.json package-lock.json ./
+RUN npm ci
+COPY . .
+ENV META_CSP=1
+ARG VITE_YANDEX_TILES_API_KEY=
+ARG VITE_DEFAULT_MAP_PROVIDER=
+ENV VITE_YANDEX_TILES_API_KEY=$VITE_YANDEX_TILES_API_KEY
+ENV VITE_DEFAULT_MAP_PROVIDER=$VITE_DEFAULT_MAP_PROVIDER
+RUN npm run build
+
+FROM node:24-alpine AS server-deps
+WORKDIR /app/server
+COPY server/package.json server/package-lock.json ./
+RUN npm ci --omit=dev
+
+FROM node:24-alpine AS app
+RUN apk add --no-cache ffmpeg \
+    && addgroup -S dashbase \
+    && adduser -S -G dashbase -h /app dashbase
+WORKDIR /app
+
+COPY --from=server-deps /app/server/node_modules ./server/node_modules
+COPY server/package.json server/package-lock.json ./server/
+COPY server/src ./server/src
+COPY server/migrations ./server/migrations
+COPY server/tsconfig.json ./server/tsconfig.json
+COPY --from=frontend /app/dist ./web
+COPY docker/entrypoint.sh /app/entrypoint.sh
+
+RUN chmod +x /app/entrypoint.sh \
+    && mkdir -p /app/data \
+    && chown -R dashbase:dashbase /app
+
+ENV NODE_ENV=production \
+    PORT=8080 \
+    DASHBASE_STATIC_DIR=/app/web \
+    DASHBASE_DATA_DIR=/app/data \
+    DASHBASE_TRUST_PROXY=1 \
+    DASHBASE_COOKIE_SECURE=1 \
+    DASHBASE_WORKER=1
+
+USER dashbase
+EXPOSE 8080
+VOLUME ["/app/data"]
+HEALTHCHECK --interval=30s --timeout=5s --start-period=40s --retries=3 \
+    CMD wget -qO- "http://127.0.0.1:${PORT:-8080}/health" >/dev/null || exit 1
+
+ENTRYPOINT ["/app/entrypoint.sh"]

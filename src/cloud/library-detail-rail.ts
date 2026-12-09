@@ -1,0 +1,329 @@
+import { api } from "./api.js";
+import { ct, formatBytes } from "./copy.js";
+import {
+    addAssetToPlaylist,
+    createPlaylistFromPrompt,
+    listPlaylists,
+    removeAssetFromPlaylist,
+    sortPlaylists,
+    type Playlist,
+} from "./playlists.js";
+
+type Visibility = "private" | "unlisted" | "public";
+
+interface DetailAsset {
+    id: string;
+    filename: string;
+    byteSize: number;
+    description?: string | null;
+    channel?: string | null;
+    tags?: string[];
+    collectionIds?: string[];
+    visibility?: Visibility;
+}
+
+let currentId: string | null = null;
+let paintToken = 0;
+
+export function hideLibraryDetailRail(): void {
+    paintToken += 1;
+    document.getElementById("dashbase-library-detail")?.remove();
+    currentId = null;
+}
+
+/** Fills the editor sidebar with title, keywords and playlist membership. */
+export async function showLibraryDetailRail(assetId: string): Promise<void> {
+    const token = ++paintToken;
+    currentId = assetId;
+    document.body.classList.remove("sidebar-collapsed");
+    const panel = ensurePanel();
+    panel.replaceChildren();
+
+    const heading = document.createElement("h2");
+    heading.textContent = ct("editDetails");
+    const status = document.createElement("p");
+    status.className = "dashbase-library-detail-status";
+    status.hidden = true;
+    panel.append(heading, status);
+
+    let asset: DetailAsset;
+    let playlists: Playlist[] = [];
+    try {
+        const [loaded, listed] = await Promise.all([
+            api<{ asset: DetailAsset }>(`/api/assets/${assetId}`),
+            listPlaylists(),
+        ]);
+        asset = loaded.asset;
+        playlists = sortPlaylists(listed);
+    } catch {
+        if (token !== paintToken) return;
+        status.hidden = false;
+        status.textContent = ct("error");
+        return;
+    }
+    if (token !== paintToken || currentId !== assetId) return;
+
+    const meta = document.createElement("p");
+    meta.className = "dashbase-library-detail-meta";
+    const bits = [asset.filename, formatBytes(asset.byteSize)];
+    if (asset.channel) bits.push(asset.channel);
+    meta.textContent = bits.join(" · ");
+
+    const title = document.createElement("input");
+    title.id = "dashbase-library-title";
+    title.type = "text";
+    title.maxLength = 4000;
+    title.placeholder = ct("title");
+    title.autocomplete = "off";
+
+    const description = document.createElement("textarea");
+    description.id = "dashbase-library-description";
+    description.rows = 5;
+    description.maxLength = 4000;
+    description.placeholder = ct("description");
+    // One stored field: short title line, optional longer text after a blank line.
+    const stored = asset.description?.trim() ?? "";
+    const split = stored.indexOf("\n\n");
+    if (split >= 0) {
+        title.value = stored.slice(0, split).trim();
+        description.value = stored.slice(split + 2).trim();
+    } else {
+        title.value = stored;
+        description.value = "";
+    }
+
+    const keywords = document.createElement("input");
+    keywords.id = "dashbase-library-keywords";
+    keywords.type = "text";
+    keywords.placeholder = ct("keywordsHint");
+    keywords.autocomplete = "off";
+    keywords.value = (asset.tags ?? []).join(", ");
+
+    const visibilityField = document.createElement("div");
+    visibilityField.className = "dashbase-library-detail-field";
+    const visibilityLabel = document.createElement("label");
+    visibilityLabel.className = "dashbase-library-detail-label";
+    visibilityLabel.htmlFor = "dashbase-library-visibility";
+    visibilityLabel.textContent = ct("visibility");
+    const visibility = document.createElement("select");
+    visibility.id = "dashbase-library-visibility";
+    for (const option of [
+        { value: "private", label: ct("visibilityPrivate") },
+        { value: "unlisted", label: ct("visibilityUnlisted") },
+        { value: "public", label: ct("visibilityPublic") },
+    ] as const) {
+        const node = document.createElement("option");
+        node.value = option.value;
+        node.textContent = option.label;
+        visibility.append(node);
+    }
+    visibility.value = asset.visibility ?? "private";
+    const visibilityHint = document.createElement("p");
+    visibilityHint.className = "dashbase-library-detail-meta";
+    visibilityHint.textContent = ct("visibilityUnlistedHint");
+    visibilityHint.hidden = visibility.value !== "unlisted";
+    const linkRow = document.createElement("div");
+    linkRow.className = "dashbase-library-detail-link-row";
+    linkRow.hidden = visibility.value === "private";
+    const copyLink = document.createElement("button");
+    copyLink.type = "button";
+    copyLink.className = "dc-btn dc-btn--secondary";
+    copyLink.textContent = ct("copyPublicLink");
+    copyLink.addEventListener("click", () => {
+        const url = `${location.origin}${location.pathname}#/v/${encodeURIComponent(assetId)}`;
+        void navigator.clipboard.writeText(url).then(
+            () => {
+                status.hidden = false;
+                status.textContent = ct("publicLinkCopied");
+            },
+            () => {
+                status.hidden = false;
+                status.textContent = ct("error");
+            },
+        );
+    });
+    linkRow.append(copyLink);
+    const syncVisibilityChrome = (): void => {
+        visibilityHint.hidden = visibility.value !== "unlisted";
+        linkRow.hidden = visibility.value === "private";
+    };
+    visibility.addEventListener("change", () => {
+        if (token !== paintToken || currentId !== assetId) return;
+        syncVisibilityChrome();
+        status.hidden = false;
+        status.textContent = ct("saving");
+        void api(`/api/assets/${assetId}`, {
+            method: "PATCH",
+            body: JSON.stringify({ visibility: visibility.value }),
+        })
+            .then(() => {
+                if (currentId !== assetId) return;
+                status.textContent = ct("saved");
+            })
+            .catch(() => {
+                if (currentId !== assetId) return;
+                status.textContent = ct("error");
+            });
+    });
+    visibilityField.append(visibilityLabel, visibility, visibilityHint, linkRow);
+
+    const playlistField = document.createElement("div");
+    playlistField.className = "dashbase-library-detail-field";
+    const playlistLabel = document.createElement("span");
+    playlistLabel.className = "dashbase-library-detail-label";
+    playlistLabel.textContent = ct("addToPlaylist");
+    const playlistList = document.createElement("div");
+    playlistList.className = "dashbase-library-detail-playlists";
+    playlistList.setAttribute("role", "group");
+    playlistList.setAttribute("aria-label", ct("addToPlaylist"));
+    const membership = new Set(asset.collectionIds ?? []);
+
+    const paintPlaylistOptions = (items: Playlist[]): void => {
+        playlistList.replaceChildren();
+        if (items.length === 0) {
+            const empty = document.createElement("p");
+            empty.className = "dashbase-library-detail-meta";
+            empty.textContent = ct("noPlaylists");
+            playlistList.append(empty);
+            return;
+        }
+        for (const item of items) {
+            const row = document.createElement("label");
+            row.className = "dashbase-library-detail-playlist";
+            const box = document.createElement("input");
+            box.type = "checkbox";
+            box.checked = membership.has(item.id);
+            box.addEventListener("change", () => {
+                if (token !== paintToken || currentId !== assetId) return;
+                const on = box.checked;
+                status.hidden = false;
+                status.textContent = ct("saving");
+                const request = on
+                    ? addAssetToPlaylist(item.id, assetId)
+                    : removeAssetFromPlaylist(item.id, assetId);
+                void request
+                    .then(() => {
+                        if (currentId !== assetId) return;
+                        if (on) membership.add(item.id);
+                        else membership.delete(item.id);
+                        status.textContent = ct("saved");
+                    })
+                    .catch(() => {
+                        if (currentId !== assetId) return;
+                        box.checked = !on;
+                        status.textContent = ct("error");
+                    });
+            });
+            const name = document.createElement("span");
+            name.textContent = item.name;
+            row.append(box, name);
+            playlistList.append(row);
+        }
+    };
+    paintPlaylistOptions(playlists);
+
+    const createPlaylistBtn = document.createElement("button");
+    createPlaylistBtn.type = "button";
+    createPlaylistBtn.className = "dc-btn dc-btn--ghost dashbase-library-detail-playlist-new";
+    createPlaylistBtn.textContent = ct("newCollection");
+    createPlaylistBtn.addEventListener("click", () => {
+        void createPlaylistFromPrompt().then(async (created) => {
+            if (!created || token !== paintToken || currentId !== assetId) return;
+            status.hidden = false;
+            status.textContent = ct("saving");
+            try {
+                await addAssetToPlaylist(created.id, assetId);
+                membership.add(created.id);
+                playlists = sortPlaylists([...playlists, created]);
+                paintPlaylistOptions(playlists);
+                status.textContent = ct("saved");
+            } catch {
+                status.textContent = ct("error");
+            }
+        });
+    });
+    playlistField.append(playlistLabel, playlistList, createPlaylistBtn);
+
+    const actions = document.createElement("div");
+    actions.className = "dashbase-library-detail-actions";
+    const save = document.createElement("button");
+    save.type = "button";
+    save.className = "dc-btn dc-btn--primary";
+    save.textContent = ct("save");
+    const back = document.createElement("button");
+    back.type = "button";
+    back.className = "dc-btn dc-btn--secondary";
+    back.textContent = ct("backToLibrary");
+    back.addEventListener("click", () => {
+        location.hash = "/library";
+    });
+    actions.append(save, back);
+
+    panel.append(
+        meta,
+        field(ct("title"), title),
+        field(ct("description"), description),
+        field(ct("keywords"), keywords),
+        visibilityField,
+        playlistField,
+        status,
+        actions,
+    );
+
+    save.addEventListener("click", () => {
+        if (token !== paintToken || currentId !== assetId) return;
+        const titleText = title.value.trim();
+        const bodyText = description.value.trim();
+        const combined = bodyText ? (titleText ? `${titleText}\n\n${bodyText}` : bodyText) : titleText;
+        if (!combined) {
+            status.hidden = false;
+            status.textContent = ct("descriptionRequired");
+            return;
+        }
+        const names = keywords.value
+            .split(",")
+            .map((name) => name.trim())
+            .filter(Boolean);
+        status.hidden = false;
+        status.textContent = ct("saving");
+        void api(`/api/assets/${assetId}`, { method: "PATCH", body: JSON.stringify({ description: combined }) })
+            .then(() => api(`/api/assets/${assetId}/tags`, { method: "PUT", body: JSON.stringify({ names }) }))
+            .then(() => {
+                if (currentId !== assetId) return;
+                status.textContent = ct("saved");
+            })
+            .catch(() => {
+                if (currentId !== assetId) return;
+                status.textContent = ct("error");
+            });
+    });
+}
+
+function ensurePanel(): HTMLElement {
+    const sidebar = document.getElementById("sidebar");
+    if (!sidebar) {
+        const orphan = document.createElement("div");
+        orphan.id = "dashbase-library-detail";
+        orphan.className = "dashbase-library-detail-rail";
+        return orphan;
+    }
+    let panel = document.getElementById("dashbase-library-detail");
+    if (!panel) {
+        panel = document.createElement("div");
+        panel.id = "dashbase-library-detail";
+        panel.className = "dashbase-library-detail-rail";
+        sidebar.append(panel);
+    }
+    return panel;
+}
+
+function field(labelText: string, control: HTMLElement): HTMLElement {
+    const wrap = document.createElement("div");
+    wrap.className = "dashbase-library-detail-field";
+    const label = document.createElement("label");
+    label.className = "dashbase-library-detail-label";
+    label.htmlFor = control.id;
+    label.textContent = labelText;
+    wrap.append(label, control);
+    return wrap;
+}

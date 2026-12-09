@@ -1,0 +1,37 @@
+/* Top-panel: the trip name above the player in export mode, where the sidebar
+   with the trip card is hidden. See src/ui/top-panel.ts. */
+
+.top-panel {
+    container: top-panel / inline-size;
+    display: flex;
+    align-items: center;
+    gap: var(--dc-space-3);
+    padding: var(--dc-space-2) var(--dc-space-3);
+    background: var(--bg-elev);
+    border-bottom: 1px solid var(--border);
+    flex-shrink: 0;
+}
+
+.top-panel[hidden] {
+    display: none;
+}
+
+.top-panel__trip-name {
+    font-size: var(--dc-text-md);
+    font-weight: 600;
+    color: var(--fg);
+    margin-right: auto;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+/* Project-wide mobile trigger (--dc-bp-mobile + landscape phones), matching the
+   rest of the app's mobile rules. */
+@media (max-width: 767px), (max-height: 500px) and (orientation: landscape) {
+    .top-panel {
+        padding: var(--dc-space-2);
+        gap: var(--dc-space-2);
+    }
+}

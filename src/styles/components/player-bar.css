@@ -1,0 +1,1244 @@
+/* =========================================================================
+   7. PLAYER BAR (custom toolbar)
+   ========================================================================= */
+.player-bar {
+    /* Respond to available player width, including sidebar and export drawers. */
+    container-type: inline-size;
+    container-name: pbar;
+
+    padding: var(--dc-space-1) var(--dc-space-2);
+    background: var(--bg-elev);
+    border-top: var(--player-bar-border) solid var(--border);
+    color: var(--fg);
+    font-family: var(--dc-font-body);
+}
+
+.player-bar-layout {
+    display: grid;
+    grid-template-columns: minmax(0, var(--transport-left-space, 1fr)) max-content minmax(0, 1fr);
+    align-items: center;
+    gap: var(--dc-space-2);
+}
+.player-info,
+.player-transport,
+.player-bar-secondary {
+    display: flex;
+    align-items: center;
+    flex-wrap: nowrap;
+    min-width: 0;
+}
+.player-info {
+    gap: var(--dc-space-2);
+    white-space: nowrap;
+}
+/* The total duration folds as one step of the bar's overflow order
+   (player-bar-overflow.ts); its separator goes with it. */
+.player-time-sep:has(+ #player-total[data-overflow-hidden="true"]) {
+    display: none;
+}
+.player-transport {
+    justify-content: center;
+    justify-self: start;
+    width: max-content;
+    gap: 2px;
+}
+.player-bar-secondary {
+    gap: var(--dc-space-2);
+}
+
+/* Toolbar buttons. Square, square-radius. The main Play button is orange. */
+.player-btn {
+    background: transparent;
+    color: var(--fg);
+    border: 0;
+    width: var(--dc-iconbtn);
+    height: var(--dc-iconbtn);
+    padding: 0;
+    /* Buttons hold their size; a narrow bar sheds items via @container rules
+       and overflow-bar.ts. Shrinkable buttons would defeat both: they squish
+       into slivers long before isOverflowing() (which compares edges, not
+       squeeze) sees anything to move into the overflow menu. */
+    flex-shrink: 0;
+    border-radius: var(--dc-radius-sm);
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    font-size: var(--dc-text-base);
+    line-height: 1;
+    transition:
+        background var(--dc-dur-fast) var(--dc-ease),
+        transform var(--dc-dur-fast) var(--dc-ease);
+}
+.player-btn:hover {
+    background: var(--bg-hover);
+}
+/* Pressed feedback - the only press signal on touch, where :hover never fires.
+   Play keeps its orange identity (accent-hot); the rest use the neutral pressed
+   surface. */
+.player-btn:not(#player-play):active {
+    background: var(--bg-active);
+    transform: scale(0.94);
+}
+#player-play:active {
+    background: var(--accent-hot);
+    transform: scale(0.94);
+}
+.player-btn:focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 1px;
+}
+.player-wrap {
+    --player-transport-size: 38px;
+    --player-bar-border: 1px;
+}
+
+/* Desktop sizing: transport controls are noticeably larger - the
+   most-aimed-at targets now that the bar sits right above the timeline; the
+   rest of the bar grows slightly over the --dc-iconbtn base. The mobile block
+   below overrides all of this with touch sizes (44/40) and wins by cascade
+   order. :not(.player-btn-text) keeps the auto-width text buttons (speed,
+   view-menu) out of the square sizing. */
+.player-bar .player-btn:not(.player-btn-text) {
+    width: 32px;
+    height: 32px;
+}
+.player-bar .player-btn svg {
+    width: 18px;
+    height: 18px;
+}
+#player-play,
+.player-bar .player-btn.player-step {
+    width: var(--player-transport-size);
+    height: var(--player-transport-size);
+}
+#player-play svg,
+.player-bar .player-step svg {
+    width: 20px;
+    height: 20px;
+}
+
+/* Hold gestures stay with the button instead of scrolling the viewer. */
+.player-step {
+    touch-action: none;
+    user-select: none;
+    -webkit-user-select: none;
+    -webkit-touch-callout: none;
+    flex-shrink: 0;
+}
+.player-bar .player-btn.player-seek {
+    width: auto;
+    min-width: var(--player-transport-size);
+    padding: 0 6px;
+    gap: 3px;
+}
+.player-bar .player-seek svg {
+    width: 16px;
+    height: 16px;
+}
+.player-seek-amount {
+    font-family: var(--dc-font-mono);
+    font-size: var(--dc-text-sm);
+    font-weight: 600;
+    pointer-events: none;
+}
+/* The video can occupy only the left pane while this bar spans video + map. */
+.player-bar-layout[data-transport-stacked="true"] {
+    grid-template-columns: auto minmax(0, 1fr);
+}
+.player-bar-layout[data-transport-stacked="true"] .player-transport {
+    grid-column: 1 / -1;
+    grid-row: 1;
+    margin-left: var(--transport-left, 0px);
+}
+.player-bar-layout[data-transport-stacked="true"] .player-info {
+    grid-column: 1;
+    grid-row: 2;
+}
+.player-bar-layout[data-transport-stacked="true"] .player-bar-secondary {
+    grid-column: 2;
+    grid-row: 2;
+}
+#gps-sync-pill-mobile {
+    display: none;
+}
+/* #player-map: mobile-only entry to expand/collapse the map. On desktop the
+   mini-map circle is the click target (and the dedicated button would be
+   redundant). On mobile the circle is hidden in map.css, so this button is
+   the only way in - it gets unhidden in the mobile media block below. */
+#player-map {
+    display: none;
+}
+/* aria-pressed=true means "map is currently expanded" - mark with orange
+   accent so the toggle state is glanceable, matching .player-btn.active
+   conventions elsewhere in the bar. */
+#player-map[aria-pressed="true"] {
+    color: var(--accent-ink);
+}
+.player-btn[hidden] {
+    display: none;
+}
+/* SVG icons inside buttons: hidden is controlled via the attribute.
+   Without explicit display:block, centering via the flex button is preserved. */
+.player-btn svg,
+.map-control-btn svg,
+.mini-map-close svg,
+.map-style-error-close svg,
+.topbar-burger svg {
+    display: block;
+}
+.player-btn svg[hidden],
+.map-control-btn svg[hidden] {
+    display: none;
+}
+/* The active Play button (playing) - based on the paused state, to draw
+   the eye. We apply an accent background when the player is paused - the
+   user sees "click here". */
+#player-play[data-paused="true"] {
+    background: var(--accent);
+    color: var(--dc-black);
+}
+#player-play[data-paused="true"]:hover {
+    background: var(--accent-hot);
+}
+#player-play[data-paused="false"] {
+    box-shadow: inset 0 0 0 2px var(--accent);
+}
+
+.player-btn[aria-pressed="true"] {
+    color: var(--accent-ink);
+}
+
+.player-btn-text {
+    width: auto;
+    padding: var(--dc-space-1) var(--dc-space-2);
+    font-family: var(--dc-font-mono);
+    font-size: var(--dc-text-sm);
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+}
+
+.player-time {
+    font-family: var(--dc-font-mono);
+    font-size: var(--dc-text-sm);
+    color: var(--fg-dim);
+    font-variant-numeric: tabular-nums;
+}
+.player-time + .player-time {
+    color: var(--fg-dim);
+}
+.player-time:first-of-type {
+    color: var(--fg);
+}
+.player-time-sep {
+    color: var(--fg-mute);
+    padding: 0 var(--dc-space-1);
+}
+
+.player-spacer {
+    flex: 1;
+}
+
+/* A thin vertical divider in the player bar. Separates the group of
+   player settings from the Export button - a visual cue that this
+   is an action of a different class. */
+.player-bar-divider {
+    width: 1px;
+    height: 18px;
+    background: var(--border);
+    margin: 0 var(--dc-space-1);
+    flex-shrink: 0;
+}
+
+/* The Export button - a permanent fixture in the player bar. Secondary
+   style: neutral background, not orange (Play is primary in the bar).
+   Noticeable via label and border, but doesn't pull focus. */
+.player-export-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px; /* deliberate, between --dc-space-1 (4) and --dc-space-2 (8) */
+    height: 30px;
+    padding: 0 var(--dc-space-3);
+    background: var(--bg-elev-2);
+    color: var(--fg);
+    border: 1px solid var(--border);
+    border-radius: var(--dc-radius-sm);
+    font-family: var(--dc-font-heavy);
+    font-size: var(--dc-text-md);
+    font-weight: 600;
+    line-height: 1;
+    cursor: pointer;
+    transition: background var(--dc-dur-fast) var(--dc-ease);
+    flex-shrink: 0;
+}
+.player-export-btn:hover:not(:disabled) {
+    background: var(--bg-hover);
+}
+.player-export-btn:focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 1px;
+}
+.player-export-btn:active:not(:disabled) {
+    background: var(--bg-active);
+}
+.player-export-btn:disabled {
+    opacity: 0.5;
+    cursor: not-allowed;
+}
+.player-export-btn svg {
+    display: block;
+    flex-shrink: 0;
+}
+/* Compact actions keep desktop transport on one row when the viewer narrows. */
+@container pbar (max-width: 900px) {
+    .player-export-btn__label,
+    .view-menu-button__label,
+    .view-menu-button__chevron,
+    .player-bar-divider {
+        display: none;
+    }
+    .player-export-btn {
+        padding: 0 var(--dc-space-2);
+    }
+}
+
+/* Speed dropdown - the menu above the 1x button. */
+.player-speed-wrap {
+    position: relative;
+}
+.player-speed-menu {
+    position: absolute;
+    bottom: calc(100% + 6px);
+    right: 0;
+    list-style: none;
+    margin: 0;
+    padding: var(--dc-space-1) 0;
+    background: var(--bg-elev);
+    border: 1px solid var(--border);
+    border-radius: var(--dc-radius-md);
+    box-shadow: var(--dc-shadow-popup);
+    min-width: 80px;
+    z-index: 8;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+}
+.player-speed-menu[hidden] {
+    display: none;
+}
+.player-speed-menu li {
+    padding: var(--dc-space-1) var(--dc-space-3);
+    cursor: pointer;
+    font-family: var(--dc-font-mono);
+    font-size: var(--dc-text-sm);
+    color: var(--fg);
+    transition: background var(--dc-dur-fast) var(--dc-ease);
+}
+.player-speed-menu li:hover,
+.player-speed-menu li:focus-visible {
+    background: var(--bg-hover);
+}
+.player-speed-menu li:focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: -2px;
+}
+.player-speed-menu li.active {
+    color: var(--accent-ink);
+    background: color-mix(in srgb, var(--accent) 12%, transparent);
+    font-weight: 700;
+}
+
+/* Volume - a vertical popover above the mute button.
+   A wrap container so the hover zone includes the popover itself (the slider doesn't disappear). */
+/* Trip-list toggle (sidebar-resize.ts): flush with the bar's left edge,
+   which is always the list's edge, so it reads as a tab pulled out of that
+   boundary - open or closed it stays in the same place. */
+.player-btn.sidebar-toggle {
+    width: 24px;
+    margin-left: calc(-1 * var(--dc-space-2));
+    border: 1px solid var(--border);
+    border-left: 0;
+    border-radius: 0 var(--dc-radius-sm) var(--dc-radius-sm) 0;
+    background: var(--bg-elev-2);
+    color: var(--fg-dim);
+}
+.player-btn.sidebar-toggle:hover {
+    background: var(--bg-hover);
+    color: var(--fg);
+}
+.player-mute-wrap {
+    position: relative;
+}
+.player-volume-popover {
+    position: absolute;
+    bottom: calc(100% + 6px);
+    left: 50%;
+    transform: translateX(-50%);
+    background: var(--bg-elev);
+    border: 1px solid var(--border);
+    border-radius: var(--dc-radius-md);
+    box-shadow: var(--dc-shadow-popup);
+    padding: var(--dc-space-2) var(--dc-space-1);
+    z-index: 8;
+}
+.player-volume-popover::before {
+    content: "";
+    position: absolute;
+    bottom: -5px;
+    left: 50%;
+    transform: translateX(-50%) rotate(45deg);
+    width: 8px;
+    height: 8px;
+    background: var(--bg-elev);
+    border-right: 1px solid var(--border);
+    border-bottom: 1px solid var(--border);
+}
+.player-volume-popover[hidden] {
+    display: none;
+}
+.player-volume-popover input[type="range"] {
+    /* Vertical slider via writing-mode (the standard way). Before Chrome 125
+       this only worked via `appearance: slider-vertical`, which is now
+       deprecated and spams a warning in DevTools. At our minimum support bar
+       (current/previous major Chromium/Firefox), writing-mode already
+       works - see AGENTS.md "Browsers". */
+    writing-mode: vertical-lr;
+    direction: rtl;
+    width: 16px;
+    height: 90px;
+    accent-color: var(--accent);
+    cursor: pointer;
+}
+
+/* Speed-only readout kept in the bar for phones, where the readout row is
+   absent (player-readout.css). Display:none here, restored by the mobile block
+   at the end of this file - the desktop bar must not carry it, since its width
+   is exactly what the readout row was extracted to give back. */
+.player-bar .player-metrics {
+    display: none;
+    align-items: baseline;
+    gap: var(--dc-space-1);
+    margin-left: var(--dc-space-2);
+    font-family: var(--dc-font-mono);
+    font-variant-numeric: tabular-nums;
+    flex-wrap: nowrap;
+}
+.player-metrics .pm-item {
+    display: inline-flex;
+    align-items: baseline;
+    gap: var(--dc-space-1);
+}
+/* "View" dialog - camera arrangement and panel visibility. Wrap is
+   position:relative so the popover can be anchored to the button. The
+   button uses the text+chevron style of player-btn-text (like the playback
+   speed button). */
+.view-menu-wrap {
+    position: relative;
+    display: inline-flex;
+}
+.view-menu-button {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--dc-space-1);
+    padding: var(--dc-space-1) var(--dc-space-2);
+    border-radius: var(--dc-radius-sm);
+    font-family: var(--dc-font-ui);
+    font-size: var(--dc-text-xs);
+}
+.view-menu-button.is-open {
+    background: color-mix(in srgb, var(--accent) 16%, var(--bg-elev));
+    color: var(--accent-ink);
+}
+.view-menu-button__chevron {
+    font-size: var(--dc-text-3xs);
+    color: var(--fg-dim);
+    line-height: 1;
+}
+/* The capture button opens the still-image menu; it shows the open state
+   like the other menu buttons. */
+#player-capture.is-open {
+    background: color-mix(in srgb, var(--accent) 16%, var(--bg-elev));
+    color: var(--accent-ink);
+}
+.view-menu-popover {
+    position: absolute;
+    right: 0;
+    bottom: 100%;
+    margin-bottom: var(--dc-space-1);
+    width: 260px;
+    background: var(--bg-elev);
+    border: 1px solid var(--border);
+    border-radius: var(--dc-radius-sm);
+    box-shadow: var(--dc-shadow-popup);
+    padding: var(--dc-space-1) var(--dc-space-1);
+    z-index: var(--dc-z-menu);
+    display: flex;
+    flex-direction: column;
+    gap: var(--dc-space-1);
+    overflow-y: auto;
+    overscroll-behavior: contain;
+}
+.view-menu-popover[hidden] {
+    display: none;
+}
+.view-menu-popover__header {
+    font-family: var(--dc-font-display);
+    font-weight: 700;
+    font-size: var(--dc-text-2xs);
+    color: var(--fg-dim);
+    text-transform: uppercase;
+    letter-spacing: var(--dc-tracking-caps);
+    padding: var(--dc-space-1) var(--dc-space-2) var(--dc-space-2);
+}
+/* A header over a control with a shortcut: the key sits in the column of
+   the panel keys below, in their type rather than the header's caps. */
+.view-menu-popover__header--hinted {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--dc-space-2);
+}
+.view-menu-popover__header--hinted .view-menu-row__hint {
+    font-weight: 400;
+    letter-spacing: normal;
+}
+.view-menu-row {
+    display: flex;
+    align-items: center;
+    gap: var(--dc-space-2);
+    padding: var(--dc-space-2) var(--dc-space-2);
+    border: 0;
+    background: transparent;
+    color: inherit;
+    font: inherit;
+    text-align: left;
+    cursor: pointer;
+    border-radius: var(--dc-radius-sm);
+    min-height: 36px;
+}
+.view-menu-row:hover,
+.view-menu-row:focus-visible {
+    background: var(--bg-elev-2);
+}
+/* Invisible here; forced colors paint it, after dropping the background. */
+.view-menu-row:focus-visible {
+    outline: 2px solid transparent;
+    outline-offset: -2px;
+}
+.view-menu-row[hidden] {
+    display: none;
+}
+.view-menu-row--described {
+    align-items: flex-start;
+}
+.view-menu-row--described .view-menu-row__check {
+    margin-top: 2px;
+}
+.view-menu-row__text {
+    display: flex;
+    flex-direction: column;
+    gap: var(--dc-space-1);
+    min-width: 0;
+}
+.view-menu-row__description {
+    color: var(--fg-dim);
+    font: var(--dc-text-xs) / 1.4 var(--dc-font-ui);
+}
+.view-menu-row[data-disabled="true"] {
+    opacity: 0.4;
+    cursor: not-allowed;
+    pointer-events: none; /* skip hover background, clicks reach nothing */
+}
+/* The size of the native checkboxes in the cameras section above, so both
+   kinds line up in one dialog. */
+.view-menu-row__check {
+    flex: 0 0 16px;
+    width: 16px;
+    height: 16px;
+    border: 1.5px solid var(--dc-ash-5);
+    border-radius: var(--dc-radius-xs);
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    color: transparent;
+    background: transparent;
+}
+.view-menu-row[aria-checked="true"] .view-menu-row__check {
+    background: var(--accent);
+    border-color: var(--accent);
+    color: var(--dc-black);
+}
+.view-menu-row__label {
+    flex: 1 1 auto;
+    color: var(--fg);
+    font-family: var(--dc-font-ui);
+    font-size: var(--dc-text-md);
+}
+.view-menu-row__hint {
+    flex: 0 0 auto;
+    color: var(--fg-dim);
+    font-family: var(--dc-font-mono);
+    font-size: var(--dc-text-xs);
+}
+
+/* Map has three meaningful layouts, so a checkbox would lie about its state.
+   Keep the label aligned with the checkbox rows, then expose the layouts as a
+   compact segmented control. */
+.view-menu-map {
+    padding: var(--dc-space-2);
+    border-radius: var(--dc-radius-sm);
+}
+.view-menu-map[data-disabled="true"] {
+    opacity: 0.4;
+}
+.view-menu-map__header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--dc-space-2);
+    padding: 0 2px var(--dc-space-2);
+}
+.view-menu-map__modes {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    padding: 2px;
+    background: var(--bg);
+    border: 1px solid var(--border);
+    border-radius: var(--dc-radius-sm);
+}
+.view-menu-map__modes button {
+    min-width: 0;
+    min-height: 30px;
+    padding: var(--dc-space-1) var(--dc-space-2);
+    border: 0;
+    border-radius: calc(var(--dc-radius-sm) - 2px);
+    background: transparent;
+    color: var(--fg-mute);
+    font: 600 var(--dc-text-sm) / 1 var(--dc-font-ui);
+    cursor: pointer;
+    transition:
+        color var(--dc-dur-fast) var(--dc-ease),
+        background var(--dc-dur-fast) var(--dc-ease);
+}
+.view-menu-map__modes button:hover,
+.view-menu-map__modes button:focus-visible {
+    color: var(--fg);
+    background: var(--bg-hover);
+}
+.view-menu-map__modes button:focus-visible {
+    outline: 2px solid var(--accent-ink);
+    outline-offset: -2px;
+}
+.view-menu-map__modes button[aria-checked="true"] {
+    color: var(--dc-black);
+    background: var(--accent);
+}
+.view-menu-map__modes button[aria-checked="true"]:focus-visible {
+    outline-color: var(--accent-contrast);
+}
+.view-menu-map__modes button:disabled {
+    cursor: not-allowed;
+}
+
+/* Cameras section of the View menu (src/ui/cameras-menu.ts): native controls
+   in the View rows' look - same headers, the map's segmented control for the
+   two modes, rows with the View rows' padding and hover. */
+.cameras-menu {
+    display: flex;
+    flex-direction: column;
+    gap: var(--dc-space-1);
+}
+.cameras-menu[hidden] {
+    display: none;
+}
+/* A camera row holds a handle, a name, a Main button and two reflection
+   toggles: the panel rows' width would cut the names. A single-camera row,
+   just a name and the toggles, fits the panel rows' width. */
+.view-menu-popover:has(> .cameras-menu:not([hidden]) .cameras-menu__handle) {
+    width: 340px;
+}
+.cameras-menu .cameras-menu__modes {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    margin: 0 var(--dc-space-2) var(--dc-space-1);
+}
+.cameras-menu__modes button {
+    line-height: 1.15;
+}
+.cameras-menu__row {
+    display: flex;
+    align-items: center;
+    gap: var(--dc-space-2);
+    padding: var(--dc-space-2);
+    border-radius: var(--dc-radius-sm);
+    min-height: 36px;
+    cursor: pointer;
+}
+.cameras-menu__row:hover {
+    background: var(--bg-elev-2);
+}
+.cameras-menu__row[hidden] {
+    display: none;
+}
+.cameras-menu__row--described {
+    align-items: flex-start;
+}
+.cameras-menu input[type="checkbox"] {
+    flex: 0 0 auto;
+}
+/* Above forms.css's margin reset: the box lines up with the title's first line. */
+.cameras-menu .cameras-menu__row--described input[type="checkbox"] {
+    margin-top: 2px;
+}
+.cameras-menu__cameras {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+}
+.cameras-menu__camera {
+    display: flex;
+    align-items: center;
+    gap: var(--dc-space-1);
+    min-height: 36px;
+    padding: 0 var(--dc-space-2) 0 0;
+    border-radius: var(--dc-radius-sm);
+}
+.cameras-menu__camera:hover {
+    background: var(--bg-elev-2);
+}
+.cameras-menu__camera.is-dragging {
+    opacity: 0.5;
+}
+.cameras-menu__camera.drop-target {
+    box-shadow: inset 0 0 0 2px var(--accent);
+}
+.cameras-menu__handle {
+    flex: 0 0 auto;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 28px;
+    height: 32px;
+    padding: 0;
+    border: 0;
+    border-radius: var(--dc-radius-sm);
+    background: transparent;
+    color: var(--fg-dim);
+    cursor: grab;
+    touch-action: none;
+}
+.cameras-menu__handle:hover,
+.cameras-menu__handle:focus-visible {
+    color: var(--fg);
+}
+.cameras-menu__handle:focus-visible {
+    box-shadow: inset 0 0 0 2px var(--accent);
+    outline: 2px solid transparent;
+    outline-offset: -2px;
+}
+.cameras-menu__camera.is-dragging .cameras-menu__handle {
+    cursor: grabbing;
+}
+.cameras-menu__show {
+    flex: 1 1 auto;
+    display: flex;
+    align-items: center;
+    gap: var(--dc-space-2);
+    min-width: 0;
+    min-height: 32px;
+    cursor: pointer;
+}
+/* A narrow phone leaves a long name less room than it needs next to the
+   Main button and the reflection toggles: it wraps onto a second line, which
+   the touch row height holds, instead of losing its end. */
+.cameras-menu__name {
+    min-width: 0;
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    overflow: hidden;
+    overflow-wrap: anywhere;
+    color: var(--fg);
+    font-family: var(--dc-font-ui);
+    font-size: var(--dc-text-md);
+}
+.cameras-menu__camera.is-hidden .cameras-menu__name {
+    color: var(--fg-dim);
+}
+/* "Main" marks the main camera; on the other rows it is a quiet button that
+   makes that camera the main one. */
+.cameras-menu__main {
+    flex: 0 0 auto;
+    padding: 3px var(--dc-space-2);
+    border: 1px solid var(--border);
+    border-radius: var(--dc-radius-sm);
+    background: transparent;
+    color: var(--fg-mute);
+    font: 600 var(--dc-text-xs) / 1.2 var(--dc-font-ui);
+    cursor: pointer;
+    transition:
+        color var(--dc-dur-fast) var(--dc-ease),
+        background var(--dc-dur-fast) var(--dc-ease),
+        border-color var(--dc-dur-fast) var(--dc-ease);
+}
+.cameras-menu__main:hover,
+.cameras-menu__main:focus-visible {
+    color: var(--fg);
+    border-color: var(--accent);
+}
+.cameras-menu__main:focus-visible {
+    outline: 2px solid var(--accent-ink);
+    outline-offset: 1px;
+}
+.cameras-menu__main[aria-pressed="true"] {
+    color: var(--dc-black);
+    background: var(--accent);
+    border-color: var(--accent);
+    cursor: default;
+}
+.cameras-menu__main:disabled {
+    opacity: 0.4;
+    cursor: not-allowed;
+}
+.cameras-menu__main:disabled:hover {
+    color: var(--fg-mute);
+    border-color: var(--border);
+}
+.cameras-menu__audio {
+    justify-content: space-between;
+    cursor: default;
+}
+.cameras-menu__audio:hover {
+    background: transparent;
+}
+.cameras-menu__audio .view-menu-row__label {
+    flex: 0 0 auto;
+}
+.cameras-menu__audio-select {
+    flex: 0 1 auto;
+    min-width: 0;
+    max-width: 65%;
+}
+/* Keys for stepping the main camera: a quiet line, keys in the panel-key
+   column. A sentence about keys only adds noise on a touch screen. */
+.cameras-menu__keys {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: var(--dc-space-2);
+    padding: var(--dc-space-1) var(--dc-space-2);
+}
+.cameras-menu__keys-label {
+    color: var(--fg-dim);
+    font: var(--dc-text-xs) / 1.4 var(--dc-font-ui);
+}
+.cameras-menu__keys .view-menu-row__hint {
+    white-space: nowrap;
+}
+@media (pointer: coarse) {
+    .cameras-menu__keys {
+        display: none;
+    }
+}
+/* A single-camera row has no handle; its name lines up with the rows below. */
+.cameras-menu__camera--single {
+    padding-left: var(--dc-space-2);
+}
+.cameras-menu__flip-axis {
+    flex: 0 0 auto;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 36px;
+    height: 32px;
+    padding: 0;
+    border: 0;
+    border-radius: var(--dc-radius-sm);
+    background: transparent;
+    color: var(--fg-dim);
+    cursor: pointer;
+}
+.cameras-menu__flip-axis:hover,
+.cameras-menu__flip-axis:focus-visible {
+    color: var(--fg);
+    background: var(--bg-elev-2);
+}
+.cameras-menu__flip-axis:focus-visible {
+    outline: 2px solid var(--accent-ink);
+    outline-offset: -2px;
+}
+.cameras-menu__flip-axis[aria-pressed="true"] {
+    color: var(--accent-ink);
+    background: color-mix(in srgb, var(--accent) 16%, transparent);
+}
+.cameras-menu__flip-axis:disabled {
+    opacity: 0.4;
+    cursor: not-allowed;
+}
+
+/* Speed pill is also a button (click flips km/h <-> mph). Strip the default
+   <button> chrome so it sits visually identical to the non-clickable pills
+   beside it; the affordance is the cursor change on hover. */
+.player-metrics .pm-speed-toggle {
+    appearance: none;
+    background: none;
+    border: 0;
+    padding: 0;
+    margin: 0;
+    color: inherit;
+    font: inherit;
+    cursor: pointer;
+}
+.player-metrics .pm-speed-toggle:focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 2px;
+    border-radius: var(--dc-radius-xs);
+}
+/* Touch: the unit toggle stays visible on mobile but its hit box is just the
+   ~16px text. Expand the tap area to the touch floor via a pseudo so the
+   baseline-aligned metrics row geometry is untouched (no padding/min-height
+   that would shift the row's baseline). */
+@media (pointer: coarse) {
+    .player-metrics .pm-speed-toggle {
+        position: relative;
+    }
+    .player-metrics .pm-speed-toggle::before {
+        content: "";
+        position: absolute;
+        inset: -14px -6px;
+    }
+}
+.player-metrics .pm-speed .pm-value {
+    font-size: var(--dc-text-base);
+    font-weight: 600;
+    color: var(--fg);
+}
+.player-metrics .pm-unit {
+    font-size: var(--dc-text-3xs);
+    color: var(--accent-ink);
+    text-transform: uppercase;
+    letter-spacing: var(--dc-tracking-wide);
+    /* Localized speed units like "mph" / "km/h" contain a slash, a soft
+       line-break opportunity, so the unit's tail can wrap to a second line
+       and grow the bar. Pin it on a single line. */
+    white-space: nowrap;
+}
+
+/* Very narrow bar (<=520) - mobile-player threshold. At this width the bar
+   still contains: play + time (current/sep/total) + pm-speed + spacer + speed
+   + mute + show-map + capture + loop + cameras + help + kebab
+   + divider + export. With gap=10 that is ~500+px - export and kebab slide
+   past overflow:hidden and become effectively unreachable. We hide the time
+   section and the speed pill entirely - the current time is visible in the
+   chart strip, and speed alone loses meaning without time context. */
+@container pbar (max-width: 520px) {
+    .player-time,
+    .player-time-sep,
+    .player-metrics {
+        display: none;
+    }
+}
+
+/* Touch sizes also apply to tablets that keep the desktop layout. */
+@media (pointer: coarse), (max-width: 767px), (max-height: 500px) and (orientation: landscape) {
+    .player-wrap {
+        --player-transport-size: 44px;
+    }
+    .player-bar .player-btn:not(.player-btn-text) {
+        width: var(--dc-iconbtn-touch);
+        height: var(--dc-iconbtn-touch);
+    }
+    .player-bar .player-transport .player-btn {
+        width: var(--player-transport-size);
+        height: var(--player-transport-size);
+    }
+    .player-bar .player-btn.player-seek {
+        width: auto;
+        min-width: var(--player-transport-size);
+    }
+    .player-bar .player-btn-text,
+    .player-bar .player-export-btn {
+        min-width: var(--dc-iconbtn-touch);
+        min-height: var(--dc-iconbtn-touch);
+    }
+    .view-menu-row {
+        min-height: 44px;
+        padding: var(--dc-space-2) var(--dc-space-3);
+    }
+    .view-menu-map__modes button {
+        min-height: 44px;
+    }
+    .cameras-menu__row,
+    .cameras-menu__camera {
+        min-height: 44px;
+    }
+    /* Touch-sized toggles need the room; the viewer caps the width on
+       narrower screens (player-popover.ts). */
+    .view-menu-popover:has(> .cameras-menu:not([hidden]) .cameras-menu__handle) {
+        width: 370px;
+    }
+    .cameras-menu__flip-axis {
+        width: 44px;
+        height: 44px;
+    }
+    .cameras-menu__row {
+        padding: var(--dc-space-2) var(--dc-space-3);
+    }
+    .cameras-menu__camera--single {
+        padding-left: var(--dc-space-3);
+    }
+    .cameras-menu__handle {
+        width: 36px;
+        height: 44px;
+    }
+    .cameras-menu__show {
+        min-height: 44px;
+    }
+    .cameras-menu__main {
+        min-height: 32px;
+        padding: var(--dc-space-1) var(--dc-space-3);
+    }
+    .player-speed-menu li {
+        min-height: 44px;
+        display: flex;
+        align-items: center;
+        padding: var(--dc-space-2) var(--dc-space-3);
+    }
+}
+
+/* ==========================================================================
+   MOBILE PLAYER BAR
+   At <=767px the bar becomes touch-friendly:
+     - Play 44x44 orange primary
+     - Mute/Overflow 40x40
+     - Export stays in the bar and is the LAST control to overflow into the
+       kebab (player-bar-overflow.ts) - reachable in both orientations
+     - Speed pill stays (the one relevant metric); coords/abs-time hidden
+       (secondary actions are reachable through the kebab overflow)
+   @media (not @container): we measure the window. On desktop with a narrow
+   window tablet-mode applies too - the user expects touch-friendly when
+   width <= 768. Landscape phones (height <= 500) get the same compact
+   bar - their width is wider than 768 but the layout is touch-oriented. */
+@media (max-width: 767px), (max-height: 500px) and (orientation: landscape) {
+    .player-bar {
+        gap: var(--dc-space-2);
+        /* Bottom padding tracks env(safe-area-inset-bottom) so the iOS home
+           indicator (a ~21px translucent bar overlaying the bottom edge in
+           landscape) does not cover play/pause; min-height grows by the same
+           amount so total bar height = 60 + safe-area. viewer.css mirrors
+           this via --mobile-bar-h so video max-height stays in sync.
+           Left/right track the side insets too: in landscape with
+           viewport-fit=cover the notch/ear sits on a side and the bar is
+           full-bleed, so without this the leftmost Play or rightmost kebab lands
+           under the cutout. env() is 0 in portrait, so max() keeps the 12px base. */
+        padding: 8px max(12px, env(safe-area-inset-right, 0px)) max(8px, env(safe-area-inset-bottom, 8px))
+            max(12px, env(safe-area-inset-left, 0px));
+        min-height: calc(60px + env(safe-area-inset-bottom, 0px));
+        /* Sticky-bottom inside the scrollable mobile viewer (see viewer.css
+           "Mobile scroll model" block). Keeps play/pause + seek reachable
+           when the user has scrolled past the video to see chart/map.
+           bg-elev background so chart curves don't bleed through the bar
+           on the slight transparency border. z-index above the chart's
+           cursor overlays. */
+        position: sticky;
+        bottom: 0;
+        background: var(--bg-elev);
+        z-index: 10;
+    }
+    /* Play - large 44x44 orange primary. data-paused already provides an
+       orange background via #player-play[data-paused="true"]; on mobile we make
+       it orange always (it stays visually dominant in the playing state too). */
+    #player-play {
+        width: 44px;
+        height: 44px;
+        background: var(--accent);
+        color: var(--dc-black);
+        border-radius: var(--dc-radius-sm);
+        flex-shrink: 0;
+    }
+    #player-play:hover {
+        background: var(--accent-hot);
+    }
+    #player-play .i-play,
+    #player-play .i-pause {
+        width: 18px;
+        height: 18px;
+    }
+    /* Secondary actions keep the compact 40px touch floor. */
+    .player-bar-secondary .player-btn:not(#player-play, .player-seek),
+    .player-info .player-btn:not(#player-play, .player-seek) {
+        width: var(--dc-iconbtn-touch);
+        height: var(--dc-iconbtn-touch);
+    }
+    .player-bar .player-btn:not(#player-play) svg {
+        width: 18px;
+        height: 18px;
+    }
+    /* Time stays visible - mm:ss / mm:ss. Compact font. */
+    .player-time {
+        font-size: var(--dc-text-md);
+    }
+    /* The divider is not needed on mobile - export sits among the other bar
+       buttons rather than apart from them. Export itself STAYS in the bar and
+       participates in the overflow priority (player-bar-overflow.ts) as the
+       LAST control to move into the kebab, so it is reachable in both portrait
+       and landscape without a separate strip. */
+    .player-bar .player-bar-divider {
+        display: none;
+    }
+    /* Touch floor for the export button when it lives in the mobile bar. */
+    .player-export-btn {
+        min-height: 40px;
+    }
+    /* Unhide the map-toggle button: on mobile the mini-map circle is gone
+       and this is the only way to expand the map. Same 40px touch target
+       as the other player-btn entries below. */
+    #player-map:not([data-overflow-hidden="true"]) {
+        display: inline-flex;
+    }
+    #gps-sync-pill-mobile:not([hidden]):not([data-overflow-hidden="true"]) {
+        display: inline-flex;
+    }
+    /* Speed pill, view-menu etc. stay in the bar on
+       mobile only until overflow-bar moves them into the kebab. After the
+       first resize overflow-bar tags them with data-overflow-hidden="true"
+       and they are hidden by the universal rule in overflow.css. */
+    /* View-menu button - on mobile we show only the icon (label/chevron
+       are dropped); this fits it into the 40x40 touch-target like the rest. */
+    .view-menu-button {
+        padding: 0;
+        width: var(--dc-iconbtn-touch);
+        height: var(--dc-iconbtn-touch);
+        justify-content: center;
+    }
+    .view-menu-button__label,
+    .view-menu-button__chevron {
+        display: none;
+    }
+    /* View-menu popover on mobile - drops up as before but wider so the
+       targets are touch-friendly (44+px rows). */
+    .view-menu-popover {
+        width: 240px;
+    }
+    .view-menu-row__label {
+        font-size: var(--dc-text-base);
+    }
+    .view-menu-map {
+        padding: var(--dc-space-2) var(--dc-space-3);
+    }
+    .view-menu-map__header {
+        min-height: 28px;
+    }
+    .view-menu-map__modes button {
+        font-size: var(--dc-text-md);
+    }
+    /* The corner mini-map is intentionally absent on phones; do not offer a
+       mode that would result in no visible surface. Off / Large remain. */
+    .view-menu-map__modes {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+    .view-menu-map__modes [data-map-mode="mini"] {
+        display: none;
+    }
+    /* Cap the drop-up menus to the space ABOVE the sticky bar and scroll inside.
+       These open with bottom:100% from the player-bar pinned at the screen bottom;
+       in landscape (height ~390) the 9-row speed menu (~400px) and the view-menu
+       both run off the TOP of the viewport with no way to reach the upper rows.
+       Limit = viewport - mobile topbar - the bar's own height - a small gap, then
+       overflow-y:auto. 100dvh (not vh) tracks the iOS URL-bar like the rest of the
+       mobile layout; --mobile-bar-h inherits from .player-wrap (viewer.css). In
+       portrait the cap is huge and never bites. */
+    .player-speed-menu,
+    .view-menu-popover {
+        max-height: calc(100dvh - var(--dc-topbar-h-mobile) - var(--mobile-bar-h, 60px) - var(--dc-space-3));
+        overflow-y: auto;
+        overscroll-behavior: contain;
+    }
+    /* overflow-bar.ts (see player-bar-overflow.ts) moves the secondary controls
+       into the kebab by priority when content does not fit. We do NOT hide them
+       via CSS - if we did, the width measurement would not reflect real demand
+       and overflow-bar would think everything fits.
+       MANDATORY (never collapse) on mobile = play + current-time + speed metric +
+       playback-speed + view-menu + Export + kebab. Collapsible
+       (dropped high-priority-first): help/capture/loop/mute/map -
+       so Export (priority 1, last) always stays inline. The narrow-band gap shrink below keeps the mandatory floor under
+       the viewport down to ~320px. */
+    /* Compact timing: only current "0:00" without " / 0:00" total.
+       Total on mobile is not informative (the user sees the export bar /
+       scrubber). Specificity bump via #player-bar to beat the @container
+       pbar (max-width: 520) rule lower in the cascade. */
+    #player-bar .player-time-sep,
+    #player-bar #player-total {
+        display: none;
+    }
+    /* The speed pill is the mobile stand-in for the readout row, which is not
+       shown on phones. Specificity bump via #player-bar to beat both the
+       desktop display:none and the @container pbar (max-width: 520) rule. */
+    #player-bar .player-time:first-of-type,
+    #player-bar .player-metrics,
+    #player-bar .player-metrics .pm-speed {
+        display: inline-flex;
+    }
+    /* Metrics more compact on mobile: smaller gap and margin, otherwise at
+       390px there is no room for the kebab + other buttons. */
+    #player-bar .player-metrics {
+        gap: var(--dc-space-1);
+        margin-left: var(--dc-space-1);
+    }
+    #player-bar .player-metrics .pm-speed .pm-value {
+        font-size: var(--dc-text-md);
+    }
+}
+
+/* Narrow portrait phones: tighten the inter-control gap from 8px to 4px. The
+   mandatory floor (play + time + speed metric + playback-speed + view-menu +
+   Export + kebab) is ~266px of controls; at the 8px gap it overflows a ~320-360px
+   bar and overflow-bar's final-check would drop Export into the kebab. Reclaiming
+   4px per gap (~28px over the row) keeps Export inline down to ~320px. Scoped to
+   <=420px so wide landscape phones keep the roomier 8px spacing. Touch targets
+   stay 40px, so 4px between them is still comfortably tappable. */
+@media (max-width: 420px) {
+    .player-bar-layout,
+    .player-info,
+    .player-bar-secondary {
+        gap: var(--dc-space-1);
+    }
+}
+
+.player-expanded .player-speed-menu,
+.player-expanded .view-menu-popover,
+.player-expanded .overflow-menu {
+    max-height: calc(100dvh - var(--fullscreen-bottom) - var(--fullscreen-bar-h) - var(--fullscreen-inset));
+}
+
+/* Forced colors drop the accent fills and tints that mark selected options,
+   and turn the transparent tick of an unchecked row visible. */
+@media (forced-colors: active) {
+    .player-btn[aria-pressed="true"],
+    #player-map[aria-pressed="true"],
+    .player-speed-menu li.active,
+    .view-menu-map__modes button[aria-checked="true"],
+    .view-menu-row[aria-checked="true"] .view-menu-row__check,
+    .cameras-menu__main[aria-pressed="true"],
+    .cameras-menu__flip-axis[aria-pressed="true"] {
+        background: Highlight;
+        color: HighlightText;
+        forced-color-adjust: none;
+    }
+    /* These selected controls opt out of automatic recoloring. Keep their
+       focus rings distinct from the selection fill. */
+    .view-menu-map__modes button[aria-checked="true"]:focus-visible,
+    .cameras-menu__flip-axis[aria-pressed="true"]:focus-visible {
+        outline-color: HighlightText;
+    }
+    .cameras-menu__main[aria-pressed="true"]:focus-visible {
+        outline-color: CanvasText;
+    }
+    .view-menu-row:not([aria-checked="true"]) .view-menu-row__check > svg {
+        visibility: hidden;
+    }
+    .player-bar-divider {
+        background: CanvasText;
+    }
+}

@@ -1,0 +1,353 @@
+/* The SOURCES block above the trip list: its heading, the add-files CTA and
+   the folder rows - where the loaded trips came from, whether each folder is
+   remembered, and remembered folders not loaded yet. Populated by
+   src/ui/folder-sources.ts; the row list is hidden until there is a row.
+
+   Quiet by design - this is provenance, not navigation. It reads one notch
+   below the trip cards below it (muted text, no card shell), so the eye still
+   lands on the trips first. */
+
+.sidebar-sources {
+    margin-bottom: var(--dc-space-3);
+}
+
+.sidebar-sources__heading {
+    position: relative;
+    display: flex;
+    align-items: center;
+    gap: var(--dc-space-1);
+    margin-bottom: var(--dc-space-2);
+}
+
+.sidebar-sources__heading h2 {
+    margin: 0;
+}
+
+.folder-sources-help {
+    grid-column: 2;
+    grid-row: 1;
+    /* Anchor the popup to the section, not the small help icon. */
+    position: static;
+}
+
+.folder-sources-help summary {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: var(--notes-control-size);
+    height: var(--notes-control-size);
+    border-radius: var(--dc-radius-sm);
+    color: var(--fg-mute);
+    cursor: pointer;
+    list-style: none;
+}
+
+.folder-sources-help summary::-webkit-details-marker {
+    display: none;
+}
+
+.folder-sources-help summary:hover,
+.folder-sources-help summary:focus-visible,
+.folder-sources-help[open] summary {
+    color: var(--fg);
+    background: var(--bg-hover);
+}
+
+.folder-sources-help summary:focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: -2px;
+}
+
+.folder-sources-help__popup {
+    position: absolute;
+    z-index: var(--dc-z-popover);
+    top: calc(var(--notes-control-size) + var(--dc-space-1));
+    left: 0;
+    width: min(16.625rem, 100%);
+    padding: var(--dc-space-3);
+    border: 1px solid var(--border);
+    border-radius: var(--dc-radius-md);
+    background: var(--bg-elev);
+    box-shadow: var(--dc-shadow-popup);
+    color: var(--fg-dim);
+    font-size: var(--dc-text-xs);
+    line-height: 1.45;
+}
+
+.folder-sources-help__popup p {
+    margin: 0;
+}
+
+.folder-sources-help__popup p + p {
+    margin-top: var(--dc-space-2);
+}
+
+.folder-sources {
+    list-style: none;
+    margin: var(--dc-space-2) 0 0;
+    padding: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    /* No scroll container of its own: it would clip the row menus, which hang
+       out of their row. The sidebar already scrolls, and a session realistically
+       holds one or two cards. */
+}
+
+.folder-sources[hidden] {
+    display: none;
+}
+
+.folder-source {
+    position: relative;
+    display: grid;
+    grid-template-columns: 7px minmax(0, 1fr) auto auto;
+    align-items: center;
+    gap: var(--dc-space-1);
+    padding: 2px var(--dc-space-1);
+    font-size: var(--dc-text-xs);
+    color: var(--fg-dim);
+    min-height: 24px;
+}
+
+/* Liveness dot: neutral until the probe answers, then green = readable,
+   red = gone (unplugged/moved), amber = permission lapsed. Same meaning as on
+   the landing chips. */
+.folder-source__status {
+    grid-column: 1;
+    flex-shrink: 0;
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    background: var(--fg-mute);
+}
+
+.folder-source.is-available .folder-source__status {
+    background: var(--ok);
+}
+
+.folder-source.is-unavailable .folder-source__status {
+    background: var(--err);
+}
+
+.folder-source.is-unknown .folder-source__status {
+    background: var(--warn);
+}
+
+/* The name is the only shrinkable part of the row - the controls to its right
+   keep their size, an SD-card folder name does not. */
+.folder-source__label {
+    grid-column: 2;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-family: var(--dc-font-mono);
+}
+
+/* A remembered folder that is not loaded yet: the name steps back one more
+   notch so the rows explaining what IS on screen read first. */
+.folder-source--unloaded .folder-source__label {
+    color: var(--fg-mute);
+}
+
+/* The call to action while the folder is only a session source ("remember")
+   or not loaded yet ("load"). Reads as a link, not a button: the row must not
+   compete with the trip cards. */
+.folder-source__load,
+.folder-source__remember {
+    grid-column: 3;
+    flex-shrink: 0;
+    background: transparent;
+    border: none;
+    padding: var(--dc-space-1);
+    font-family: var(--dc-font-body);
+    font-size: var(--dc-text-xs);
+    color: var(--accent-ink);
+    cursor: pointer;
+    text-decoration: underline;
+    text-underline-offset: 2px;
+    white-space: nowrap;
+}
+
+.folder-source__load:hover,
+.folder-source__remember:hover {
+    color: var(--accent-ink);
+}
+
+.folder-source__remember:disabled {
+    color: var(--fg-mute);
+    cursor: default;
+    text-decoration: none;
+}
+
+/* Settled state - a label, not a control: forgetting lives in the menu, so a
+   stray click on the row's right edge can never undo the memory. */
+.folder-source__state {
+    grid-column: 3;
+    flex-shrink: 0;
+    color: var(--fg-mute);
+    white-space: nowrap;
+}
+
+.folder-source__menu-wrap {
+    grid-column: 4;
+    position: static;
+    flex-shrink: 0;
+    display: inline-flex;
+}
+
+.folder-source__menu {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 22px;
+    height: 22px;
+    padding: 0;
+    background: transparent;
+    border: none;
+    border-radius: var(--dc-radius-sm);
+    color: var(--fg-mute);
+    cursor: pointer;
+}
+
+.folder-source__menu:hover {
+    color: var(--fg);
+    background: var(--bg-hover);
+}
+
+/* Keep adjacent folder actions apart when a finger replaces the pointer. */
+@media (pointer: coarse) {
+    .folder-source__menu {
+        width: 44px;
+        height: 44px;
+    }
+
+    .folder-source__load,
+    .folder-source__remember,
+    .notes-file-status__action {
+        min-height: 44px;
+    }
+}
+
+/* Reuses the shared popover shell (overflow.css); only the anchoring differs -
+   it hangs off the row, which is the positioned ancestor. */
+.folder-source__popup {
+    top: calc(100% + 2px);
+    right: 0;
+    min-width: 0;
+    width: min(10.5rem, 100%);
+}
+
+@container sidebar (max-width: 240px) {
+    .folder-source {
+        grid-template-columns: 7px minmax(0, 1fr) auto;
+    }
+
+    .folder-source__status,
+    .folder-source__label {
+        grid-row: 1;
+    }
+
+    .folder-source__load,
+    .folder-source__remember,
+    .folder-source__state {
+        grid-column: 2;
+        grid-row: 2;
+        justify-self: start;
+    }
+
+    .folder-source__menu-wrap {
+        grid-column: 3;
+        grid-row: 1 / span 2;
+    }
+}
+
+.notes-file-section {
+    --notes-control-size: 24px;
+    position: relative;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) var(--notes-control-size);
+    align-items: start;
+    margin-top: var(--dc-space-3);
+}
+
+.notes-file {
+    grid-column: 1 / -1;
+    grid-row: 1;
+    min-width: 0;
+}
+
+.notes-file > summary {
+    min-height: var(--notes-control-size);
+    padding-inline-end: var(--notes-control-size);
+    line-height: var(--notes-control-size);
+    cursor: pointer;
+    font-size: var(--dc-text-sm);
+    color: var(--fg-dim);
+}
+
+@media (pointer: coarse) {
+    .notes-file-section {
+        --notes-control-size: 44px;
+    }
+}
+
+.notes-file-status {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: var(--dc-space-1) var(--dc-space-2);
+    min-width: 0;
+    padding: var(--dc-space-1) 0 0 var(--dc-space-3);
+    color: var(--fg-mute);
+    font-size: var(--dc-text-xs);
+    line-height: 1.35;
+}
+
+.notes-file-status__label {
+    flex-basis: 100%;
+    min-width: 0;
+    overflow-wrap: anywhere;
+}
+
+.notes-file-status.is-problem .notes-file-status__label {
+    color: var(--warn-ink);
+}
+
+.notes-file-status__action {
+    flex-shrink: 0;
+    padding: 0;
+    border: 0;
+    background: transparent;
+    color: var(--accent-ink);
+    font: inherit;
+    cursor: pointer;
+    text-decoration: underline;
+    text-underline-offset: 2px;
+}
+
+.notes-file-status__action:hover {
+    color: var(--accent-ink);
+}
+
+.notes-file-status__action:disabled {
+    color: var(--fg-mute);
+    cursor: default;
+    text-decoration: none;
+}
+
+.folder-source__load:focus-visible,
+.folder-source__remember:focus-visible,
+.notes-file-status__action:focus-visible,
+.folder-source__menu:focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: -2px;
+}
+
+/* The status dot's color is its meaning and it carries no text. */
+@media (forced-colors: active) {
+    .folder-source__status {
+        forced-color-adjust: none;
+    }
+}

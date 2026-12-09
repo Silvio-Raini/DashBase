@@ -1,0 +1,711 @@
+import type {
+    AssetListQuery,
+    AssetRow,
+    GpsPoint,
+    CollectionRow,
+    FolderRow,
+    JobRow,
+    NoteRow,
+    NotificationRow,
+    ProjectRow,
+    SessionRow,
+    ShareRow,
+    Store,
+    Summary,
+    TripRow,
+    UploadPartRow,
+    UploadRow,
+    UserRow,
+} from "./types.js";
+
+function idKey(userId: string, assetId: string): string {
+    return `${userId}:${assetId}`;
+}
+
+export function createMemoryStore(): Store {
+    const users: UserRow[] = [];
+    const sessions: SessionRow[] = [];
+    const emailTokens: {
+        id: string;
+        userId: string;
+        purpose: "verify" | "reset";
+        tokenHash: string;
+        expiresAt: string;
+        usedAt: string | null;
+    }[] = [];
+    const assets: AssetRow[] = [];
+    const tracks = new Map<string, GpsPoint[]>();
+    const settings = new Map<string, Record<string, string>>();
+    const instanceSettings = new Map<string, string>();
+    const uploads: UploadRow[] = [];
+    const parts: { uploadId: string; part: UploadPartRow }[] = [];
+    const trips: TripRow[] = [];
+    const folders: FolderRow[] = [];
+    const collections: CollectionRow[] = [];
+    const collectionAssets: { collectionId: string; assetId: string }[] = [];
+    const favorites = new Set<string>();
+    const tags: { id: string; userId: string; name: string }[] = [];
+    const assetTags: { assetId: string; tagId: string }[] = [];
+    const notes: NoteRow[] = [];
+    const projects: ProjectRow[] = [];
+    const shares: ShareRow[] = [];
+    const jobs: JobRow[] = [];
+    const notifications: NotificationRow[] = [];
+
+    function visibleAsset(userId: string, id: string): AssetRow | null {
+        return assets.find((row) => row.id === id && row.userId === userId && !row.deletedAt) ?? null;
+    }
+
+    return {
+        async insertUser(input) {
+            if (users.some((row) => row.email === input.email && !row.deletedAt)) throw new Error("email_taken");
+            const row: UserRow = {
+                id: input.id,
+                email: input.email,
+                passwordHash: input.passwordHash,
+                displayName: input.displayName,
+                emailVerifiedAt: null,
+                storageQuotaBytes: 53_687_091_200,
+                createdAt: input.createdAt,
+                deletedAt: null,
+            };
+            users.push(row);
+            return row;
+        },
+        async findUserByEmail(email) {
+            return users.find((row) => row.email === email && !row.deletedAt) ?? null;
+        },
+        async findUserById(id) {
+            return users.find((row) => row.id === id && !row.deletedAt) ?? null;
+        },
+        async markUserVerified(id, at) {
+            const row = users.find((item) => item.id === id);
+            if (row) row.emailVerifiedAt = at;
+        },
+        async updateUserPassword(id, passwordHash) {
+            const row = users.find((item) => item.id === id);
+            if (row) row.passwordHash = passwordHash;
+        },
+        async updateUserProfile(id, displayName) {
+            const row = users.find((item) => item.id === id);
+            if (row) row.displayName = displayName;
+        },
+        async deleteUser(id) {
+            const index = users.findIndex((item) => item.id === id);
+            if (index >= 0) users.splice(index, 1);
+            removeWhere(assets, (row) => row.userId === id);
+            removeWhere(sessions, (row) => row.userId === id);
+            removeWhere(uploads, (row) => row.userId === id);
+            removeWhere(trips, (row) => row.userId === id);
+            removeWhere(shares, (row) => row.userId === id);
+            removeWhere(projects, (row) => row.userId === id);
+            removeWhere(jobs, (row) => row.userId === id);
+        },
+        async insertSession(row) {
+            sessions.push(row);
+        },
+        async findSessionByHash(tokenHash) {
+            return sessions.find((row) => row.tokenHash === tokenHash) ?? null;
+        },
+        async touchSession(id, at) {
+            const row = sessions.find((item) => item.id === id);
+            if (row) row.lastSeenAt = at;
+        },
+        async revokeSession(userId, sessionId, at) {
+            const row = sessions.find((item) => item.id === sessionId && item.userId === userId && !item.revokedAt);
+            if (!row) return false;
+            row.revokedAt = at;
+            return true;
+        },
+        async listSessions(userId) {
+            return sessions.filter((row) => row.userId === userId && !row.revokedAt);
+        },
+        async insertEmailToken(input) {
+            emailTokens.push({ ...input, usedAt: null });
+        },
+        async takeEmailToken(tokenHash, purpose, now) {
+            const row = emailTokens.find(
+                (item) => item.tokenHash === tokenHash && item.purpose === purpose && !item.usedAt,
+            );
+            if (!row || row.expiresAt < now) return null;
+            row.usedAt = now;
+            return { userId: row.userId };
+        },
+        async insertAsset(input) {
+            const row: AssetRow = {
+                id: input.id,
+                userId: input.userId,
+                folderId: input.folderId ?? null,
+                tripId: input.tripId ?? null,
+                parentAssetId: input.parentAssetId ?? null,
+                kind: input.kind,
+                filename: input.filename,
+                contentType: input.contentType,
+                byteSize: input.byteSize,
+                sha256: null,
+                storageKey: input.storageKey,
+                posterStorageKey: null,
+                status: "uploading",
+                error: null,
+                durationSec: null,
+                width: null,
+                height: null,
+                recordedAt: null,
+                cameraLabel: null,
+                channel: null,
+                hasGps: false,
+                distanceM: null,
+                maxSpeedMps: null,
+                reviewStatus: "pending",
+                description: "",
+                overlay: {},
+                batchId: input.batchId ?? null,
+                visibility: "private",
+                createdAt: input.createdAt,
+                updatedAt: input.createdAt,
+                deletedAt: null,
+            };
+            assets.push(row);
+            return row;
+        },
+        async listAssets(userId, query) {
+            let rows = assets.filter((row) => row.userId === userId && !row.deletedAt);
+            if (query.q) {
+                const needle = query.q.toLowerCase();
+                rows = rows.filter((row) => row.filename.toLowerCase().includes(needle));
+            }
+            if (query.status) rows = rows.filter((row) => row.status === query.status);
+            if (query.folderId) rows = rows.filter((row) => row.folderId === query.folderId);
+            if (query.tripId) rows = rows.filter((row) => row.tripId === query.tripId);
+            if (query.channel) rows = rows.filter((row) => row.channel === query.channel);
+            if (query.review) rows = rows.filter((row) => row.reviewStatus === query.review);
+            if (query.kind) rows = rows.filter((row) => row.kind === query.kind);
+            if (query.surface === "library") rows = rows.filter((row) => isLibraryAsset(row, assets));
+            if (query.surface === "pending") {
+                rows = rows.filter((row) => row.kind === "original" && row.reviewStatus === "pending");
+            }
+            if (query.favorite) rows = rows.filter((row) => favorites.has(idKey(userId, row.id)));
+            if (query.collectionId) {
+                const ids = new Set(
+                    collectionAssets
+                        .filter((item) => item.collectionId === query.collectionId)
+                        .map((item) => item.assetId),
+                );
+                rows = rows.filter((row) => ids.has(row.id));
+            }
+            const sort = query.sort ?? "created";
+            const dir = query.order === "asc" ? 1 : -1;
+            rows.sort((a, b) => {
+                if (sort === "recorded") {
+                    const leftMissing = !a.recordedAt;
+                    const rightMissing = !b.recordedAt;
+                    if (leftMissing !== rightMissing) return leftMissing ? 1 : -1;
+                }
+                const left = sortValue(a, sort);
+                const right = sortValue(b, sort);
+                if (left < right) return -1 * dir;
+                if (left > right) return 1 * dir;
+                return 0;
+            });
+            return rows;
+        },
+        async getAsset(userId, id) {
+            return visibleAsset(userId, id);
+        },
+        async getAssetById(id) {
+            return assets.find((row) => row.id === id && !row.deletedAt) ?? null;
+        },
+        async updateAsset(id, patch, at) {
+            const row = assets.find((item) => item.id === id);
+            if (!row) return;
+            const clean = Object.fromEntries(Object.entries(patch).filter(([, value]) => value !== undefined));
+            Object.assign(row, clean, { id: row.id, userId: row.userId, updatedAt: at });
+        },
+        async softDeleteAsset(userId, id, at) {
+            const row = visibleAsset(userId, id);
+            if (!row) return null;
+            row.deletedAt = at;
+            row.updatedAt = at;
+            return row;
+        },
+        async usageBytes(userId) {
+            return assets
+                .filter((row) => row.userId === userId && !row.deletedAt && row.status !== "failed")
+                .reduce((sum, row) => sum + row.byteSize, 0);
+        },
+        async storageKeysForUser(userId) {
+            const keys: string[] = [];
+            for (const row of assets) {
+                if (row.userId !== userId) continue;
+                keys.push(row.storageKey);
+                if (row.posterStorageKey) keys.push(row.posterStorageKey);
+            }
+            return keys;
+        },
+        async insertUpload(row) {
+            uploads.push(row);
+        },
+        async getUpload(userId, id) {
+            return uploads.find((row) => row.id === id && row.userId === userId) ?? null;
+        },
+        async listOpenUploads(userId, now) {
+            return uploads.filter((row) => row.userId === userId && row.status === "open" && row.expiresAt > now);
+        },
+        async savePart(uploadId, part) {
+            const index = parts.findIndex(
+                (item) => item.uploadId === uploadId && item.part.partNumber === part.partNumber,
+            );
+            if (index >= 0) parts[index] = { uploadId, part };
+            else parts.push({ uploadId, part });
+        },
+        async listParts(uploadId) {
+            return parts
+                .filter((item) => item.uploadId === uploadId)
+                .map((item) => item.part)
+                .sort((a, b) => a.partNumber - b.partNumber);
+        },
+        async markUpload(id, status, at) {
+            const row = uploads.find((item) => item.id === id);
+            if (!row) return;
+            row.status = status;
+            if (status === "completed") row.completedAt = at;
+        },
+        async commitUpload(userId, uploadId, at) {
+            const upload = uploads.find((row) => row.id === uploadId && row.userId === userId);
+            if (!upload || upload.status === "aborted") return null;
+            const asset = assets.find((row) => row.id === upload.assetId && row.userId === userId && !row.deletedAt);
+            if (!asset) return null;
+            if (upload.status === "open") {
+                upload.status = "completed";
+                upload.completedAt = at;
+                asset.status = "processing";
+                asset.updatedAt = at;
+                const active = jobs.some(
+                    (job) =>
+                        job.assetId === asset.id &&
+                        job.kind === "ingest" &&
+                        (job.status === "queued" || job.status === "running"),
+                );
+                if (!active) {
+                    jobs.push({
+                        id: crypto.randomUUID(),
+                        userId,
+                        assetId: asset.id,
+                        kind: "ingest",
+                        status: "queued",
+                        attempts: 0,
+                        maxAttempts: 5,
+                        runAfter: at,
+                        lockedAt: null,
+                        lockedBy: null,
+                        lastError: null,
+                    });
+                }
+            }
+            return asset;
+        },
+        async abortUpload(userId, uploadId, at) {
+            const upload = uploads.find((row) => row.id === uploadId && row.userId === userId);
+            if (!upload) return null;
+            if (upload.status === "open") upload.status = "aborted";
+            const asset = assets.find((row) => row.id === upload.assetId && row.userId === userId);
+            if (asset && asset.status === "uploading") {
+                asset.status = "failed";
+                asset.error = "aborted";
+                asset.deletedAt = at;
+                asset.updatedAt = at;
+            }
+            return upload;
+        },
+        async listExpiredUploads(now) {
+            return uploads.filter((row) => row.status === "open" && row.expiresAt <= now);
+        },
+        async insertTrip(row) {
+            trips.push(row);
+        },
+        async listTrips(userId) {
+            return trips.filter((row) => row.userId === userId && !row.deletedAt);
+        },
+        async getTrip(userId, id) {
+            return trips.find((row) => row.id === id && row.userId === userId && !row.deletedAt) ?? null;
+        },
+        async updateTrip(userId, id, patch, at) {
+            const row = trips.find((item) => item.id === id && item.userId === userId && !item.deletedAt);
+            if (!row) return null;
+            const clean = Object.fromEntries(Object.entries(patch).filter(([, value]) => value !== undefined));
+            Object.assign(row, clean, { id: row.id, userId: row.userId, updatedAt: at });
+            return row;
+        },
+        async softDeleteTrip(userId, id, at) {
+            const row = trips.find((item) => item.id === id && item.userId === userId && !item.deletedAt);
+            if (!row) return false;
+            row.deletedAt = at;
+            row.updatedAt = at;
+            return true;
+        },
+        async insertFolder(row) {
+            folders.push(row);
+        },
+        async listFolders(userId) {
+            return folders.filter((row) => row.userId === userId);
+        },
+        async deleteFolder(userId, id) {
+            const index = folders.findIndex((row) => row.id === id && row.userId === userId);
+            if (index < 0) return false;
+            folders.splice(index, 1);
+            return true;
+        },
+        async insertCollection(row) {
+            collections.push({ ...row, visibility: row.visibility ?? "private" });
+        },
+        async listCollections(userId) {
+            return collections.filter((row) => row.userId === userId);
+        },
+        async getCollection(userId, id) {
+            return collections.find((row) => row.id === id && row.userId === userId) ?? null;
+        },
+        async getCollectionById(id) {
+            return collections.find((row) => row.id === id) ?? null;
+        },
+        async updateCollection(userId, id, patch) {
+            const row = collections.find((item) => item.id === id && item.userId === userId);
+            if (!row) return null;
+            if (patch.name !== undefined) row.name = patch.name;
+            if (patch.visibility !== undefined) row.visibility = patch.visibility;
+            return row;
+        },
+        async listCollectionIdsForAsset(userId, assetId) {
+            if (!visibleAsset(userId, assetId)) return [];
+            const owned = new Set(collections.filter((row) => row.userId === userId).map((row) => row.id));
+            return collectionAssets
+                .filter((item) => item.assetId === assetId && owned.has(item.collectionId))
+                .map((item) => item.collectionId);
+        },
+        async listCollectionAssetIds(collectionId) {
+            return collectionAssets.filter((item) => item.collectionId === collectionId).map((item) => item.assetId);
+        },
+        async listPublicGalleryAssets() {
+            return assets
+                .filter(
+                    (row) =>
+                        !row.deletedAt &&
+                        row.visibility === "public" &&
+                        row.status === "ready" &&
+                        row.reviewStatus === "approved" &&
+                        row.contentType.startsWith("video/"),
+                )
+                .sort((a, b) => String(b.recordedAt ?? b.createdAt).localeCompare(String(a.recordedAt ?? a.createdAt)))
+                .slice(0, 500);
+        },
+        async listPublicPlaylists() {
+            return collections
+                .filter((row) => row.visibility === "public")
+                .sort((a, b) => a.name.localeCompare(b.name))
+                .slice(0, 500);
+        },
+        async listPublicPlaylistAssets(collectionId) {
+            const ids = new Set(
+                collectionAssets.filter((item) => item.collectionId === collectionId).map((item) => item.assetId),
+            );
+            return assets
+                .filter(
+                    (row) =>
+                        ids.has(row.id) &&
+                        !row.deletedAt &&
+                        row.status === "ready" &&
+                        row.reviewStatus === "approved" &&
+                        row.contentType.startsWith("video/") &&
+                        (row.visibility === "public" || row.visibility === "unlisted"),
+                )
+                .sort((a, b) => String(b.recordedAt ?? b.createdAt).localeCompare(String(a.recordedAt ?? a.createdAt)))
+                .slice(0, 500);
+        },
+        async addCollectionAsset(userId, collectionId, assetId) {
+            const collection = collections.find((row) => row.id === collectionId && row.userId === userId);
+            if (!collection || !visibleAsset(userId, assetId)) return false;
+            if (!collectionAssets.some((item) => item.collectionId === collectionId && item.assetId === assetId)) {
+                collectionAssets.push({ collectionId, assetId });
+            }
+            return true;
+        },
+        async removeCollectionAsset(userId, collectionId, assetId) {
+            const collection = collections.find((row) => row.id === collectionId && row.userId === userId);
+            if (!collection) return false;
+            const index = collectionAssets.findIndex(
+                (item) => item.collectionId === collectionId && item.assetId === assetId,
+            );
+            if (index < 0) return false;
+            collectionAssets.splice(index, 1);
+            return true;
+        },
+        async setFavorite(userId, assetId, on, _at) {
+            if (!visibleAsset(userId, assetId)) return false;
+            const key = idKey(userId, assetId);
+            if (on) favorites.add(key);
+            else favorites.delete(key);
+            return true;
+        },
+        async replaceTags(userId, assetId, names) {
+            if (!visibleAsset(userId, assetId)) return [];
+            assetTags.splice(0, assetTags.length, ...assetTags.filter((item) => item.assetId !== assetId));
+            const clean = [...new Set(names.map((name) => name.trim().toLowerCase()).filter(Boolean))].slice(0, 20);
+            for (const name of clean) {
+                let tag = tags.find((item) => item.userId === userId && item.name === name);
+                if (!tag) {
+                    tag = { id: crypto.randomUUID(), userId, name };
+                    tags.push(tag);
+                }
+                assetTags.push({ assetId, tagId: tag.id });
+            }
+            return clean;
+        },
+        async tagsForAsset(userId, assetId) {
+            const ids = new Set(assetTags.filter((item) => item.assetId === assetId).map((item) => item.tagId));
+            return tags.filter((tag) => tag.userId === userId && ids.has(tag.id)).map((tag) => tag.name);
+        },
+        async insertNote(row) {
+            notes.push(row);
+        },
+        async listNotes(userId, filter) {
+            return notes.filter((row) => {
+                if (row.userId !== userId) return false;
+                if (filter.assetId && row.assetId !== filter.assetId) return false;
+                if (filter.tripId && row.tripId !== filter.tripId) return false;
+                return true;
+            });
+        },
+        async updateNote(userId, id, body, at) {
+            const row = notes.find((item) => item.id === id && item.userId === userId);
+            if (!row) return null;
+            row.body = body;
+            row.updatedAt = at;
+            return row;
+        },
+        async deleteNote(userId, id) {
+            const index = notes.findIndex((row) => row.id === id && row.userId === userId);
+            if (index < 0) return false;
+            notes.splice(index, 1);
+            return true;
+        },
+        async insertProject(row) {
+            projects.push({ ...row, assetIds: [...row.assetIds] });
+        },
+        async listProjects(userId) {
+            return projects.filter((row) => row.userId === userId && !row.deletedAt);
+        },
+        async getProject(userId, id) {
+            return projects.find((row) => row.id === id && row.userId === userId && !row.deletedAt) ?? null;
+        },
+        async updateProject(userId, id, patch, at) {
+            const row = projects.find((item) => item.id === id && item.userId === userId && !item.deletedAt);
+            if (!row) return null;
+            if (patch.title !== undefined) row.title = patch.title;
+            if (patch.state !== undefined) row.state = patch.state;
+            if (patch.assetIds !== undefined) row.assetIds = [...patch.assetIds];
+            if (patch.tripId !== undefined) row.tripId = patch.tripId;
+            row.updatedAt = at;
+            return row;
+        },
+        async softDeleteProject(userId, id, at) {
+            const row = projects.find((item) => item.id === id && item.userId === userId && !item.deletedAt);
+            if (!row) return false;
+            row.deletedAt = at;
+            return true;
+        },
+        async insertShare(row) {
+            shares.push(row);
+        },
+        async listShares(userId) {
+            return shares.filter((row) => row.userId === userId);
+        },
+        async findShareByHash(tokenHash) {
+            return shares.find((row) => row.tokenHash === tokenHash) ?? null;
+        },
+        async revokeShare(userId, id, at) {
+            const row = shares.find((item) => item.id === id && item.userId === userId && !item.revokedAt);
+            if (!row) return false;
+            row.revokedAt = at;
+            return true;
+        },
+        async upsertGpsSummary(input) {
+            const asset = assets.find((row) => row.id === input.assetId && row.userId === input.userId);
+            if (!asset) return;
+            asset.hasGps = input.pointCount > 0;
+            asset.distanceM = input.distanceM;
+            asset.maxSpeedMps = input.maxSpeedMps;
+            if (input.points) tracks.set(input.assetId, input.points);
+        },
+        async gpsPoints(assetId) {
+            return tracks.get(assetId) ?? [];
+        },
+        async listVideosMissingGps() {
+            return assets.filter(
+                (row) =>
+                    !row.deletedAt &&
+                    row.status === "ready" &&
+                    row.contentType.startsWith("video/") &&
+                    !tracks.has(row.id),
+            );
+        },
+        async listVideosMissingPoster() {
+            return assets.filter(
+                (row) =>
+                    !row.deletedAt &&
+                    row.status === "ready" &&
+                    row.contentType.startsWith("video/") &&
+                    !row.posterStorageKey,
+            );
+        },
+        async listVideosMissingRecordedAt() {
+            return assets.filter(
+                (row) => !row.deletedAt && row.contentType.startsWith("video/") && !row.recordedAt,
+            );
+        },
+        async listApprovedTracks(userId) {
+            return assets
+                .filter((row) => row.userId === userId && isLibraryAsset(row, assets))
+                .map((row) => ({ assetId: row.id, filename: row.filename, points: tracks.get(row.id) ?? [] }))
+                .filter((row) => row.points.length > 0);
+        },
+        async assetsInBatch(userId, batchId) {
+            return assets.filter((row) => row.userId === userId && row.batchId === batchId && !row.deletedAt);
+        },
+        async takeAssetTree(userId, id) {
+            const asset = assets.find((row) => row.id === id && row.userId === userId && !row.deletedAt);
+            if (!asset) return [];
+            const parent = asset.parentAssetId
+                ? assets.find((row) => row.id === asset.parentAssetId && row.userId === userId && !row.deletedAt)
+                : null;
+            const root = parent ?? asset;
+            const doomed = assets.filter(
+                (row) =>
+                    row.userId === userId &&
+                    !row.deletedAt &&
+                    (row.id === root.id ||
+                        row.parentAssetId === root.id ||
+                        (root.batchId != null && row.batchId === root.batchId && row.kind === "sidecar")),
+            );
+            const ids = new Set(doomed.map((row) => row.id));
+            for (let i = assets.length - 1; i >= 0; i -= 1) {
+                const row = assets[i];
+                if (row && ids.has(row.id)) assets.splice(i, 1);
+            }
+            for (const row of doomed) tracks.delete(row.id);
+            return doomed.map((row) => ({ ...row }));
+        },
+        async getSettings(userId) {
+            return { ...(settings.get(userId) ?? {}) };
+        },
+        async putSettings(userId, document) {
+            settings.set(userId, { ...document });
+        },
+        async getInstanceSetting(key) {
+            return instanceSettings.get(key) ?? null;
+        },
+        async putInstanceSetting(key, value) {
+            instanceSettings.set(key, value);
+        },
+        async enqueueJob(row) {
+            if (
+                jobs.some(
+                    (item) =>
+                        item.assetId === row.assetId &&
+                        item.kind === row.kind &&
+                        (item.status === "queued" || item.status === "running"),
+                )
+            ) {
+                return false;
+            }
+            jobs.push(row);
+            return true;
+        },
+        async claimJob(workerId, now) {
+            const row = jobs
+                .filter((item) => item.status === "queued" && item.runAfter <= now)
+                .sort((a, b) => a.runAfter.localeCompare(b.runAfter))[0];
+            if (!row) return null;
+            row.status = "running";
+            row.attempts += 1;
+            row.lockedAt = now;
+            row.lockedBy = workerId;
+            return row;
+        },
+        async finishJob(id, _at) {
+            const row = jobs.find((item) => item.id === id);
+            if (row) row.status = "succeeded";
+        },
+        async failJob(id, error, at, retryAt) {
+            const row = jobs.find((item) => item.id === id);
+            if (!row) return;
+            row.lastError = error;
+            if (retryAt && row.attempts < row.maxAttempts) {
+                row.status = "queued";
+                row.runAfter = retryAt;
+                row.lockedAt = null;
+                row.lockedBy = null;
+            } else {
+                row.status = "failed";
+            }
+            void at;
+        },
+        async requeueStaleJobs(now, staleBefore) {
+            let count = 0;
+            for (const row of jobs) {
+                if (row.status === "running" && row.lockedAt && row.lockedAt <= staleBefore) {
+                    row.status = "queued";
+                    row.runAfter = now;
+                    row.lockedAt = null;
+                    count += 1;
+                }
+            }
+            return count;
+        },
+        async insertNotification(row) {
+            notifications.push(row);
+        },
+        async listNotifications(userId) {
+            return notifications
+                .filter((row) => row.userId === userId)
+                .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+        },
+        async markNotificationRead(userId, id, at) {
+            const row = notifications.find((item) => item.id === id && item.userId === userId);
+            if (!row) return false;
+            row.readAt = at;
+            return true;
+        },
+        async summary(userId) {
+            const own = assets.filter((row) => row.userId === userId && !row.deletedAt);
+            const library = own.filter((row) => isLibraryAsset(row, own));
+            const recent = [...library].sort((a, b) => b.createdAt.localeCompare(a.createdAt)).slice(0, 8);
+            const summary: Summary = {
+                videos: library.length,
+                bytes: own.filter((row) => row.status !== "failed").reduce((sum, row) => sum + row.byteSize, 0),
+                trips: trips.filter((row) => row.userId === userId && !row.deletedAt).length,
+                favorites: [...favorites].filter((key) => key.startsWith(`${userId}:`)).length,
+                recent,
+            };
+            return summary;
+        },
+    };
+}
+
+function isLibraryAsset(row: AssetRow, all: AssetRow[]): boolean {
+    if (row.deletedAt || row.reviewStatus !== "approved") return false;
+    if (row.kind === "export") return true;
+    if (row.kind !== "original") return false;
+    return !all.some((child) => child.parentAssetId === row.id && !child.deletedAt);
+}
+
+function removeWhere<T>(rows: T[], pred: (row: T) => boolean): void {
+    for (let i = rows.length - 1; i >= 0; i -= 1) {
+        if (pred(rows[i] as T)) rows.splice(i, 1);
+    }
+}
+
+function sortValue(row: AssetRow, sort: NonNullable<AssetListQuery["sort"]>): string | number {
+    if (sort === "name") return row.filename.toLowerCase();
+    if (sort === "size") return row.byteSize;
+    if (sort === "recorded") return row.recordedAt ?? "";
+    return row.createdAt;
+}

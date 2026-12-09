@@ -1,0 +1,308 @@
+/* =========================================================================
+   13. EMPTY STATE
+   ========================================================================= */
+.empty-state {
+    flex: 1;
+    display: none;
+    align-items: center;
+    justify-content: center;
+    background: var(--bg);
+    padding: var(--dc-space-6);
+}
+.viewer.empty .empty-state {
+    display: flex;
+}
+.viewer.empty .player-wrap {
+    display: none;
+}
+
+/* Selected-trip preparation replaces the player in place. The trip list stays
+   usable, so another click can supersede this read without dismissing a modal. */
+.trip-preparation-state {
+    flex: 1;
+    display: none;
+    align-items: center;
+    justify-content: center;
+    padding: var(--dc-space-6);
+    background:
+        radial-gradient(circle at 50% 42%, color-mix(in srgb, var(--accent) 8%, transparent), transparent 42%),
+        var(--bg);
+}
+.viewer.preparing .trip-preparation-state {
+    display: flex;
+}
+.viewer.preparing .empty-state,
+.viewer.preparing .codec-unsupported-state,
+.viewer.preparing .top-panel,
+.viewer.preparing .player-wrap {
+    display: none;
+}
+
+.trip-preparation-card {
+    width: min(100%, 440px);
+    padding: var(--dc-space-6);
+    background: color-mix(in srgb, var(--bg-elev) 94%, var(--accent));
+    border: 1px solid color-mix(in srgb, var(--border) 72%, var(--accent));
+    border-radius: var(--dc-radius-lg);
+    box-shadow: 0 18px 52px color-mix(in srgb, var(--dc-black) 24%, transparent);
+    color: var(--fg);
+    font-family: var(--dc-font-body);
+    text-align: center;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+    .viewer.preparing .trip-preparation-card {
+        animation: trip-preparation-card-in var(--dc-dur-slow) var(--dc-ease-out);
+    }
+}
+@keyframes trip-preparation-card-in {
+    from {
+        opacity: 0;
+        transform: translateY(8px) scale(0.985);
+    }
+}
+
+.trip-preparation-spinner {
+    width: 42px;
+    height: 42px;
+    margin: 0 auto var(--dc-space-4);
+    border: 3px solid color-mix(in srgb, var(--accent) 20%, var(--border));
+    border-top-color: var(--accent);
+    border-radius: 50%;
+    animation: trip-preparation-spin 0.8s linear infinite;
+}
+@keyframes trip-preparation-spin {
+    to {
+        transform: rotate(360deg);
+    }
+}
+
+.trip-preparation-title {
+    font-family: var(--dc-font-display);
+    font-size: var(--dc-text-2xl);
+    line-height: var(--dc-leading-tight);
+    letter-spacing: var(--dc-tracking-tight);
+}
+
+.trip-preparation-detail {
+    margin: var(--dc-space-2) 0 var(--dc-space-3);
+    color: var(--fg-dim);
+    font-size: var(--dc-text-sm);
+    font-variant-numeric: tabular-nums;
+}
+
+.trip-preparation-progress-track {
+    position: relative;
+    height: 6px;
+    overflow: hidden;
+    background: var(--bg-elev-2);
+    border: 1px solid var(--border);
+    border-radius: var(--dc-radius-sm);
+}
+.trip-preparation-progress-fill {
+    width: 100%;
+    height: 100%;
+    background: linear-gradient(90deg, var(--accent-dim), var(--accent));
+    transform: scaleX(0);
+    transform-origin: left center;
+    transition: transform var(--dc-dur-normal) var(--dc-ease);
+}
+.trip-preparation-progress-track.is-finalizing .trip-preparation-progress-fill {
+    transform: scaleX(1);
+    opacity: 0.24;
+}
+.trip-preparation-progress-track.is-finalizing::after {
+    content: "";
+    position: absolute;
+    inset: 0 auto 0 0;
+    width: 38%;
+    background: linear-gradient(90deg, transparent, var(--accent), transparent);
+    transform: translateX(-110%);
+    animation: trip-preparation-finalizing 1.15s var(--dc-ease) infinite;
+}
+@keyframes trip-preparation-finalizing {
+    to {
+        transform: translateX(290%);
+    }
+}
+
+.trip-preparation-card > .dc-btn {
+    margin-top: var(--dc-space-4);
+    color: var(--fg);
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .trip-preparation-spinner {
+        animation: none;
+    }
+    .trip-preparation-progress-fill {
+        transition: none;
+    }
+    .trip-preparation-progress-track.is-finalizing .trip-preparation-progress-fill {
+        opacity: 0.7;
+    }
+    .trip-preparation-progress-track.is-finalizing::after {
+        display: none;
+    }
+}
+
+.empty-state-card {
+    background: var(--bg-elev);
+    border: 1px solid var(--border);
+    border-radius: var(--dc-radius-md);
+    padding: var(--dc-space-6) var(--dc-space-6);
+    max-width: 520px;
+    color: var(--fg);
+    font-family: var(--dc-font-body);
+}
+
+.empty-state-title {
+    font-family: var(--dc-font-display);
+    font-size: var(--dc-text-3xl);
+    line-height: var(--dc-leading-tight);
+    letter-spacing: var(--dc-tracking-tight);
+    margin: 0 0 var(--dc-space-2) 0;
+    color: var(--fg);
+}
+
+.empty-state-steps {
+    margin: var(--dc-space-3) 0 0;
+    padding-left: var(--dc-space-4);
+    color: var(--fg-dim);
+    font-size: var(--dc-text-md);
+    line-height: var(--dc-leading-loose);
+}
+.empty-state-steps li b {
+    color: var(--fg);
+}
+
+.empty-state-hint {
+    margin-top: var(--dc-space-4);
+    padding: var(--dc-space-2) 0 0;
+    border-top: 1px solid var(--border);
+    font-size: var(--dc-text-xs);
+    color: var(--fg-dim);
+}
+
+/* "Something look off? Tell us" - a quiet link into the feedback form, for a
+   trip that loaded but recognition may be wrong (front/rear swapped, etc.). */
+.empty-state-report {
+    margin-top: var(--dc-space-3);
+    padding: 0;
+    background: transparent;
+    border: 0;
+    color: var(--fg-mute);
+    font-family: var(--dc-font-body);
+    font-size: var(--dc-text-xs);
+    cursor: pointer;
+    text-decoration: underline;
+    text-underline-offset: 3px;
+    transition: color var(--dc-dur-fast) var(--dc-ease);
+}
+.empty-state-report:hover,
+.empty-state-report:focus-visible {
+    color: var(--accent-ink);
+}
+
+/* Codec-unsupported overlay - the same visual pattern as .empty-state, but
+   shown when state.active is set but video.canPlay=false (the decode-support
+   probe rejected the codec). Then .empty-state doesn't fit (active is
+   set), but neither does .player-wrap - hide it and show this card instead. */
+.codec-unsupported-state {
+    flex: 1;
+    display: none;
+    align-items: center;
+    justify-content: center;
+    background: var(--bg);
+    padding: var(--dc-space-6);
+}
+.viewer.codec-unsupported .codec-unsupported-state,
+.viewer.playback-failed .codec-unsupported-state {
+    display: flex;
+}
+.viewer.codec-unsupported .player-wrap,
+.viewer.playback-failed .player-wrap {
+    display: none;
+}
+
+.codec-unsupported-card {
+    background: var(--bg-elev);
+    border: 1px solid var(--warn);
+    border-radius: var(--dc-radius-md);
+    padding: var(--dc-space-6) var(--dc-space-6);
+    max-width: 520px;
+    color: var(--fg);
+    font-family: var(--dc-font-body);
+}
+
+.codec-unsupported-title {
+    font-family: var(--dc-font-display);
+    font-size: var(--dc-text-2xl);
+    line-height: var(--dc-leading-tight);
+    letter-spacing: var(--dc-tracking-tight);
+    margin: 0 0 var(--dc-space-3) 0;
+    color: var(--fg);
+}
+.codec-unsupported-hint {
+    color: var(--fg-dim);
+    font-size: var(--dc-text-md);
+    line-height: var(--dc-leading-loose);
+}
+
+/* UX-26: feedback button in the codec-unsupported card. Outline style (not
+   primary) - so it doesn't compete with the "try Safari" instruction.
+   The user tries the workaround first, and only reports it if that fails. */
+.codec-unsupported-feedback {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--dc-space-1);
+    margin-top: var(--dc-space-4);
+    padding: var(--dc-space-2) var(--dc-space-3);
+    background: transparent;
+    border: 1px solid var(--border);
+    border-radius: var(--dc-radius-sm);
+    color: var(--fg-dim);
+    font-family: var(--dc-font-body);
+    font-size: var(--dc-text-sm);
+    cursor: pointer;
+    transition:
+        color var(--dc-dur-fast) var(--dc-ease),
+        border-color var(--dc-dur-fast) var(--dc-ease);
+}
+.codec-unsupported-feedback:hover {
+    color: var(--accent-ink);
+    border-color: var(--accent);
+}
+
+/* Short / landscape phone: a centered card taller than the viewport clips at the
+   top, hiding the title and pushing the "Report" button off-screen - exactly when
+   the user hit a "can't play" error and wants to report it. Top-align and trim
+   padding so the parent .viewer (overflow-y:auto on mobile) can scroll the whole
+   card from title to button. */
+@media (max-width: 767px), (max-height: 500px) and (orientation: landscape) {
+    .empty-state,
+    .trip-preparation-state,
+    .codec-unsupported-state {
+        align-items: flex-start;
+        padding-block: var(--dc-space-4);
+    }
+    .empty-state-card,
+    .trip-preparation-card,
+    .codec-unsupported-card {
+        padding: var(--dc-space-4);
+    }
+}
+
+.playback-failed-retry {
+    margin-top: var(--dc-space-4);
+    margin-right: var(--dc-space-3);
+}
+
+/* Forced colors drop the gradient fill and the finalizing sweep of the
+   preparation bar; its bordered track survives. */
+@media (forced-colors: active) {
+    .trip-preparation-progress-fill,
+    .trip-preparation-progress-track.is-finalizing::after {
+        background: Highlight;
+    }
+}

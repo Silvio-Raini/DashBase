@@ -1,0 +1,232 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>404 · everydashcam</title>
+<meta name="robots" content="noindex, follow">
+<meta name="theme-color" content="#000000">
+<link rel="icon" type="image/vnd.microsoft.icon" href="/favicon.ico" sizes="16x16 32x32">
+<link rel="icon" type="image/png" href="/favicon-192.png" sizes="192x192">
+<link rel="icon" type="image/svg+xml" href="/favicon.svg" sizes="any">
+<link rel="stylesheet" href="/fonts.css">
+<link rel="stylesheet" href="/brand-mark.css">
+<style>
+/* Standalone page - the prod CSS bundle is hashed (assets/index-*.css), so we
+   cannot link to it from a long-lived static file. Inline the minimum the
+   page needs and use the same --dc-* tokens as the rest of the app. */
+:root {
+    --dc-black: #000;
+    --dc-white: #fff;
+    --dc-orange: #ff9000;
+    --dc-orange-hot: #ffa31a;
+    --dc-ash-1: #1a1a1a;
+    --dc-ash-3: #2a2a2a;
+    --dc-ash-4: #3a3a3a;
+    --dc-ash-5: #5c5c5c;
+    --dc-yellow: #f5c518;
+    --dc-radius-sm: 4px;
+    --dc-ease: cubic-bezier(0.4, 0, 0.2, 1);
+    --dc-dur-base: 120ms;
+}
+
+* { box-sizing: border-box; }
+html, body { height: 100%; margin: 0; }
+body {
+    background: var(--dc-black);
+    color: var(--dc-white);
+    font-family: var(--dc-font-heavy);
+    display: grid;
+    grid-template-rows: auto 1fr;
+    -webkit-font-smoothing: antialiased;
+}
+
+.topbar {
+    height: 56px;
+    padding: 0 24px;
+    border-bottom: 1px solid var(--dc-ash-3);
+    display: flex;
+    align-items: center;
+}
+.topbar a { text-decoration: none; color: inherit; }
+.topbar .edc-mark { --edc-drum-bg: #2a2621; }
+
+main {
+    display: grid;
+    place-items: center;
+    padding: 48px 24px;
+}
+.stage[hidden] { display: none; }
+.stage {
+    display: grid;
+    justify-items: center;
+    gap: 24px;
+    text-align: center;
+}
+
+/* Horizontal traffic signal - the metaphor is "flashing amber at an
+   unmarked intersection: proceed with caution". Reads across cultures. */
+.signal {
+    --lamp: clamp(64px, 18vw, 170px);
+    --gap:  clamp(14px, 2vw, 24px);
+    --pad:  clamp(18px, 2.4vw, 28px);
+    display: inline-flex;
+    align-items: center;
+    gap: var(--gap);
+    padding: var(--pad);
+    background: var(--dc-ash-1);
+    border: 1px solid var(--dc-ash-3);
+    border-radius: 12px;
+    box-shadow:
+        inset 0  1px 0 var(--dc-ash-4),
+        inset 0 -1px 0 #000;
+    position: relative;
+}
+/* Mounting tabs - the housing reads as bolted to a cross-cable. */
+.signal::before,
+.signal::after {
+    content: "";
+    position: absolute;
+    top: 50%;
+    width: 14px;
+    height: 4px;
+    background: var(--dc-ash-4);
+    border-radius: 2px;
+    transform: translateY(-50%);
+}
+.signal::before { left: -14px; }
+.signal::after  { right: -14px; }
+
+.lamp {
+    width: var(--lamp);
+    height: var(--lamp);
+    border-radius: 50%;
+    background: #000;
+    box-shadow:
+        inset 0 0 0 2px #000,
+        inset 0 4px 10px rgba(0, 0, 0, 0.9);
+    display: grid;
+    place-items: center;
+    font-family: var(--dc-font-display);
+    font-weight: 900;
+    font-size: calc(var(--lamp) * 0.62);
+    line-height: 1;
+    color: var(--dc-ash-5);
+    letter-spacing: -0.04em;
+}
+
+.lamp--on {
+    background: var(--dc-yellow);
+    color: transparent;
+    /* Stacked halo + inset specular - both required, drops either one and
+       the bulb reads as a flat disk instead of a glowing lens. */
+    box-shadow:
+        0 0 28px  4px rgba(245, 197, 24, 0.55),
+        0 0 80px 12px rgba(245, 197, 24, 0.25),
+        inset 0 -8px 16px rgba(0, 0, 0, 0.18),
+        inset 0  8px 14px rgba(255, 255, 255, 0.35);
+    animation: blink 1.1s steps(1, end) infinite;
+}
+/* Step-timed (no fade), 50/50 duty cycle. The off-phase keeps a faint inner
+   shadow so the lamp still reads as a glass bulb, not a hole. */
+@keyframes blink {
+    0%, 49%   { opacity: 1; }
+    50%, 100% {
+        opacity: 0.18;
+        box-shadow: inset 0 -6px 14px rgba(0, 0, 0, 0.4);
+    }
+}
+
+.stage h1 { margin: 0; font-size: clamp(22px, 4vw, 32px); }
+
+.btn {
+    background: var(--dc-orange);
+    color: var(--dc-black);
+    padding: 14px 22px;
+    font-family: var(--dc-font-heavy);
+    font-weight: 700;
+    font-size: 14px;
+    border-radius: var(--dc-radius-sm);
+    text-decoration: none;
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    border: 0;
+    cursor: pointer;
+    transition: background var(--dc-dur-base) var(--dc-ease);
+}
+.btn:hover { background: var(--dc-orange-hot); }
+.btn:focus-visible {
+    outline: 2px solid var(--dc-orange);
+    outline-offset: 2px;
+}
+.btn .arrow { font-family: var(--dc-font-mono); font-weight: 400; }
+
+@media (prefers-reduced-motion: reduce) {
+    .lamp--on { animation: none; }
+}
+</style>
+</head>
+<body>
+
+<header class="topbar">
+    <a href="/en/" data-locale-home aria-label="everydashcam">
+        <span class="edc-mark" role="img" aria-label="everydashcam"><span class="edc-mark__drums" aria-hidden="true"><span class="edc-mark__drum"><span class="edc-mark__column"><span class="edc-mark__letter">E</span></span></span><span class="edc-mark__drum"><span class="edc-mark__column"><span class="edc-mark__letter">V</span></span></span><span class="edc-mark__drum"><span class="edc-mark__column"><span class="edc-mark__letter">E</span></span></span><span class="edc-mark__drum"><span class="edc-mark__column"><span class="edc-mark__letter">R</span></span></span><span class="edc-mark__drum"><span class="edc-mark__column"><span class="edc-mark__letter">Y</span></span></span></span><span class="edc-mark__word" aria-hidden="true">DASHCAM</span></span>
+    </a>
+</header>
+
+<main>
+    <div class="stage">
+        <div class="signal" role="img" aria-label="404">
+            <div class="lamp" aria-hidden="true">4</div>
+            <div class="lamp lamp--on" aria-hidden="true"></div>
+            <div class="lamp" aria-hidden="true">4</div>
+        </div>
+        <div>
+            <article data-lang="en" class="stage">
+                <h1>Page not found</h1>
+                <a class="btn" href="/en/"><span class="arrow" aria-hidden="true">&larr;</span> Back home</a>
+            </article>
+            <article data-lang="ru" class="stage" hidden>
+                <h1>Страница не найдена</h1>
+                <a class="btn" href="/ru/"><span class="arrow" aria-hidden="true">&larr;</span> На главную</a>
+            </article>
+            <article data-lang="de" class="stage" hidden>
+                <h1>Seite nicht gefunden</h1>
+                <a class="btn" href="/de/"><span class="arrow" aria-hidden="true">&larr;</span> Zur Startseite</a>
+            </article>
+            <article data-lang="es" class="stage" hidden>
+                <h1>Página no encontrada</h1>
+                <a class="btn" href="/es/"><span class="arrow" aria-hidden="true">&larr;</span> Volver al inicio</a>
+            </article>
+            <article data-lang="fr" class="stage" hidden>
+                <h1>Page introuvable</h1>
+                <a class="btn" href="/fr/"><span class="arrow" aria-hidden="true">&larr;</span> Retour à l’accueil</a>
+            </article>
+            <article data-lang="ja" class="stage" hidden>
+                <h1>ページが見つかりません</h1>
+                <a class="btn" href="/ja/"><span class="arrow" aria-hidden="true">&larr;</span> ホームに戻る</a>
+            </article>
+            <article data-lang="ko" class="stage" hidden>
+                <h1>페이지를 찾을 수 없어요</h1>
+                <a class="btn" href="/ko/"><span class="arrow" aria-hidden="true">&larr;</span> 홈으로 돌아가기</a>
+            </article>
+            <article data-lang="pl" class="stage" hidden>
+                <h1>Nie znaleziono strony</h1>
+                <a class="btn" href="/pl/"><span class="arrow" aria-hidden="true">&larr;</span> Wróć na stronę główną</a>
+            </article>
+            <article data-lang="pt" class="stage" hidden>
+                <h1>Página não encontrada</h1>
+                <a class="btn" href="/pt/"><span class="arrow" aria-hidden="true">&larr;</span> Voltar ao início</a>
+            </article>
+            <article data-lang="zh" class="stage" hidden>
+                <h1>找不到此页面</h1>
+                <a class="btn" href="/zh/"><span class="arrow" aria-hidden="true">&larr;</span> 返回首页</a>
+            </article>
+        </div>
+    </div>
+</main>
+
+<script src="/doc-lang.js" defer></script>
+</body>
+</html>

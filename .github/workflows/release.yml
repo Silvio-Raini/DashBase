@@ -1,0 +1,500 @@
+# Release: a `v*` tag is the single promotion ritual. It (a) builds the site
+# with the production env and uploads it to Cloudflare Pages via wrangler
+# (the `deploy` job; deploy mechanics: docs/deploy.md),
+# (b) fast-forwards the machine-managed `release` branch so the repo records
+# what production runs, (c) publishes the prebuilt dist/ as a GitHub Release
+# (versioned zip + fixed-name tar.gz + ghcr image) for self-hosters who don't
+# want the Node toolchain (docs/self-hosting.md), (d) pings IndexNow
+# after the deploy (the `ping` job; manual re-ping button: indexnow.yml).
+#
+# Trigger: push of a tag `v*` (cut from main - see docs/deploy.md, "Releases").
+# workflow_dispatch builds the same zip and uploads it as a run artifact
+# WITHOUT promoting or publishing a release - a dry-run for the artifact
+# pipeline.
+#
+# The build intentionally gets no VITE_*/SENTRY_* env: the published zip ships
+# with analytics and crash reporting compiled out (the tree-shake contract in
+# .env.example) - same env-less build ci.yml gates on every push, except for
+# META_CSP=1: the artifact targets header-less hosts such as `npx serve`,
+# so the CSP ships as a <meta> tag (vite-plugins/csp-hash.ts);
+# artifact tests run under the same flag and assert that flavor.
+# The e2e suite already gated this code on its way into main.
+
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+# Serialize publication, Docker latest, deployment and branch promotion together.
+# Dry-runs have no outward effects and do not hold the production queue.
+concurrency:
+  group: release-${{ github.event_name == 'push' && 'production' || github.run_id }}
+  cancel-in-progress: false
+  queue: max
+
+jobs:
+  # Validate the tagged commit before any build or publication.
+  release-state:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          # Full history: validate main/release ancestry.
+          fetch-depth: 0
+      - name: Check release state and CI
+        id: state
+        if: github.event_name == 'push'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node scripts/check-release-state.mjs
+
+  portable:
+    needs: release-state
+    permissions:
+      contents: read
+    uses: ./.github/workflows/portable.yml
+    with:
+      version: ${{ github.event_name == 'push' && github.ref_name || format('dev-{0}', github.sha) }}
+      allow-development: ${{ github.event_name == 'workflow_dispatch' }}
+      project: ${{ github.event_name == 'workflow_dispatch' && '*' || 'artifact' }}
+    secrets:
+      yandex-key: ${{ secrets.VITE_YANDEX_TILES_API_KEY }}
+
+  # Build independently of portable; only packaging needs both artifacts.
+  self-host:
+    needs: release-state
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    env:
+      META_CSP: "1"
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - run: npm ci
+      - name: Build self-host distribution without hosted configuration
+        run: npm run build
+      # Source tests already passed on the exact tagged commit. Verify the new
+      # META_CSP artifact; manual dry-runs have no CI prerequisite, so run all tests.
+      - name: Test the self-host artifact
+        if: github.event_name == 'push'
+        run: npm run test:artifact
+      - name: Test source and artifact for a manual dry-run
+        if: github.event_name == 'workflow_dispatch'
+        run: npm test
+      - uses: actions/upload-artifact@v7
+        with:
+          name: self-host-dist
+          path: dist/
+          include-hidden-files: true
+          retention-days: 7
+          if-no-files-found: error
+          overwrite: true
+
+  # Book-keeping: move the `release` branch pointer to the tagged commit, so
+  # the repo records what production runs (the actual deploy is the `deploy`
+  # job below; CF does not build from git).
+  # force=false leaves the fast-forward check to the server: a non-fast-forward
+  # means the tag is not a descendant of the deployed history (tagged off the
+  # wrong base) and fails the job - resolve by hand, never force over it.
+  promote:
+    if: always() && github.event_name == 'push' && needs.deploy.outputs.deployed == 'true'
+    needs: [deploy]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      # A ref update needs no working tree, and no clone depth can satisfy a
+      # git push here: checkout fetches the tag alone, so the runner cannot
+      # prove the fast-forward locally and git rejects it before contacting
+      # the server. The API moves the ref server-side, where the history is.
+      - name: Fast-forward release to the tagged commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          # The commits API peels either tag kind to the commit; github.sha is
+          # the tag object for an annotated tag.
+          TAG_COMMIT="$(gh api "repos/${GITHUB_REPOSITORY}/commits/${GITHUB_REF_NAME}" --jq .sha)"
+          echo "tag ${GITHUB_REF_NAME} -> commit ${TAG_COMMIT}"
+          # PATCH only updates an existing ref, so a repo that has never been
+          # promoted (a fresh clone of this setup, or this one re-created) needs
+          # the branch created once. Probed explicitly rather than by catching
+          # the 422: a non-fast-forward returns 422 too, and that one must stay
+          # fatal. Nothing to fast-forward from on creation.
+          if gh api "repos/${GITHUB_REPOSITORY}/git/ref/heads/release" >/dev/null 2>&1; then
+            gh api -X PATCH "repos/${GITHUB_REPOSITORY}/git/refs/heads/release" \
+              -f "sha=${TAG_COMMIT}" -F force=false
+          else
+            echo "no release branch yet - creating it at ${TAG_COMMIT}"
+            gh api -X POST "repos/${GITHUB_REPOSITORY}/git/refs" \
+              -f "ref=refs/heads/release" -f "sha=${TAG_COMMIT}"
+          fi
+
+  # Production deploy: a SECOND build, separate from the artifact one below -
+  # the site build carries the production env (Sentry crash reporting + source
+  # maps, the IndexNow key file), the artifact build stays env-less by
+  # contract. wrangler uploads dist/ as a deployment
+  # of `release` - the Pages project's production branch, which is what makes
+  # this THE production deploy (git plays no part - docs/deploy.md,
+  # "Deployment pipeline"). Forks without CF secrets
+  # self-skip and still get their GitHub Release from the jobs below.
+  deploy:
+    if: github.event_name == 'push'
+    needs: [release-state, release]
+    outputs:
+      deployed: ${{ steps.publish.outputs.deployed }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - name: Check Cloudflare secrets
+        id: gate
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          if [ -z "${CLOUDFLARE_API_TOKEN}" ] || [ -z "${CLOUDFLARE_ACCOUNT_ID}" ]; then
+            echo "::notice::CLOUDFLARE_API_TOKEN / CLOUDFLARE_ACCOUNT_ID not set - production deploy is off for this repo, skipping"
+            echo "deploy=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "deploy=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - uses: actions/checkout@v7
+        if: steps.gate.outputs.deploy == 'true'
+        with:
+          # Full history: sitemap <lastmod> derives from git mtime
+          # (vite-plugins/git-mtime.ts); a shallow clone would drop it.
+          fetch-depth: 0
+
+      - uses: actions/setup-node@v7
+        if: steps.gate.outputs.deploy == 'true'
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+
+      - run: npm ci
+        if: steps.gate.outputs.deploy == 'true'
+
+      - uses: actions/download-artifact@v8
+        if: steps.gate.outputs.deploy == 'true'
+        with:
+          name: portable-html
+          path: dist-portable
+
+      - name: Build (production env)
+        if: steps.gate.outputs.deploy == 'true'
+        env:
+          PORTABLE_MANIFEST: ${{ github.workspace }}/dist-portable/manifest.json
+          # Optional multi-origin SEO ownership. Values stay in Actions;
+          # unset keeps the historical single-origin build unchanged.
+          SEO_MIRROR_CONFIG: ${{ secrets.SEO_MIRROR_CONFIG }}
+          SEO_CUTOVER: ${{ vars.SEO_CUTOVER }}
+          VITE_SENTRY_DSN: ${{ secrets.VITE_SENTRY_DSN }}
+          VITE_YANDEX_TILES_API_KEY: ${{ secrets.VITE_YANDEX_TILES_API_KEY }}
+          SENTRY_AUTH_TOKEN: ${{ secrets.SENTRY_AUTH_TOKEN }}
+          SENTRY_ORG: ${{ secrets.SENTRY_ORG }}
+          SENTRY_PROJECT: ${{ secrets.SENTRY_PROJECT }}
+          INDEXNOW_KEY: ${{ secrets.INDEXNOW_KEY }}
+        run: npm run build
+
+      # Source-map upload is optional diagnostics. Bound it separately so a
+      # Sentry API outage cannot consume the production deploy's job timeout.
+      - name: Upload source maps to Sentry
+        if: steps.gate.outputs.deploy == 'true'
+        continue-on-error: true
+        timeout-minutes: 2
+        env:
+          SENTRY_AUTH_TOKEN: ${{ secrets.SENTRY_AUTH_TOKEN }}
+          SENTRY_ORG: ${{ secrets.SENTRY_ORG }}
+          SENTRY_PROJECT: ${{ secrets.SENTRY_PROJECT }}
+        run: |
+          if [ -z "${SENTRY_AUTH_TOKEN}" ] || [ -z "${SENTRY_ORG}" ] || [ -z "${SENTRY_PROJECT}" ]; then
+            echo "::notice::Sentry source-map upload is not configured, skipping"
+            exit 0
+          fi
+          release="$(git describe --tags --exact-match HEAD 2>/dev/null || git rev-parse --short HEAD)"
+          npx --no-install sentry-cli sourcemaps upload --release="${release}" dist
+
+      - name: Retain the previous deployment's immutable assets
+        if: steps.gate.outputs.deploy == 'true'
+        run: node --experimental-strip-types scripts/retain-deployment-assets.mts dist https://everydashcam.app
+
+      - name: Collect changed URLs for IndexNow
+        if: steps.gate.outputs.deploy == 'true'
+        run: node scripts/indexnow-diff.mjs dist https://everydashcam.app --out indexnow-urls.txt
+
+      - name: Save changed IndexNow URLs for the post-deploy ping
+        if: steps.gate.outputs.deploy == 'true'
+        uses: actions/upload-artifact@v7
+        with:
+          name: indexnow-urls-${{ github.ref_name }}-${{ github.run_attempt }}
+          path: indexnow-urls.txt
+          retention-days: 7
+          if-no-files-found: error
+          overwrite: true
+
+      - name: Save the final hosted dist for recovery
+        if: steps.gate.outputs.deploy == 'true'
+        uses: actions/upload-artifact@v7
+        with:
+          name: hosted-dist-primary-${{ github.ref_name }}-${{ github.run_attempt }}
+          path: dist/
+          include-hidden-files: true
+          retention-days: 90
+          if-no-files-found: error
+
+      - name: Deploy to Cloudflare Pages (production branch release)
+        id: publish
+        if: steps.gate.outputs.deploy == 'true'
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          # HEAD is the peeled commit even for an annotated tag - GITHUB_SHA
+          # would be the tag object.
+          npx wrangler@4.114.0 pages deploy dist \
+            --project-name=everydashcam \
+            --branch=release \
+            --commit-hash="$(git rev-parse HEAD)" \
+            --commit-dirty=false
+          echo "deployed=true" >> "$GITHUB_OUTPUT"
+
+      - name: Verify published portable files and metadata
+        if: steps.gate.outputs.deploy == 'true'
+        run: node scripts/smoke-portable-downloads.mjs
+
+  # IndexNow ping, chained after the production deploy. Engines fetch the
+  # submitted URLs and the served key file when they process a ping, so it
+  # must run against the live site - and as its own job so a ping failure
+  # cannot fail the deploy it follows. Red here with a green deploy = re-run
+  # the ping manually (indexnow.yml); the site is already live.
+  ping:
+    if: github.event_name == 'push' && needs.deploy.outputs.deployed == 'true'
+    needs: [deploy]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+      - uses: actions/download-artifact@v8
+        with:
+          name: indexnow-urls-${{ github.ref_name }}-${{ github.run_attempt }}
+          path: .
+      - name: Ping IndexNow engines
+        env:
+          INDEXNOW_KEY: ${{ secrets.INDEXNOW_KEY }}
+        run: |
+          if [ -z "${INDEXNOW_KEY}" ]; then
+            echo "::notice::INDEXNOW_KEY secret is not set - IndexNow is off for this repo, skipping"
+            exit 0
+          fi
+          node scripts/indexnow-ping.mjs --urls-file indexnow-urls.txt
+
+  release:
+    needs: [release-state, portable, self-host]
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write
+      # Build-provenance attestation (attest step below).
+      id-token: write
+      attestations: write
+      # ghcr.io image push (container image step below).
+      packages: write
+      actions: read
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          # Full history: sitemap <lastmod> derives from git mtime
+          # (vite-plugins/git-mtime.ts); a shallow clone would drop it.
+          fetch-depth: 0
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+
+      # Re-running only failed jobs does not re-run a successful upstream guard.
+      - name: Recheck release state before publication
+        id: state
+        if: github.event_name == 'push'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node scripts/check-release-state.mjs
+
+      - uses: actions/download-artifact@v8
+        with:
+          name: portable-html
+          path: dist-portable
+
+      # Release notes = changelog entries added since the last published
+      # release. A failed tag never published a release, so it must not consume
+      # entries. Needs the full-history checkout above for the tags.
+      # Runs BEFORE the build/image/publish steps: a notes failure must abort
+      # while nothing has been pushed anywhere yet.
+      - name: Generate release notes from the changelog (tag push only)
+        if: github.event_name == 'push'
+        env:
+          PREVIOUS_TAG: ${{ steps.state.outputs.previous-tag }}
+        run: |
+          node scripts/generate-release-notes.mjs --previous-tag "$PREVIOUS_TAG" --out RELEASE_NOTES.md
+
+      - uses: actions/download-artifact@v8
+        with:
+          name: self-host-dist
+          path: dist
+
+      - name: Pack dist
+        id: pack
+        env:
+          PORTABLE_ALLOW_DEV: ${{ github.event_name == 'workflow_dispatch' && '1' || '0' }}
+        run: |
+          VERSION="${GITHUB_REF_NAME}"
+          if [ "${GITHUB_EVENT_NAME}" = "workflow_dispatch" ]; then
+            VERSION="dev-$(git rev-parse --short HEAD)"
+          fi
+          # Two archives of the same staged tree:
+          #   - versioned zip - the browser-download asset, version visible in
+          #     the filename;
+          #   - fixed-name tar.gz - the target of the copy-paste one-liner in
+          #     docs/self-hosting.md. releases/latest/download/<asset>
+          #     only resolves an asset whose name is stable across releases.
+          # The top-level folder is a fixed "everydashcam" (not versioned) so the
+          # one-liner can `npx serve everydashcam` without knowing the version;
+          # the version lives in the tag and in the app's baked build id. A
+          # single top-level folder, because a CLI `unzip` / `tar x` must not
+          # spray 40 entries into the user's cwd.
+          ZIP="everydashcam-${VERSION}.zip"
+          TGZ="everydashcam.tar.gz"
+          STAGE="everydashcam"
+          cp -R dist "${STAGE}"
+          cp LICENSE "${STAGE}/"
+          zip -qr9 "${ZIP}" "${STAGE}"
+          tar -czf "${TGZ}" "${STAGE}"
+          node scripts/stage-portable-release.mjs
+          mapfile -t portable_assets < portable-assets.txt
+          sha256sum "${ZIP}" "${TGZ}" "${portable_assets[@]}" portable-manifest.json > SHA256SUMS
+          {
+            echo "portable-assets<<PORTABLE_ASSETS_EOF"
+            cat portable-assets.txt
+            echo "PORTABLE_ASSETS_EOF"
+          } >> "$GITHUB_OUTPUT"
+          echo "zip=${ZIP}" >> "$GITHUB_OUTPUT"
+          echo "tgz=${TGZ}" >> "$GITHUB_OUTPUT"
+          unzip -l "${ZIP}" | tail -2
+
+      # Binds the zip's and SHA256SUMS' sha256 digests to this workflow run
+      # (repo, workflow file, commit) via Sigstore. Verification commands for
+      # users: docs/self-hosting.md. Runs BEFORE publish so an attestation
+      # failure leaves a re-runnable draft, not an immutable release without
+      # provenance. Pinned to a commit SHA: this step holds id-token: write, a
+      # moving tag is too much trust for it. Gated on visibility because
+      # attestations are free on public repos but need Enterprise Cloud on a
+      # private one - the step turns itself on when the repo goes public,
+      # instead of failing the whole job (and with it the image push and the
+      # release) while it is not.
+      - name: Attest build provenance (public repo, tag push only)
+        if: github.event_name == 'push' && !github.event.repository.private
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: |
+            ${{ steps.pack.outputs.zip }}
+            ${{ steps.pack.outputs.tgz }}
+            SHA256SUMS
+            ${{ steps.pack.outputs.portable-assets }}
+            portable-manifest.json
+
+      # Prebuilt container image: the SAME dist/ this run built, tested and
+      # attested, wrapped in nginx (docker/Dockerfile.prebuilt) - NOT a second
+      # in-Docker rebuild, so the image serves byte-identical files to the
+      # zip/tar.gz. The context is staged by hand: the root .dockerignore
+      # excludes dist/ (correct for the self-build Dockerfile), and an explicit
+      # minimal context beats fighting per-Dockerfile ignore rules. Pushed
+      # BEFORE the release publish: image tags are re-pushable, a published
+      # release is immutable - so a failed push here leaves a re-runnable
+      # draft, while the reverse order could strand a release without its
+      # image. The builder is created explicitly: the runner's default
+      # "docker" driver cannot push a multi-platform manifest. On
+      # workflow_dispatch the multi-arch build runs and is discarded - the
+      # dry-run validates this step too, publishing nothing.
+      - name: Publish container image (dry-run builds without pushing)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          IMAGE="ghcr.io/${GITHUB_REPOSITORY}"
+          mkdir image-ctx
+          cp -R dist image-ctx/dist
+          cp docker/nginx.conf image-ctx/
+          docker buildx create --use
+          PUSH="--push"
+          VERSION="${GITHUB_REF_NAME}"
+          if [ "${GITHUB_EVENT_NAME}" = "workflow_dispatch" ]; then
+            PUSH=""
+            VERSION="dev-$(git rev-parse --short HEAD)"
+          else
+            echo "${GH_TOKEN}" | docker login ghcr.io -u "${GITHUB_ACTOR}" --password-stdin
+          fi
+          docker buildx build \
+            --platform linux/amd64,linux/arm64 \
+            -f docker/Dockerfile.prebuilt \
+            -t "${IMAGE}:${VERSION}" \
+            -t "${IMAGE}:latest" \
+            ${PUSH} image-ctx
+
+      # Draft-then-publish: with release immutability enabled (repo setting,
+      # docs/deploy.md) assets lock at PUBLISH time, so they must all be attached
+      # while the release is still a draft. A published release can never be
+      # updated - a re-release is a new tag, so a re-run of a released tag
+      # fails loudly instead of overwriting.
+      - name: Publish release (tag push only)
+        if: github.event_name == 'push'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          TAG="${GITHUB_REF_NAME}"
+          ZIP="${{ steps.pack.outputs.zip }}"
+          TGZ="${{ steps.pack.outputs.tgz }}"
+          isDraft="$(gh release view "$TAG" --json isDraft --jq .isDraft 2>/dev/null || echo absent)"
+          if [ "$isDraft" = "false" ]; then
+            echo "::error::release $TAG is already published (immutable) - cut a new tag instead of re-running"
+            exit 1
+          elif [ "$isDraft" = "true" ]; then
+            # Leftover draft from an interrupted run - drafts are still mutable.
+            gh release delete "$TAG" --yes
+          fi
+          mapfile -t portable_assets < portable-assets.txt
+          gh release create "$TAG" "$ZIP" "$TGZ" SHA256SUMS "${portable_assets[@]}" portable-manifest.json \
+            --draft --verify-tag --notes-file RELEASE_NOTES.md --title "everydashcam $TAG"
+          gh release edit "$TAG" --draft=false
+
+      - name: Upload dry-run artifact (manual run only)
+        if: github.event_name == 'workflow_dispatch'
+        uses: actions/upload-artifact@v7
+        with:
+          name: ${{ steps.pack.outputs.zip }}
+          path: |
+            ${{ steps.pack.outputs.zip }}
+            ${{ steps.pack.outputs.tgz }}
+            SHA256SUMS
+            ${{ steps.pack.outputs.portable-assets }}
+            portable-manifest.json
+          retention-days: 7

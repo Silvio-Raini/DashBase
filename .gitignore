@@ -1,0 +1,71 @@
+# The private zone: real user recordings, incoming samples, internal plans and
+# research. Never tracked in THIS repo. Text notes inside are versioned by a
+# nested private git repo (private/.git) with its own .gitignore.
+/private/
+
+# Optional local clone of the private mirror delivery repository, with its own
+# remote. Never tracked in THIS repo.
+/delivery/
+
+# OS
+.DS_Store
+Thumbs.db
+
+# IDE
+/.idea/
+/.vscode/
+/.run/
+
+# Codex: local workspace settings.
+/.codex/
+
+# Claude Code: personal developer settings - not committed. Files inside
+# /.claude/ (settings.json, skills/) ARE committed, so everyone who clones
+# the repo gets the shared project-level config.
+/.claude/settings.local.json
+/.claude/launch.json
+/.claude/worktrees/
+
+# Node.js / Vite
+/node_modules/
+/server/node_modules/
+/server/tmp/
+/dist/
+/dist-portable/
+/dist-diagnostics/
+/.vite/
+*.tsbuildinfo
+
+# Vite env with local secrets. The template is .env.example - that one IS
+# committed. .env.local / .env.*.local are local, not committed (may contain
+# a staging Sentry DSN, source-map upload tokens, etc.).
+/.env
+/.env.local
+/.env.*.local
+
+# Default local object storage (created on API start when no path is set yet)
+/data/
+/server/data/
+
+# Playwright artifacts. The configs pin them here explicitly - Playwright's
+# defaults are cwd-relative, and every run starts from the repo root.
+/tests/test-results/
+/tests/playwright-report/
+/playwright/.cache/
+
+# Backstop for the cwd-relative default: a `playwright test` invoked WITHOUT
+# --config loads no config at all (there is no root playwright.config.ts), so
+# it treats the repo root as rootDir and dumps artifacts here. Such a run is a
+# mistake - it has no baseURL and no webServer, so every spec fails - but the
+# droppings should not show up as untracked noise.
+/test-results/
+/playwright-report/
+
+# e2e shot() review artifacts: PNGs of live video/map, non-deterministic by
+# frame timing - a committed diff is noise, not signal. Local/CI review aids
+# only (CI uploads them in the playwright-report on failure). Deterministic
+# visual review is the VRT suite (tests/e2e/*-snapshots/, which IS committed).
+/tests/e2e/screenshots/
+
+# Coverage reports (npm run test:coverage) - on-demand, never committed.
+/tests/coverage/

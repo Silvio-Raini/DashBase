@@ -1,0 +1,1018 @@
+#dashbase-platform {
+    position: fixed;
+    top: var(--dc-topbar-h);
+    right: 0;
+    bottom: 0;
+    left: 0;
+    z-index: 95;
+    overflow: hidden;
+    /* Same elevated grey as the editor sidebar and top bar. */
+    background: var(--bg-elev);
+    color: var(--fg);
+    font-family: var(--dc-font-ui, var(--dc-font-body));
+    font-size: var(--dc-text-base);
+}
+
+#dashbase-platform,
+#dashbase-platform * {
+    box-sizing: border-box;
+}
+
+#dashbase-platform button,
+#dashbase-platform input {
+    font: inherit;
+    color: inherit;
+}
+
+#dashbase-platform a {
+    color: inherit;
+}
+
+#dashbase-platform a.text-link {
+    color: var(--accent-ink);
+    text-decoration-color: var(--accent-ink);
+}
+
+.shell {
+    display: flex;
+    flex-direction: column;
+    height: 100%;
+    min-height: 100%;
+}
+
+.main {
+    min-width: 0;
+    min-height: 0;
+    overflow: auto;
+    padding: 20px 24px 32px;
+}
+
+.page {
+    display: grid;
+    gap: 16px;
+    align-content: start;
+}
+
+.workspace-head {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px 16px;
+    align-items: flex-end;
+    justify-content: space-between;
+}
+
+#dashbase-platform h1,
+#dashbase-platform h2,
+.auth h1 {
+    margin: 0;
+    font-family: var(--dc-font-heavy);
+    font-size: var(--dc-text-xs);
+    font-weight: 800;
+    text-transform: uppercase;
+    letter-spacing: var(--dc-tracking-caps);
+    color: var(--accent-ink);
+}
+
+.workspace-head p,
+.page p {
+    margin: 0;
+    color: var(--fg-mute);
+}
+
+.toolbar {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    align-items: center;
+}
+
+/* Shared text-field look for Mediathek, auth, search and inline edits. */
+#dashbase-platform input:not([type="checkbox"]):not([type="radio"]):not([type="file"]):not([type="range"]):not([type="hidden"]),
+#dashbase-platform textarea,
+.dashbase-library-detail-rail input,
+.dashbase-library-detail-rail textarea,
+.dashbase-describe-form input,
+.dashbase-describe-form textarea,
+#settings-account-body input,
+#settings-storage-body input,
+.dashbase-storage-path-panel input {
+    appearance: none;
+    box-sizing: border-box;
+    width: 100%;
+    min-height: 40px;
+    margin: 0;
+    padding: 10px 12px;
+    border: 1px solid var(--border-strong);
+    border-radius: var(--dc-radius-sm);
+    background: color-mix(in srgb, var(--bg) 55%, var(--bg-elev-2));
+    color: var(--fg);
+    font-family: var(--dc-font-body, inherit);
+    font-size: var(--dc-text-base);
+    line-height: 1.35;
+    transition:
+        border-color 120ms ease,
+        background-color 120ms ease,
+        box-shadow 120ms ease;
+}
+
+#dashbase-platform textarea,
+.dashbase-library-detail-rail textarea,
+.dashbase-describe-form textarea {
+    min-height: 120px;
+    resize: vertical;
+    field-sizing: content;
+}
+
+#dashbase-platform input::placeholder,
+#dashbase-platform textarea::placeholder,
+.dashbase-library-detail-rail input::placeholder,
+.dashbase-library-detail-rail textarea::placeholder,
+.dashbase-describe-form input::placeholder,
+.dashbase-describe-form textarea::placeholder,
+#settings-account-body input::placeholder,
+#settings-storage-body input::placeholder,
+.dashbase-storage-path-panel input::placeholder {
+    color: var(--fg-mute);
+    opacity: 1;
+}
+
+#dashbase-platform input:hover,
+#dashbase-platform textarea:hover,
+.dashbase-library-detail-rail input:hover,
+.dashbase-library-detail-rail textarea:hover,
+.dashbase-describe-form input:hover,
+.dashbase-describe-form textarea:hover,
+#settings-account-body input:hover,
+#settings-storage-body input:hover,
+.dashbase-storage-path-panel input:hover {
+    border-color: color-mix(in srgb, var(--accent) 55%, var(--border-strong));
+    background: var(--bg-elev-2);
+}
+
+#dashbase-platform input:focus-visible,
+#dashbase-platform textarea:focus-visible,
+.dashbase-library-detail-rail input:focus-visible,
+.dashbase-library-detail-rail textarea:focus-visible,
+.dashbase-describe-form input:focus-visible,
+.dashbase-describe-form textarea:focus-visible,
+#settings-account-body input:focus-visible,
+#settings-storage-body input:focus-visible,
+.dashbase-storage-path-panel input:focus-visible,
+.toolbar input:focus-visible,
+.auth input:focus-visible,
+.library-search:focus-visible,
+.media-edit input:focus-visible,
+.media-edit textarea:focus-visible {
+    border-color: var(--accent);
+    background: var(--bg-elev-2);
+    outline: 2px solid var(--accent);
+    outline-offset: 2px;
+    box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 35%, transparent);
+}
+
+@media (pointer: coarse) {
+    #dashbase-platform input:not([type="checkbox"]):not([type="radio"]):not([type="file"]):not([type="range"]):not([type="hidden"]),
+    #dashbase-platform textarea,
+    .dashbase-library-detail-rail input,
+    .dashbase-library-detail-rail textarea,
+    .dashbase-describe-form input,
+    .dashbase-describe-form textarea,
+    #settings-account-body input,
+    #settings-storage-body input,
+    .dashbase-storage-path-panel input {
+        font-size: var(--dc-text-lg);
+    }
+}
+
+.toolbar input {
+    min-width: min(280px, 100%);
+    margin-left: auto;
+}
+
+.row {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    align-items: center;
+}
+
+.library-page {
+    gap: 14px;
+}
+
+.library-toolbar {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    gap: 12px;
+    align-items: center;
+}
+
+.library-tools {
+    display: flex;
+    gap: 4px;
+    align-items: center;
+}
+
+.playlists-page {
+    gap: 16px;
+}
+
+.playlists-toolbar {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 12px;
+    align-items: center;
+    justify-content: space-between;
+}
+
+.playlists-toolbar h1 {
+    margin: 0;
+}
+
+.playlist-index {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+}
+
+.playlist-index-row {
+    appearance: none;
+    border: 1px solid var(--border-strong);
+    background: transparent;
+    color: var(--fg);
+    padding: 8px 12px;
+    border-radius: var(--dc-radius-sm, 8px);
+    cursor: pointer;
+    font: inherit;
+}
+
+.playlist-index-row:hover,
+.playlist-index-row:focus-visible {
+    border-color: var(--accent);
+    color: var(--accent-ink);
+    outline: none;
+}
+
+.playlist-index-row[aria-current="true"] {
+    border-color: var(--accent);
+    background: color-mix(in srgb, var(--accent) 14%, transparent);
+    color: var(--accent-ink);
+}
+
+.playlist-detail {
+    display: grid;
+    gap: 12px;
+}
+
+.playlist-detail h2 {
+    margin: 0;
+    font-size: var(--dc-text-lg, 1.125rem);
+}
+
+.playlist-visibility {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    align-items: center;
+}
+
+.library-search {
+    width: 100%;
+    min-width: 0;
+    padding: 9px 12px;
+}
+
+.library-drop {
+    padding: 10px 12px;
+    border: 1px dashed var(--border-strong);
+    border-radius: var(--dc-radius-md);
+    background: transparent;
+    color: var(--fg-dim);
+    text-align: center;
+    cursor: pointer;
+}
+
+.library-drop:hover,
+.library-drop.hot {
+    border-color: var(--accent);
+    color: var(--accent-ink);
+}
+
+.library-status:empty {
+    display: none;
+}
+
+#dashbase-upload-tray {
+    position: fixed;
+    right: 16px;
+    bottom: 16px;
+    z-index: 120;
+    display: flex;
+    flex-direction: column;
+    gap: 0;
+    width: min(360px, calc(100vw - 24px));
+    max-height: min(420px, calc(100vh - 80px));
+    overflow: hidden;
+    border: 1px solid var(--border-strong);
+    border-radius: var(--dc-radius-md);
+    background: var(--bg-elev);
+    box-shadow: var(--dc-shadow-md, 0 8px 28px rgb(0 0 0 / 28%));
+    color: var(--fg);
+}
+
+.dashbase-upload-tray-head {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    padding: 10px 10px 10px 12px;
+    border-bottom: 1px solid var(--border);
+}
+
+.dashbase-upload-tray.is-collapsed .dashbase-upload-tray-head {
+    border-bottom: 0;
+}
+
+.dashbase-upload-tray-head strong {
+    flex: 1;
+    min-width: 0;
+    font-size: var(--dc-text-sm);
+    font-weight: 600;
+}
+
+.dashbase-upload-tray-icon {
+    flex: 0 0 auto;
+    width: 28px;
+    height: 28px;
+    padding: 0;
+    border: 0;
+    border-radius: var(--dc-radius-sm);
+    background: transparent;
+    color: var(--fg-dim);
+    cursor: pointer;
+}
+
+.dashbase-upload-tray-icon:hover:not(:disabled) {
+    background: var(--bg-hover);
+    color: var(--fg);
+}
+
+.dashbase-upload-tray-icon:disabled {
+    opacity: 0.35;
+    cursor: default;
+}
+
+.dashbase-upload-tray-body {
+    display: grid;
+    gap: 10px;
+    padding: 10px 12px;
+    overflow: auto;
+}
+
+.dashbase-upload-tray-row {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 2px 8px;
+    align-items: baseline;
+}
+
+.dashbase-upload-tray-name {
+    min-width: 0;
+    overflow: hidden;
+    color: var(--fg);
+    font-size: var(--dc-text-sm);
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.dashbase-upload-tray-meta {
+    color: var(--fg-mute);
+    font-size: var(--dc-text-xs, 12px);
+}
+
+.dashbase-upload-tray-row[data-status="failed"] .dashbase-upload-tray-meta {
+    color: var(--danger, #e35);
+}
+
+.dashbase-upload-tray-row[data-status="done"] .dashbase-upload-tray-meta {
+    color: var(--accent-ink);
+}
+
+.dashbase-upload-tray-bar {
+    grid-column: 1 / -1;
+    height: 4px;
+    overflow: hidden;
+    border-radius: 999px;
+    background: var(--bg-hover);
+}
+
+.dashbase-upload-tray-bar > i {
+    display: block;
+    height: 100%;
+    background: var(--accent);
+}
+
+.dashbase-upload-tray-row[data-status="failed"] .dashbase-upload-tray-bar > i {
+    background: var(--danger, #e35);
+}
+
+.dashbase-upload-tray-row small {
+    grid-column: 1 / -1;
+    color: var(--fg-mute);
+    font-size: var(--dc-text-xs, 12px);
+}
+
+.dashbase-upload-tray-foot {
+    display: flex;
+    justify-content: flex-end;
+    padding: 0 12px 12px;
+}
+
+.media-groups {
+    display: grid;
+    gap: 18px;
+}
+
+.media-month,
+.media-day {
+    display: grid;
+    gap: 10px;
+}
+
+.media-month.is-collapsed > .media-month-body,
+.media-day.is-collapsed > .media-grid,
+.media-day.is-collapsed > .media-list {
+    display: none;
+}
+
+.media-group-toggle {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    width: 100%;
+    min-height: 30px;
+    padding: 0;
+    border: 0;
+    background: transparent;
+    color: var(--fg);
+    text-align: left;
+    cursor: pointer;
+}
+
+.media-group-toggle:hover {
+    color: var(--accent-ink);
+}
+
+.media-group-toggle:focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 2px;
+}
+
+.media-group-caret {
+    flex: 0 0 auto;
+    transition: transform var(--dc-dur-fast, 120ms) var(--dc-ease, ease);
+}
+
+.media-month.is-collapsed > .media-group-toggle .media-group-caret,
+.media-day.is-collapsed > .media-group-toggle .media-group-caret {
+    transform: rotate(-90deg);
+}
+
+.media-group-label {
+    font-family: var(--dc-font-heavy);
+    font-size: var(--dc-text-xs);
+    font-weight: 800;
+    letter-spacing: var(--dc-tracking-caps);
+    text-transform: uppercase;
+    color: var(--accent-ink);
+}
+
+.media-day .media-group-label {
+    font-family: var(--dc-font-ui, var(--dc-font-body));
+    font-size: var(--dc-text-sm);
+    font-weight: 600;
+    letter-spacing: 0;
+    text-transform: none;
+    color: var(--fg);
+}
+
+.media-group-detail {
+    color: var(--fg-mute);
+    font-size: var(--dc-text-xs);
+}
+
+.media-group-count {
+    margin-left: auto;
+    color: var(--fg-mute);
+    font-size: var(--dc-text-xs);
+    font-variant-numeric: tabular-nums;
+}
+
+.media-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
+    gap: 14px;
+}
+
+.media-list {
+    display: grid;
+    gap: 10px;
+}
+
+.media-card {
+    position: relative;
+    overflow: hidden;
+    border: 1px solid var(--border);
+    border-radius: var(--dc-radius-md);
+    background: var(--bg);
+}
+
+.media-card:hover,
+.media-card:focus-within {
+    border-color: var(--accent);
+}
+
+.media-thumb {
+    position: relative;
+    display: block;
+    overflow: hidden;
+    aspect-ratio: 16 / 9;
+    background: var(--bg);
+    cursor: pointer;
+}
+
+.media-thumb:focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 2px;
+}
+
+.media-card img,
+.poster-fallback {
+    display: block;
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    background: var(--bg);
+}
+
+.poster-fallback {
+    display: grid;
+    place-items: center;
+    color: var(--accent);
+    font-family: var(--dc-font-brand);
+    aspect-ratio: auto;
+}
+
+.media-chips {
+    position: absolute;
+    top: 8px;
+    left: 8px;
+    right: 8px;
+    z-index: 2;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    justify-content: space-between;
+    pointer-events: none;
+}
+
+.media-chip {
+    padding: 2px 6px;
+    border-radius: var(--dc-radius-xs);
+    background: color-mix(in srgb, var(--bg) 78%, transparent);
+    color: var(--fg);
+    font-size: var(--dc-text-2xs);
+    font-variant-numeric: tabular-nums;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+}
+
+.media-duration {
+    margin-left: auto;
+}
+
+.media-copy {
+    position: absolute;
+    right: 0;
+    bottom: 0;
+    left: 0;
+    z-index: 2;
+    display: grid;
+    gap: 2px;
+    padding: 28px 10px 10px;
+    background: linear-gradient(180deg, transparent, color-mix(in srgb, var(--bg) 92%, transparent));
+    pointer-events: none;
+}
+
+.media-copy h3,
+.media-copy p {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.media-copy h3 {
+    margin: 0;
+    color: var(--fg);
+    font-family: var(--dc-font-ui, var(--dc-font-body));
+    font-size: var(--dc-text-sm);
+    font-weight: 600;
+    letter-spacing: 0;
+    text-transform: none;
+}
+
+.media-copy p {
+    margin: 0;
+    color: var(--fg-mute);
+    font-size: var(--dc-text-2xs);
+}
+
+.media-actions {
+    position: absolute;
+    top: 8px;
+    right: 8px;
+    z-index: 3;
+    display: flex;
+    gap: 4px;
+    opacity: 0;
+    transition: opacity var(--dc-dur-fast, 120ms) var(--dc-ease, ease);
+}
+
+.media-card:hover .media-actions,
+.media-card:focus-within .media-actions {
+    opacity: 1;
+}
+
+@media (hover: none) {
+    .media-actions {
+        opacity: 1;
+    }
+}
+
+#dashbase-platform .icon-action {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: var(--dc-iconbtn);
+    height: var(--dc-iconbtn);
+    padding: 0;
+    border: 1px solid var(--border);
+    border-radius: var(--dc-radius-sm);
+    background: color-mix(in srgb, var(--bg-elev) 88%, transparent);
+    color: var(--fg);
+    cursor: pointer;
+}
+
+#dashbase-platform .icon-action:hover {
+    border-color: var(--accent);
+    color: var(--accent-ink);
+    background: var(--bg-elev);
+}
+
+#dashbase-platform .icon-action:focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 2px;
+}
+
+.media-edit {
+    display: grid;
+    gap: 8px;
+    padding: 10px;
+    border-top: 1px solid var(--border);
+    background: var(--bg-elev-2);
+}
+
+.media-edit textarea,
+.media-edit input {
+    width: 100%;
+    box-sizing: border-box;
+}
+
+.media-card--list .media-thumb {
+    display: grid;
+    grid-template-columns: 180px minmax(0, 1fr) auto;
+    align-items: stretch;
+    aspect-ratio: auto;
+    min-height: 96px;
+    cursor: pointer;
+}
+
+.media-card--list .media-thumb > img,
+.media-card--list .media-thumb > .poster-fallback {
+    width: 180px;
+    height: 100%;
+    min-height: 96px;
+    aspect-ratio: 16 / 9;
+}
+
+.media-card--list .media-chips {
+    left: 8px;
+    right: auto;
+    width: 164px;
+}
+
+.media-card--list .media-copy {
+    position: static;
+    padding: 12px 14px;
+    background: transparent;
+    pointer-events: none;
+}
+
+.media-card--list .media-copy h3,
+.media-card--list .media-copy p {
+    white-space: normal;
+}
+
+.media-card--list .media-actions {
+    position: static;
+    align-self: center;
+    padding-right: 10px;
+    opacity: 1;
+}
+
+#dashbase-platform .button,
+#dashbase-platform button.button,
+#dashbase-platform a.button {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    border: 1px solid var(--border-strong);
+    border-radius: var(--dc-radius-sm);
+    padding: 4px 10px;
+    min-height: 28px;
+    background: transparent;
+    color: var(--fg);
+    font-size: var(--dc-text-xs);
+    font-weight: 600;
+    text-decoration: none;
+    cursor: pointer;
+}
+
+#dashbase-platform .button:hover {
+    background: var(--bg-hover);
+    border-color: var(--accent);
+    color: var(--accent-ink);
+}
+
+#dashbase-platform .button:focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 2px;
+}
+
+.drop {
+    padding: 18px;
+    border: 1px dashed var(--border-strong);
+    border-radius: var(--dc-radius-md);
+    background: var(--bg-elev-2);
+    color: var(--fg-dim);
+    text-align: center;
+    cursor: pointer;
+}
+
+.drop:hover,
+.drop.hot {
+    border-color: var(--accent);
+    color: var(--accent-ink);
+}
+
+.auth {
+    width: min(420px, calc(100% - 32px));
+    margin: 12vh auto;
+    padding: 24px;
+    display: grid;
+    gap: 12px;
+    background: var(--bg-elev-2);
+    border: 1px solid var(--border);
+    border-radius: var(--dc-radius-md);
+}
+
+label {
+    display: grid;
+    gap: 6px;
+    font-size: var(--dc-text-sm);
+}
+
+.text-link {
+    color: var(--accent-ink);
+    text-underline-offset: 2px;
+}
+
+video {
+    width: 100%;
+    border-radius: var(--dc-radius-md);
+    background: black;
+}
+
+.main:has(.map-page) {
+    display: flex;
+    flex: 1;
+    padding: 0;
+    overflow: hidden;
+}
+
+.page.map-page {
+    position: relative;
+    display: block;
+    flex: 1;
+    min-height: 0;
+    height: 100%;
+}
+
+.route-map {
+    position: absolute;
+    inset: 0;
+    background: var(--bg);
+}
+
+.route-map-canvas {
+    position: absolute;
+    inset: 0;
+}
+
+#dashbase-platform .map-control-btn {
+    color: var(--fg);
+}
+
+#dashbase-platform .map-control-btn:hover {
+    color: var(--accent-ink);
+}
+
+#dashbase-platform .trip-map-counter {
+    color: var(--fg);
+    cursor: default;
+}
+
+.field {
+    display: grid;
+    gap: 4px;
+    margin-top: 8px;
+}
+
+.field textarea,
+.field input {
+    width: 100%;
+    box-sizing: border-box;
+}
+
+.activity {
+    margin: 0;
+    padding-left: 18px;
+    color: var(--fg-mute);
+}
+
+@media (max-width: 767px), (max-height: 500px) and (orientation: landscape) {
+    #dashbase-platform {
+        top: var(--dc-topbar-h-mobile);
+    }
+}
+
+@media (max-width: 800px) {
+    #dashbase-platform {
+        overflow: auto;
+    }
+    .main {
+        padding: 16px;
+    }
+    .toolbar input {
+        margin-left: 0;
+        width: 100%;
+    }
+    .library-toolbar {
+        grid-template-columns: 1fr auto;
+    }
+    .library-toolbar h1 {
+        grid-column: 1 / -1;
+    }
+    .media-card--list .media-thumb {
+        grid-template-columns: 132px minmax(0, 1fr);
+    }
+    .media-card--list .media-thumb > img,
+    .media-card--list .media-thumb > .poster-fallback {
+        width: 132px;
+    }
+    .media-card--list .media-actions {
+        grid-column: 2;
+        justify-content: flex-end;
+        padding: 0 10px 10px;
+    }
+}
+
+.dashbase-storage-path-overlay {
+    position: fixed;
+    inset: 0;
+    z-index: 12000;
+    display: grid;
+    place-items: center;
+    padding: 24px;
+    background: color-mix(in srgb, var(--bg) 35%, transparent);
+    backdrop-filter: blur(2px);
+}
+
+.dashbase-storage-path-panel {
+    width: min(440px, 100%);
+    padding: 20px;
+    border: 1px solid var(--border-strong);
+    border-radius: var(--dc-radius-md, 12px);
+    background: var(--bg-elev-2);
+    color: var(--fg);
+    box-shadow: 0 16px 48px color-mix(in srgb, #000 28%, transparent);
+}
+
+.dashbase-storage-path-panel h2 {
+    margin: 0 0 8px;
+    font-size: var(--dc-text-lg, 1.125rem);
+}
+
+.dashbase-storage-path-panel p {
+    margin: 0 0 12px;
+    color: var(--fg-mute);
+    font-size: var(--dc-text-sm, 0.875rem);
+    line-height: 1.4;
+}
+
+.dashbase-storage-path-panel input {
+    margin-bottom: 12px;
+}
+
+.dashbase-storage-path-error {
+    color: var(--danger, #c44) !important;
+}
+
+.dashbase-storage-path-status {
+    margin: 0 0 12px;
+    color: var(--fg-mute);
+    font-size: var(--dc-text-sm, 0.875rem);
+    line-height: 1.4;
+}
+
+.dashbase-storage-path-actions {
+    display: flex;
+    justify-content: flex-end;
+    gap: 8px;
+}
+
+.dashbase-storage-path-help {
+    margin: 0 0 12px;
+    border: 1px solid var(--border-strong);
+    border-radius: var(--dc-radius-sm, 8px);
+    background: color-mix(in srgb, var(--bg) 70%, var(--bg-elev-2));
+}
+
+.dashbase-storage-path-help > summary {
+    cursor: pointer;
+    list-style: none;
+    padding: 10px 12px;
+    font-size: var(--dc-text-sm, 0.875rem);
+    font-weight: 600;
+    color: var(--fg);
+}
+
+.dashbase-storage-path-help > summary::-webkit-details-marker {
+    display: none;
+}
+
+.dashbase-storage-path-help > summary::before {
+    content: "+ ";
+    color: var(--fg-mute);
+}
+
+.dashbase-storage-path-help[open] > summary::before {
+    content: "- ";
+}
+
+.dashbase-storage-path-help-body {
+    padding: 0 12px 12px;
+    display: grid;
+    gap: 8px;
+}
+
+.dashbase-storage-path-help-body p,
+#settings-account-body .dashbase-storage-path-help-body p,
+#settings-storage-body .dashbase-storage-path-help-body p {
+    margin: 0;
+    color: var(--fg-mute);
+    font-size: var(--dc-text-sm, 0.875rem);
+    line-height: 1.45;
+}
+
+.dashbase-storage-path-panel {
+    width: min(520px, 100%);
+    max-height: min(90vh, 720px);
+    overflow: auto;
+}
+
+#settings-account-body .dashbase-storage-path-help,
+#settings-storage-body .dashbase-storage-path-help {
+    width: 100%;
+}
+
+#settings-storage-body p {
+    margin: 0;
+    color: var(--fg-mute);
+    font-size: var(--dc-text-sm, 0.875rem);
+    line-height: 1.45;
+}
+
+#settings-storage-body label {
+    display: grid;
+    gap: 6px;
+}

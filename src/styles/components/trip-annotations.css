@@ -1,0 +1,367 @@
+/* Trip annotation surfaces: the star/pencil pair in the card's top-left
+   corner, the note line under the header, and the name/note editor fields. */
+
+.trip-card-actions {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    flex-shrink: 0;
+}
+
+/* Same disc as the chevron in the opposite corner: the top of a hero preview
+   carries no gradient, so a bare icon would sit on whatever the frame shows. */
+.trip-card-action {
+    position: relative;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 26px;
+    height: 26px;
+    padding: 0;
+    background: rgba(0, 0, 0, 0.45);
+    border: 1px solid rgba(255, 255, 255, 0.2);
+    border-radius: 50%;
+    color: var(--dc-white);
+    cursor: pointer;
+    transition: background var(--dc-dur-fast) var(--dc-ease);
+}
+.trip-header:not(.has-preview) .trip-card-action {
+    background: var(--bg-elev);
+    border-color: var(--border);
+    color: var(--fg);
+}
+
+.trip-card-action:hover {
+    background: rgba(0, 0, 0, 0.7);
+}
+/* Hover moves the disc, not the icon color: recoloring would fight the gold of
+   a favorited star for the one button where it matters most. */
+.trip-header:not(.has-preview) .trip-card-action:hover {
+    background: var(--bg-hover);
+}
+
+/* Touch: 26px is a guaranteed miss next to the play-trip header. Grow only the
+   tap area via a pseudo-element (same trick as the corner badges in
+   sidebar.css) - a bigger button box would crowd the chips beside it. Upward
+   reach stops at the 6px corner inset: the header clips overflow, so anything
+   past the card edge is dead area. Each zone is biased away from its neighbour
+   (star grows left, pencil right) so the two do not overlap across the gap. */
+@media (pointer: coarse) {
+    .trip-card-action::before {
+        content: "";
+        position: absolute;
+        inset: -6px -2px -14px -2px;
+    }
+    .trip-fav::before {
+        left: -6px;
+    }
+    .trip-edit::before {
+        right: -6px;
+    }
+}
+
+.trip-card-action:focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: -2px;
+}
+
+/* Filled golden star for a favorited trip - readable at 14px where a stroke
+   color change alone is not. Specific enough to outrank the no-preview icon
+   color above, which would otherwise repaint the star on a placeholder card. */
+.trip-header .trip-card-action.trip-fav.is-on {
+    color: var(--warn);
+}
+.trip-fav.is-on svg {
+    fill: currentColor;
+}
+
+.trip-note {
+    padding: var(--dc-space-1) var(--dc-space-2);
+    color: var(--fg-dim);
+    font-size: var(--dc-text-sm);
+    line-height: var(--dc-leading-normal);
+    /* A long note must not dwarf the card; full text in the tooltip. */
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+    overflow-wrap: anywhere;
+}
+
+.trip-meta-field {
+    display: flex;
+    flex-direction: column;
+    gap: var(--dc-space-1);
+    margin-bottom: var(--dc-space-3);
+    font-size: var(--dc-text-sm);
+    color: var(--fg-dim);
+}
+
+/* Where-the-data-lives line under the editor fields, with a persistent backup
+   entry when this folder does not have a trip-data file connected yet. */
+.annotation-storage {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: var(--dc-space-1) var(--dc-space-3);
+    margin: 0 0 var(--dc-space-3);
+}
+.annotation-storage-hint {
+    margin: 0;
+    font-size: var(--dc-text-xs);
+    color: var(--fg-mute);
+}
+.annotation-storage-action {
+    padding: 0;
+    border: 0;
+    background: transparent;
+    color: var(--accent-ink);
+    cursor: pointer;
+    font: inherit;
+    font-size: var(--dc-text-xs);
+}
+.annotation-storage-action:hover {
+    color: var(--accent-ink);
+    text-decoration: underline;
+}
+.annotation-storage-action:focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 2px;
+}
+.annotation-storage-action:disabled {
+    color: var(--fg-mute);
+    cursor: wait;
+}
+.annotation-storage-action[hidden] {
+    display: none;
+}
+
+.trip-meta-field input,
+.trip-meta-field textarea {
+    min-width: 0;
+    font: inherit;
+    color: var(--fg);
+    background: var(--bg);
+    border: 1px solid var(--border);
+    border-radius: var(--dc-radius-sm);
+    padding: var(--dc-space-1) var(--dc-space-2);
+    resize: vertical;
+}
+
+.trip-meta-field input:focus-visible,
+.trip-meta-field textarea:focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: -1px;
+}
+
+/* Delete sits apart from cancel/save; red on hover signals the destructive
+   action without shouting in the idle state. */
+.marker-modal-delete {
+    margin-right: auto;
+}
+.marker-modal-delete:hover {
+    color: var(--err-ink);
+    border-color: var(--err);
+}
+
+/* --- Marker list ---------------------------------------------------------- */
+
+.marker-list {
+    list-style: none;
+    margin: 0 0 var(--dc-space-3);
+    padding: 0;
+    display: flex;
+    flex-direction: column;
+    gap: var(--dc-space-1);
+    /* A long trip can carry dozens of markers - scroll the list, not the page
+       behind the modal. */
+    max-height: 50vh;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+}
+
+.marker-list-row {
+    display: flex;
+    align-items: center;
+    gap: var(--dc-space-2);
+}
+
+.marker-list-seek {
+    flex-shrink: 0;
+    font: inherit;
+    font-size: var(--dc-text-sm);
+    color: var(--fg-dim);
+    background: transparent;
+    border: 1px solid transparent;
+    border-radius: var(--dc-radius-sm);
+    padding: var(--dc-space-1) var(--dc-space-2);
+    cursor: pointer;
+}
+
+.marker-list-seek:hover {
+    color: var(--fg);
+    border-color: var(--border);
+}
+
+.marker-list-text {
+    flex: 1;
+    min-width: 0;
+    font: inherit;
+    font-size: var(--dc-text-sm);
+    color: var(--fg);
+    background: var(--bg);
+    border: 1px solid var(--border);
+    border-radius: var(--dc-radius-sm);
+    padding: var(--dc-space-1) var(--dc-space-2);
+}
+
+.marker-list-delete {
+    flex-shrink: 0;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 28px;
+    height: 28px;
+    line-height: 1;
+    color: var(--fg-mute);
+    background: transparent;
+    border: none;
+    border-radius: var(--dc-radius-sm);
+    cursor: pointer;
+}
+
+.marker-list-delete:hover {
+    color: var(--err-ink);
+    background: rgba(128, 128, 128, 0.25);
+}
+
+.marker-list-seek:focus-visible,
+.marker-list-text:focus-visible,
+.marker-list-delete:focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: -1px;
+}
+
+.marker-list-empty {
+    margin: 0 0 var(--dc-space-3);
+    color: var(--fg-dim);
+    font-size: var(--dc-text-sm);
+}
+
+@media (pointer: coarse) {
+    .trip-meta-field input,
+    .trip-meta-field textarea,
+    .marker-list-text {
+        font-size: var(--dc-text-lg);
+        min-height: 44px;
+    }
+
+    .marker-list-seek,
+    .marker-list-delete,
+    .annotation-storage-action {
+        min-height: 44px;
+    }
+
+    .marker-list-delete {
+        width: 44px;
+    }
+}
+
+/* --- Timeline marker pins ------------------------------------------------ */
+
+/* Overlay layer over the viewport-mapped timeline rows (ruler + chart), same
+   coordinate space as the playhead. The whole-trip row on top is excluded. */
+.timeline-markers {
+    position: absolute;
+    inset: var(--chart-zoom-row-h) 0 0;
+    pointer-events: none;
+    z-index: 3;
+}
+
+/* One pin: an inert full-height wrapper draws the hairline; only the flag
+   head is a button. A full-height interactive column would sit over the
+   chart and steal its drag-select and playhead drags. */
+.timeline-marker {
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    width: 12px;
+    transform: translateX(-50%);
+    pointer-events: none;
+}
+
+.timeline-marker::before {
+    content: "";
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    left: 50%;
+    width: 1px;
+    background: var(--accent);
+    opacity: 0.45;
+}
+
+.timeline-marker-hit {
+    position: absolute;
+    /* In the ruler row, at the top of the layer: the whole-trip row above is
+       outside the layer, so the flag never sits on its seek surface. */
+    top: 0;
+    left: 50%;
+    transform: translateX(-50%);
+    width: 14px;
+    height: 14px;
+    pointer-events: auto;
+    background: transparent;
+    border: none;
+    padding: 0;
+    cursor: pointer;
+}
+
+.timeline-marker-hit::after {
+    content: "";
+    position: absolute;
+    top: 0;
+    left: 50%;
+    transform: translateX(-50%);
+    width: 8px;
+    height: 9px;
+    background: var(--accent);
+    /* Bookmark/flag silhouette. */
+    clip-path: polygon(0 0, 100% 0, 100% 100%, 50% 68%, 0 100%);
+}
+
+.timeline-marker:has(.timeline-marker-hit:hover)::before {
+    opacity: 0.9;
+}
+
+.timeline-marker-hit:focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: -2px;
+}
+
+@media (pointer: coarse) {
+    .timeline-marker-hit {
+        width: 22px;
+        height: 20px;
+    }
+    /* Grow the TAP zone past the visible flag to the 24px floor without growing
+       the flag itself (the trick the trip-card actions use): a wider button
+       would push its neighbour's pin off its own moment. Downward only - the
+       seek scrubber sits directly ABOVE the flag row, and reaching up would
+       steal its grab at the marker's moment. */
+    .timeline-marker-hit::before {
+        content: "";
+        position: absolute;
+        inset: 0 -3px -4px;
+    }
+}
+
+/* Forced colors drop backgrounds, which are all a note's line and flag on the
+   timeline are drawn with. */
+@media (forced-colors: active) {
+    .timeline-marker::before,
+    .timeline-marker-hit::after {
+        background: Highlight;
+    }
+}

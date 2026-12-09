@@ -1,0 +1,637 @@
+/* =========================================================================
+   MAP OF ALL TRIPS (src/ui/trip-map.ts)
+   Fills the empty viewer instead of the placeholder card while the
+   preference is on, or covers an open trip on demand. Corner controls reuse
+   the trip map's control buttons.
+   ========================================================================= */
+.trip-map-state {
+    position: relative;
+    flex: 1;
+    display: none;
+    min-height: 0;
+    overflow: hidden;
+    background: var(--bg);
+}
+/* A trip being prepared owns the viewer: the map stays mounted but hidden. */
+.viewer.empty.has-trip-map:not(.preparing) .trip-map-state {
+    display: block;
+}
+/* Over an open trip the player stays laid out underneath, paused and inert.
+   The viewer's container type makes it its own stacking context, so this
+   only has to clear the player's layers; its transient menus close on the
+   click that brought the map up. */
+.viewer.has-trip-map-over-trip:not(.preparing) .trip-map-state {
+    display: block;
+    position: absolute;
+    inset: 0;
+    z-index: var(--dc-z-drawer);
+}
+.viewer.empty.has-trip-map .empty-state {
+    display: none;
+}
+/* A programmatic focus target after the card's "show" button disappears. */
+.trip-map-state:focus {
+    outline: none;
+}
+
+/* Two classes: MapLibre's own .maplibregl-map makes the container relative,
+   which would collapse it to no height. */
+.trip-map-state > .trip-map-canvas {
+    position: absolute;
+    inset: 0;
+}
+
+.trip-map-corner {
+    position: absolute;
+    top: 12px;
+    z-index: 3;
+    display: flex;
+    align-items: flex-start;
+    gap: 6px;
+}
+/* The counter with its panel underneath. */
+.trip-map-corner--start {
+    left: 12px;
+    flex-direction: column;
+}
+.trip-map-corner--end {
+    right: 12px;
+}
+
+.trip-map-counter {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    height: var(--dc-iconbtn);
+    padding: 0 11px;
+    border: 1px solid var(--border);
+    border-radius: var(--dc-radius-pill);
+    background: var(--bg-elev);
+    box-shadow: var(--dc-shadow-card);
+    color: var(--fg);
+    font-family: var(--dc-font-body);
+    font-size: var(--dc-text-sm);
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+    cursor: pointer;
+}
+.trip-map-counter[hidden] {
+    display: none;
+}
+.trip-map-counter:hover:not(:disabled) {
+    border-color: var(--border-strong);
+}
+.trip-map-counter:focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 2px;
+}
+/* Nothing to open: the counter is only a status. */
+.trip-map-counter:disabled {
+    cursor: default;
+}
+
+.trip-map-read-panel {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 8px;
+    width: 270px;
+    max-width: calc(100vw - 48px);
+    padding: 10px 12px;
+    border: 1px solid var(--border);
+    border-radius: var(--dc-radius-md);
+    background: var(--bg-elev);
+    box-shadow: var(--dc-shadow-popup);
+    color: var(--fg-dim);
+    font-size: var(--dc-text-sm);
+    line-height: var(--dc-leading-snug);
+}
+.trip-map-read-panel[hidden],
+.trip-map-read-panel p[hidden] {
+    display: none;
+}
+.trip-map-read-panel p {
+    margin: 0;
+}
+/* Some trips have no route on the map yet or at all. */
+.trip-map-counter.has-untracked::before {
+    content: "";
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    background: var(--warn-ink);
+}
+/* While recordings are read: the text over a thin progress line. */
+.trip-map-counter.is-reading {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 5px;
+    height: auto;
+    padding: 7px 11px 8px;
+    border-radius: var(--dc-radius-md);
+}
+.trip-map-counter__bar {
+    height: 3px;
+    overflow: hidden;
+    border-radius: 2px;
+    background: var(--border);
+}
+.trip-map-counter__bar[hidden] {
+    display: none;
+}
+.trip-map-counter__fill {
+    display: block;
+    height: 100%;
+    background: var(--accent);
+    transform-origin: left;
+    transition: transform var(--dc-dur-base) var(--dc-ease);
+}
+
+/* "Show all" while the camera follows arriving tracks: the same pressed look
+   as the other map toggles (.map-control-btn.active). */
+.trip-map-state .map-control-btn[aria-pressed="true"] {
+    background: var(--accent);
+    color: var(--dc-black);
+    border-color: var(--accent);
+}
+.trip-map-state .map-control-btn[aria-pressed="true"]:hover {
+    background: var(--accent-hot);
+    color: var(--dc-black);
+}
+
+.trip-map-zoom {
+    display: flex;
+    flex-direction: column;
+}
+.trip-map-zoom .map-control-btn:first-child {
+    border-bottom-left-radius: 0;
+    border-bottom-right-radius: 0;
+}
+.trip-map-zoom .map-control-btn:last-child {
+    border-top: 0;
+    border-top-left-radius: 0;
+    border-top-right-radius: 0;
+}
+
+/* The top edge belongs to the corner controls. */
+.trip-map-style-error {
+    top: auto;
+    bottom: 40px;
+}
+
+/* Trips too small to read at this zoom, folded into one counted dot. Drawn in
+   the route colours so a dot reads as "more routes here". */
+.trip-map-dot {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: var(--trip-map-dot-size);
+    height: var(--trip-map-dot-size);
+    padding: 0;
+    border: 1.2px solid var(--dc-track-outline);
+    border-radius: 50%;
+    background: var(--dc-track-corridor);
+    box-shadow: 0 0 0 1.5px var(--dc-track-halo);
+    color: var(--dc-track-outline);
+    /* px: the count must fit the dot, a map mark of fixed size. */
+    font: 700 10.5px / 1 var(--dc-font-body);
+    font-variant-numeric: tabular-nums;
+    cursor: pointer;
+}
+.trip-map-dot:focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 2px;
+}
+
+/* The user's trip markers: a blue disc with a white bookmark, above the
+   folded-trip dots. */
+.trip-map-user-marker {
+    z-index: 1;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 18px;
+    height: 18px;
+    padding: 0;
+    border: 2px solid var(--bg-elev);
+    border-radius: 50%;
+    background: var(--dc-trip-map-marker);
+    box-shadow: var(--dc-shadow-card);
+    color: var(--dc-white);
+    cursor: pointer;
+}
+.trip-map-user-marker:focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 2px;
+}
+
+/* The card sits over the markers and dots, which lift themselves above the
+   canvas; otherwise a neighbouring marker covers the card and takes its taps. */
+.trip-map-state .maplibregl-popup {
+    z-index: 2;
+}
+/* A marker's card (MapLibre popup with the shared .ez-popup look). */
+.trip-map-marker-card {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 6px;
+    width: 232px;
+    color: var(--fg-dim);
+    font-size: var(--dc-text-xs);
+}
+.trip-map-marker-card strong {
+    color: var(--fg);
+    font-size: var(--dc-text-sm);
+    font-weight: 600;
+    overflow-wrap: anywhere;
+}
+.trip-map-marker-card p {
+    margin: 0;
+    font-variant-numeric: tabular-nums;
+}
+
+/* Search-bar toggle. */
+.trip-map-toggle[aria-pressed="true"] {
+    border-color: var(--accent);
+    color: var(--accent-ink);
+}
+.trip-map-toggle[hidden] {
+    display: none;
+}
+/* Export owns the open trip's viewer. */
+.trip-map-toggle:disabled {
+    border-color: var(--border);
+    color: var(--fg-dim);
+    opacity: 0.3;
+    cursor: default;
+}
+
+.empty-state-map {
+    display: block;
+    margin-top: var(--dc-space-4);
+}
+
+/* "Click a road" hint while no place is chosen. */
+.trip-map-hint {
+    position: absolute;
+    left: 50%;
+    bottom: 40px;
+    z-index: 2;
+    max-width: calc(100% - 24px);
+    padding: 5px 13px;
+    border-radius: var(--dc-radius-pill);
+    background: color-mix(in srgb, var(--fg) 88%, transparent);
+    color: var(--bg);
+    font-family: var(--dc-font-body);
+    font-size: var(--dc-text-sm);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    transform: translateX(-50%);
+    pointer-events: none;
+}
+.trip-map-hint[hidden] {
+    display: none;
+}
+
+/* Pointer probe: the circle a click would choose, positioned from JS. */
+.trip-map-probe {
+    position: absolute;
+    top: 0;
+    left: 0;
+    z-index: 2;
+    width: var(--trip-map-probe-size);
+    height: var(--trip-map-probe-size);
+    border: 1.2px dashed var(--fg);
+    border-radius: 50%;
+    opacity: 0.6;
+    pointer-events: none;
+}
+.trip-map-tip {
+    position: absolute;
+    top: 0;
+    left: 0;
+    z-index: 5;
+    padding: 4px 8px;
+    border-radius: var(--dc-radius-md);
+    background: var(--fg);
+    color: var(--bg);
+    font-family: var(--dc-font-body);
+    font-size: var(--dc-text-xs);
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+    pointer-events: none;
+}
+.trip-map-probe[hidden],
+.trip-map-tip[hidden] {
+    display: none;
+}
+
+/* Radius handle of the chosen place: a MapLibre draggable marker. */
+.trip-map-place-handle {
+    width: 12px;
+    height: 12px;
+    border: 1.6px solid var(--fg);
+    border-radius: 50%;
+    background: var(--bg-elev);
+    cursor: grab;
+}
+/* A larger invisible target than the visible dot. A pseudo-element, not a
+   shadow: MapLibre starts the drag only for a press inside the element's box,
+   and a press on its ::before is a press on the element. */
+.trip-map-place-handle::before {
+    content: "";
+    position: absolute;
+    inset: -6px;
+    border-radius: 50%;
+}
+.maplibregl-marker-dragging .trip-map-place-handle,
+.trip-map-place-handle:active {
+    cursor: grabbing;
+}
+/* Touch: the handle is the only way to change the radius, so it gets the
+   touch floor; a single-trip dot gets at least the 24 px one. The visible
+   sizes stay those of the prototype. */
+@media (pointer: coarse) {
+    .trip-map-place-handle::before {
+        inset: calc((12px - var(--dc-iconbtn-touch)) / 2);
+    }
+    .trip-map-dot::before {
+        content: "";
+        position: absolute;
+        inset: -7px;
+        border-radius: 50%;
+    }
+}
+
+/* The chosen place under the search: what filters the list and how to remove it. */
+.trip-place-bar {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    margin-top: var(--dc-space-1);
+    padding: 3px 4px 3px 8px;
+    border: 1px solid color-mix(in srgb, var(--accent) 55%, var(--border-strong));
+    border-radius: var(--dc-radius-md);
+    background: color-mix(in srgb, var(--accent) 9%, var(--bg-elev));
+    color: var(--fg);
+    font-size: var(--dc-text-sm);
+    font-weight: 600;
+}
+.trip-place-bar[hidden] {
+    display: none;
+}
+.trip-place-bar > svg {
+    flex-shrink: 0;
+    color: var(--accent-ink);
+}
+.trip-place-bar__radius {
+    color: var(--fg-mute);
+    font-size: var(--dc-text-xs);
+    font-weight: 500;
+    font-variant-numeric: tabular-nums;
+}
+.trip-place-bar__clear {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 22px;
+    height: 22px;
+    margin-left: auto;
+    padding: 0;
+    border: 0;
+    border-radius: 50%;
+    background: transparent;
+    color: var(--fg-dim);
+    cursor: pointer;
+}
+.trip-place-bar__clear:hover {
+    background: var(--bg-hover);
+    color: var(--fg);
+}
+.trip-place-bar__clear:focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 1px;
+}
+
+/* Pass times in a trip row under a place filter. Over a card's preview the
+   text sits on the dark scrim, where only the bright accent reads. */
+.trip-meta-pass {
+    color: var(--accent-ink);
+    font-weight: 600;
+}
+.trip-header.has-preview .trip-meta-pass {
+    color: var(--accent);
+}
+
+/* Trips the map filters drop because they have no route. */
+.trip-filter-untracked {
+    flex-basis: 100%;
+    color: var(--fg-mute);
+}
+.trip-filter-untracked[hidden] {
+    display: none;
+}
+
+/* ---- Phones: the map as a tab of the trip list panel (syncPhoneView) ---- */
+.trip-view-tabs {
+    display: flex;
+    gap: 2px;
+    margin-bottom: var(--dc-space-2);
+    padding: 2px;
+    border: 1px solid var(--border);
+    border-radius: var(--dc-radius-md);
+    background: var(--bg);
+}
+.trip-view-tabs[hidden] {
+    display: none;
+}
+.trip-view-tabs__tab {
+    flex: 1;
+    height: 32px;
+    padding: 0;
+    border: 0;
+    border-radius: var(--dc-radius-sm);
+    background: transparent;
+    color: var(--fg-dim);
+    font-family: var(--dc-font-body);
+    font-size: var(--dc-text-sm);
+    font-weight: 600;
+    cursor: pointer;
+}
+.trip-view-tabs__tab[aria-selected="true"] {
+    background: var(--accent);
+    color: var(--accent-contrast);
+}
+.trip-view-tabs__tab:focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 1px;
+}
+
+/* On the map tab the panel stops scrolling as a whole: the head stays, the
+   map takes the rest, and only the sheet's list scrolls. Folder management
+   and the reading status belong to the list tab. */
+.sidebar.is-trip-map-view {
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+}
+.sidebar.is-trip-map-view > .sidebar-sources,
+.sidebar.is-trip-map-view > .trip-analysis-status {
+    display: none;
+}
+/* A landscape phone cannot fit the head and a usable map: the panel scrolls
+   as a whole there, and the map keeps its minimum height below the head. */
+@media (max-height: 500px) and (orientation: landscape) {
+    .sidebar.is-trip-map-view {
+        overflow-y: auto;
+    }
+}
+.trip-map-panel {
+    position: relative;
+    flex: 1;
+    min-height: 240px;
+    /* Edge to edge: cancel the panel's own padding. */
+    margin: 0 calc(-1 * var(--dc-space-3)) calc(-1 * max(var(--dc-space-3), env(safe-area-inset-bottom)))
+        calc(-1 * max(var(--dc-space-3), env(safe-area-inset-left)));
+    overflow: hidden;
+}
+.trip-map-panel[hidden] {
+    display: none;
+}
+.trip-map-panel > .trip-map-state {
+    display: block;
+    position: absolute;
+    inset: 0;
+}
+/* No close button and no bottom hint on the phone: the tab closes the map and
+   the sheet carries the hint. The end corner stacks into a column. */
+.trip-map-panel .trip-map-hint,
+.trip-map-panel #trip-map-close {
+    display: none;
+}
+.trip-map-panel .trip-map-corner--end {
+    flex-direction: column;
+    align-items: flex-end;
+}
+/* Credits and scale stay visible above the sheet (see the ResizeObserver in trip-map.ts). */
+.trip-map-panel .maplibregl-ctrl-bottom-left,
+.trip-map-panel .maplibregl-ctrl-bottom-right {
+    bottom: var(--trip-map-sheet-overlap, 0px);
+}
+.trip-map-panel .trip-map-style-error {
+    top: 52px;
+    bottom: auto;
+}
+
+.trip-map-sheet {
+    position: absolute;
+    right: 0;
+    bottom: 0;
+    left: 0;
+    z-index: 4;
+    display: flex;
+    flex-direction: column;
+    max-height: 52%;
+    padding-bottom: env(safe-area-inset-bottom);
+    border-top: 1px solid var(--border-strong);
+    border-radius: 16px 16px 0 0;
+    background: var(--bg-elev);
+    box-shadow: var(--dc-shadow-popup);
+}
+/* With a chosen place the sheet holds its list at one of three heights that
+   trip-map-sheet.ts sets and the grip and the place bar drag. */
+.trip-map-sheet.has-place {
+    max-height: none;
+}
+.trip-map-sheet__grip {
+    flex: none;
+    display: flex;
+    justify-content: center;
+    padding: 10px 0 6px;
+}
+.trip-map-sheet__grip::before {
+    content: "";
+    width: 36px;
+    height: 4px;
+    border-radius: 2px;
+    background: var(--border-strong);
+}
+/* The hint alone has nowhere to move: no grip that promises a drag. */
+.trip-map-sheet:not(.has-place) > .trip-map-sheet__grip::before {
+    visibility: hidden;
+}
+.trip-map-sheet__head {
+    flex: none;
+    padding: 0 var(--dc-space-3);
+}
+.trip-map-sheet.has-place > .trip-map-sheet__grip,
+.trip-map-sheet.has-place > .trip-map-sheet__head {
+    cursor: grab;
+    touch-action: none;
+    user-select: none;
+    -webkit-user-select: none;
+}
+.trip-map-sheet.is-dragging > .trip-map-sheet__grip,
+.trip-map-sheet.is-dragging > .trip-map-sheet__head {
+    cursor: grabbing;
+}
+.trip-map-sheet.has-place > .trip-map-sheet__head button {
+    cursor: pointer;
+}
+.trip-map-sheet__head:empty {
+    display: none;
+}
+.trip-map-sheet__head > .trip-place-bar {
+    margin: 0 0 var(--dc-space-2);
+}
+.trip-map-sheet__idle {
+    margin: 0;
+    padding: 4px 14px 14px;
+    color: var(--fg-dim);
+    font-size: var(--dc-text-sm);
+}
+.trip-map-sheet__list {
+    flex: 1;
+    min-height: 0;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    padding: 0 var(--dc-space-3) var(--dc-space-3);
+}
+/* Collapsed to its grip and place bar, the list keeps no padding that would
+   show a strip of trips above the bottom inset. */
+.trip-map-sheet[data-snap="collapsed"] .trip-map-sheet__list {
+    padding-bottom: 0;
+}
+.trip-map-sheet__idle[hidden],
+.trip-map-sheet__list[hidden] {
+    display: none;
+}
+/* The sheet's short scroll box needs no sticky date headers. Inside the fixed
+   panel Chromium composited them as an empty black band over the map, well
+   above the sheet. */
+.trip-map-sheet__list .trip-group__header {
+    position: static;
+}
+
+/* Forced colors drop the accent fills of the pressed toggle, the selected view
+   tab and the loading bar, and the grip drawn as a background. */
+@media (forced-colors: active) {
+    .trip-map-state .map-control-btn[aria-pressed="true"],
+    .trip-map-state .map-control-btn[aria-pressed="true"]:hover,
+    .trip-view-tabs__tab[aria-selected="true"] {
+        background: Highlight;
+        color: HighlightText;
+        forced-color-adjust: none;
+    }
+    .trip-map-counter__bar {
+        outline: 1px solid CanvasText;
+    }
+    .trip-map-counter__fill {
+        background: Highlight;
+    }
+    .trip-map-sheet__grip::before {
+        background: CanvasText;
+    }
+}

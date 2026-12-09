@@ -1,0 +1,878 @@
+/* =========================================================================
+   LANDING (body.no-trips - empty state before first ingest)
+   --------------------------------------------------------------------------
+   Layout: product hero, capabilities, privacy, compatibility, folder help
+   and FAQ. It overlays
+   the final app grid while body.no-trips is set. After the first successful
+   ingest landing.ts removes the class and FLIP-animates #landing-cta into
+   #sidebar-cta without changing the grid geometry.
+   ========================================================================= */
+.landing {
+    display: none;
+    position: absolute;
+    inset: 0;
+    z-index: 2;
+    overflow-y: auto;
+    background: var(--bg);
+    color: var(--fg);
+}
+body.no-trips .landing {
+    display: block;
+}
+/* Keep normal-mode boxes in their final grid tracks under the landing. Using
+   visibility preserves geometry while removing paint, focus and a11y; the
+   class change can therefore reveal the app without a layout shift. */
+body.no-trips .sidebar,
+body.no-trips .sidebar-resize,
+body.no-trips .viewer {
+    visibility: hidden;
+}
+
+.landing-inner {
+    max-width: 1440px;
+    margin: 0 auto;
+    padding: var(--dc-space-8) var(--dc-space-7) var(--dc-space-8);
+}
+@media (max-width: 880px) {
+    .landing-inner {
+        padding: var(--dc-space-6) var(--dc-space-4) var(--dc-space-8);
+    }
+}
+@media (max-width: 560px) {
+    .landing-inner {
+        padding: var(--dc-space-6) var(--dc-space-4) var(--dc-space-7);
+    }
+}
+/* Room for the docked CTA pill (.landing-dock): it overlays the viewport
+   bottom edge, and it is up whenever the page is scrolled to the footer.
+   The clearance sits on the footer - the LAST scrollable element of the
+   landing (a sibling of .landing-inner, so inner padding would not help) -
+   letting it scroll fully above the pill. Scoped to .landing: the same
+   footer on SEO pages has no dock. */
+.landing {
+    --landing-dock-clearance: calc(56px + var(--dc-space-4) + env(safe-area-inset-bottom, 0px));
+}
+.landing .site-footer {
+    margin-bottom: var(--landing-dock-clearance);
+}
+
+/* ============================================================
+   HERO - primary action and product preview.
+   ============================================================ */
+.landing-hero {
+    display: grid;
+    grid-template-columns: minmax(0, 0.9fr) minmax(0, 1.2fr);
+    gap: var(--dc-space-7);
+    align-items: center;
+}
+@media (max-width: 880px) {
+    .landing-hero {
+        grid-template-columns: 1fr;
+        gap: var(--dc-space-6);
+    }
+}
+
+.landing-hero-main {
+    display: flex;
+    flex-direction: column;
+    gap: var(--dc-space-5);
+    min-width: 0;
+}
+
+.landing-hero-h1 {
+    font-family: var(--dc-font-body);
+    font-weight: 700;
+    font-size: clamp(1.875rem, 3.25vw, 2.875rem);
+    line-height: 1.15;
+    letter-spacing: var(--dc-tracking-tight);
+    overflow-wrap: break-word;
+    margin: 0;
+    text-wrap: balance;
+    color: var(--fg);
+}
+.landing-hero-h1-hl {
+    color: var(--accent-ink-display);
+}
+
+@media (max-width: 360px) {
+    .landing-hero-h1 {
+        font-size: var(--dc-text-3xl);
+    }
+}
+
+.landing-hero-kicker {
+    font-family: var(--dc-font-body);
+    font-weight: 400;
+    font-size: clamp(1rem, 1.5vw, 1.1875rem);
+    line-height: 1.5;
+    letter-spacing: var(--dc-tracking-normal);
+    color: var(--fg);
+    margin: -6px 0 0 0;
+    text-wrap: balance;
+}
+
+/* Inline links stay recognizable in running text. */
+.landing-brand-link {
+    color: var(--fg);
+    text-decoration: none;
+    border-bottom: 1px dotted var(--border-strong);
+    transition:
+        color var(--dc-dur-fast) var(--dc-ease),
+        border-bottom-color var(--dc-dur-fast) var(--dc-ease);
+}
+.landing-brand-link:hover,
+.landing-brand-link:focus-visible {
+    color: var(--accent-ink);
+    border-bottom-color: var(--accent-ink);
+    outline: none;
+}
+
+/* Pointer/touch copy pairs. Drag-centric strings ("drop the folder here")
+   are meaningless when the primary pointer can't drag a folder onto the page;
+   each such string ships in two variants in the static HTML (each with its
+   own data-i18n key, so the prerender translates both) and this media toggle
+   picks one - no JS, no flash of wrong copy during initialization. */
+.landing-copy-touch {
+    display: none;
+}
+@media (pointer: coarse), (max-width: 767px) {
+    .landing-copy-pointer {
+        display: none;
+    }
+    .landing-copy-touch {
+        display: inline;
+    }
+}
+
+/* ----- Folder action ----- */
+.landing-drop {
+    position: relative;
+    display: grid;
+    grid-template-columns: 1fr;
+    grid-template-areas:
+        "text"
+        "cta"
+        "foot";
+    align-items: center;
+    column-gap: var(--dc-space-4);
+    row-gap: var(--dc-space-3);
+    padding: var(--dc-space-5);
+    background: var(--bg-elev);
+    border: 1px solid var(--border);
+    border-radius: var(--dc-radius-lg);
+    cursor: pointer;
+    transition:
+        border-color var(--dc-dur-slow) var(--dc-ease),
+        background var(--dc-dur-slow) var(--dc-ease);
+}
+.landing-drop:hover,
+.landing-drop:focus-within {
+    border-color: var(--accent);
+    background: var(--bg-elev-2);
+}
+.landing-drop-text {
+    grid-area: text;
+    display: flex;
+    flex-direction: column;
+    gap: var(--dc-space-1);
+    min-width: 0;
+}
+.landing-drop-t1 {
+    font-size: var(--dc-text-base);
+    font-weight: 600;
+    color: var(--fg);
+    display: inline-flex;
+    align-items: center;
+    gap: var(--dc-space-2);
+}
+.landing-drop-folder {
+    color: var(--accent);
+    flex: none;
+}
+.landing-drop-t2 {
+    font-size: var(--dc-text-md);
+    /* --fg-dim, not --fg-mute: this line instructs the page's main action -
+       at mute (1.8:1 on the light theme) it was decoration, not text. */
+    color: var(--fg-dim);
+    line-height: 1.5;
+}
+/* Keep the privacy reassurance readable beside the primary action. */
+.landing-drop-foot {
+    grid-area: foot;
+    display: flex;
+    align-items: center;
+    gap: var(--dc-space-2);
+    margin: 0;
+    padding-top: var(--dc-space-3);
+    border-top: 1px solid var(--border);
+    font-size: var(--dc-text-md);
+    font-weight: 600;
+    color: var(--fg-dim);
+}
+.landing-privacy-icon {
+    flex: none;
+}
+/* Hero CTA = .dc-btn dc-btn--primary (appearance, hover, focus ring, states)
+   plus this hero-size modifier. The FLIP morph into the compact sidebar CTA
+   deep-clones the node, so the .dc-btn classes ride along with the clone. */
+.landing-cta {
+    grid-area: cta;
+    padding: var(--dc-space-3) var(--dc-space-4);
+    font-size: var(--dc-text-base);
+    font-weight: 700;
+    letter-spacing: 0.01em;
+    min-height: 48px;
+    width: 100%;
+    white-space: normal;
+}
+@media (max-width: 880px) {
+    .landing-drop {
+        grid-template-columns: 1fr;
+        grid-template-areas:
+            "text"
+            "cta"
+            "foot";
+        padding: var(--dc-space-4);
+    }
+    .landing-cta {
+        width: 100%;
+    }
+}
+
+/* ----- Capabilities ----- */
+.landing-features {
+    margin: var(--dc-space-7) 0;
+}
+.landing-section-title {
+    margin: 0;
+    font-size: var(--dc-text-2xl);
+    line-height: 1.2;
+    letter-spacing: var(--dc-tracking-tight);
+}
+.landing-caps {
+    list-style: none;
+    margin: var(--dc-space-4) 0 0;
+    padding: 0;
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: var(--dc-space-6) var(--dc-space-7);
+}
+@media (max-width: 880px) {
+    .landing-caps {
+        grid-template-columns: 1fr;
+    }
+}
+.landing-caps li {
+    display: flex;
+    gap: var(--dc-space-3);
+    align-items: flex-start;
+    padding-top: var(--dc-space-5);
+    border-top: 1px solid var(--border);
+}
+.landing-cap-ico {
+    flex: none;
+    width: 36px;
+    height: 36px;
+    border-radius: var(--dc-radius-md);
+    background: var(--bg-elev-2);
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    color: var(--accent);
+    margin-top: 1px;
+}
+.landing-cap-ico svg {
+    width: 18px;
+    height: 18px;
+}
+.landing-caps h3 {
+    margin: 0;
+    font-weight: 600;
+    font-size: var(--dc-text-lg);
+    color: var(--fg);
+    letter-spacing: -0.015em;
+    margin-bottom: var(--dc-space-2);
+}
+/* caps.e body holds inline .landing-brand-link anchors - cover <a> too so the
+   links share the body metrics (the brand-link class only adds the affordance). */
+.landing-caps span,
+.landing-caps a {
+    font-size: var(--dc-text-lg);
+    color: var(--fg-dim);
+    line-height: var(--dc-leading-loose);
+}
+
+/* ============================================================
+   PRIVACY - always-dark surface regardless
+   of theme, plus a 38%-width orange accent stripe on top.
+   ============================================================ */
+/* Keep the preview in its own grid cell at desktop sizes. */
+.landing-hero-side {
+    display: flex;
+    flex-direction: column;
+    gap: var(--dc-space-5);
+    min-width: 0;
+}
+
+.landing-safety {
+    position: relative;
+    background: #0a0a0a;
+    border: 1px solid #1c1c1c;
+    border-radius: var(--dc-radius-lg);
+    padding: var(--dc-space-7);
+    display: grid;
+    grid-template-columns: minmax(0, 0.9fr) minmax(0, 1.2fr);
+    gap: var(--dc-space-5) var(--dc-space-8);
+    overflow: hidden;
+    color: var(--dc-white);
+}
+.landing-safety::before {
+    content: "";
+    position: absolute;
+    top: 0;
+    left: 0;
+    width: 100%;
+    height: 3px;
+    background: linear-gradient(90deg, var(--accent) 0%, var(--accent) 38%, transparent 38%);
+}
+@media (max-width: 880px) {
+    .landing-safety {
+        padding: var(--dc-space-5);
+        gap: var(--dc-space-5);
+        grid-template-columns: 1fr;
+    }
+}
+
+.landing-safety-head {
+    display: flex;
+    flex-direction: column;
+    gap: var(--dc-space-5);
+}
+
+/* Product preview: the desktop shot with the phone shot
+   overlapping its bottom-right corner (same composite idiom as the README
+   hero) - proof of both form factors in one thumb. Two separate buttons:
+   each opens the lightbox with its own full-size variant
+   (src/ui/landing-shot.ts). */
+.landing-hero-shot {
+    position: relative;
+    width: 100%;
+    padding: var(--dc-space-5) var(--dc-space-5) var(--dc-space-7);
+    background: var(--bg-elev-2);
+    border: 1px solid var(--border);
+    border-radius: var(--dc-radius-lg);
+}
+.landing-hero-shot-main {
+    display: block;
+    width: 100%;
+    padding: 0;
+    border: none;
+    background: none;
+    border-radius: var(--dc-radius-lg);
+    cursor: zoom-in;
+    outline: none;
+}
+.landing-hero-shot-desktop {
+    display: block;
+    width: 100%;
+    height: auto;
+    border: 1px solid var(--border-strong);
+    border-radius: var(--dc-radius-lg);
+    box-shadow: var(--dc-shadow-card);
+    transition: border-color var(--dc-dur-fast) var(--dc-ease);
+}
+.landing-hero-shot-phone-btn {
+    position: absolute;
+    right: var(--dc-space-4);
+    bottom: var(--dc-space-3);
+    width: clamp(84px, 22%, 150px);
+    padding: 0;
+    border: none;
+    background: none;
+    border-radius: 12px;
+    cursor: zoom-in;
+    outline: none;
+}
+.landing-hero-shot-phone {
+    display: block;
+    width: 100%;
+    height: auto;
+    border: 1px solid var(--border-strong);
+    border-radius: 12px;
+    box-shadow: var(--dc-shadow-popup);
+    transition: border-color var(--dc-dur-fast) var(--dc-ease);
+}
+.landing-hero-shot-main:hover .landing-hero-shot-desktop,
+.landing-hero-shot-main:focus-visible .landing-hero-shot-desktop,
+.landing-hero-shot-phone-btn:hover .landing-hero-shot-phone,
+.landing-hero-shot-phone-btn:focus-visible .landing-hero-shot-phone {
+    border-color: var(--accent);
+}
+
+/* Full-size viewer for the hero shot. The whole surface closes it (zoom-out
+   cursor everywhere, no card, no close button - see landing-shot.ts). */
+.landing-shot-lightbox {
+    position: fixed;
+    inset: 0;
+    display: none;
+    align-items: center;
+    justify-content: center;
+    padding: var(--dc-space-5);
+    background: rgba(0, 0, 0, 0.75);
+    backdrop-filter: blur(8px);
+    -webkit-backdrop-filter: blur(8px);
+    z-index: var(--dc-z-modal);
+    cursor: zoom-out;
+    outline: none;
+}
+.landing-shot-lightbox.is-open {
+    display: flex;
+}
+/* Each variant reserves its box before its file arrives. With auto width and
+   height an unloaded <img> lays out as its bare border and then jumps to full
+   size, a layout shift outside CLS's input window on slow links. The width is
+   the largest that fits both axes at the shot's ratio (the ratios mirror the
+   width/height attributes in index.html, which also give the auto height);
+   the 2px is the content-box border. */
+.landing-shot-lightbox img {
+    height: auto;
+    border: 1px solid var(--border-strong);
+    border-radius: var(--dc-radius-lg);
+    box-shadow: var(--dc-shadow-popup);
+}
+.landing-shot-lightbox-desktop {
+    width: min(2480px, 100% - 2px, (100dvh - 2 * var(--dc-space-5) - 2px) * 2480 / 1378);
+}
+.landing-shot-lightbox-phone {
+    width: min(600px, 100% - 2px, (100dvh - 2 * var(--dc-space-5) - 2px) * 600 / 1298);
+}
+@media (prefers-reduced-motion: no-preference) {
+    .landing-shot-lightbox.is-open img {
+        animation: landing-shot-in var(--dc-dur-fast) var(--dc-ease);
+    }
+}
+@keyframes landing-shot-in {
+    from {
+        opacity: 0;
+        transform: scale(0.97);
+    }
+    to {
+        opacity: 1;
+        transform: scale(1);
+    }
+}
+
+/* Open-source line at the bottom of the safety card. */
+.landing-oss {
+    grid-column: 1 / -1;
+    flex-wrap: wrap;
+    display: flex;
+    align-items: center;
+    gap: var(--dc-space-2);
+    margin: 0;
+    padding-top: var(--dc-space-3);
+    border-top: 1px solid #1c1c1c;
+    font-size: var(--dc-text-md);
+    color: var(--dc-ash-6);
+}
+.landing-oss-link {
+    color: var(--accent);
+    font-size: var(--dc-text-base);
+    font-weight: 600;
+    text-decoration: none;
+}
+.landing-oss-link:hover,
+.landing-oss-link:focus-visible {
+    text-decoration: underline;
+}
+.landing-brand-link:focus-visible,
+.landing-oss-link:focus-visible,
+.landing-hero-shot-main:focus-visible,
+.landing-hero-shot-phone-btn:focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 2px;
+}
+
+.landing-safety-eyebrow {
+    font-family: var(--dc-font-ui);
+    font-size: var(--dc-text-sm);
+    font-weight: 600;
+    letter-spacing: var(--dc-tracking-wide);
+    text-transform: uppercase;
+    color: var(--accent);
+    display: inline-flex;
+    align-items: center;
+    gap: var(--dc-space-2);
+    margin: 0;
+}
+.landing-safety-dot {
+    display: inline-block;
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    background: var(--accent);
+    box-shadow: 0 0 12px var(--accent);
+}
+.landing-safety h2 {
+    font-family: var(--dc-font-body);
+    font-weight: 700;
+    font-size: clamp(1.5rem, 2.5vw, 2.25rem);
+    letter-spacing: var(--dc-tracking-tight);
+    line-height: 1.18;
+    color: var(--dc-white);
+    margin: 0;
+}
+@media (max-width: 880px) {
+    .landing-safety h2 {
+        font-size: var(--dc-text-3xl);
+    }
+}
+@media (max-width: 560px) {
+    .landing-safety h2 {
+        font-size: var(--dc-text-3xl);
+    }
+}
+.landing-safety h2 em {
+    font-style: normal;
+    color: var(--accent);
+}
+
+.landing-guarantees {
+    list-style: none;
+    padding: 0;
+    margin: 0;
+    display: flex;
+    flex-direction: column;
+}
+.landing-guarantees li {
+    display: flex;
+    gap: var(--dc-space-3);
+    padding: var(--dc-space-3) 0;
+    border-top: 1px solid #1b1b1b;
+    color: #dadada;
+    font-size: var(--dc-text-lg);
+    line-height: var(--dc-leading-loose);
+    align-items: flex-start;
+}
+.landing-guarantees li:first-child {
+    border-top: none;
+}
+.landing-guarantees b {
+    font-weight: 600;
+    color: var(--dc-white);
+}
+.landing-guarantee-ico {
+    flex: none;
+    width: 22px;
+    height: 22px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    color: var(--accent);
+}
+.landing-guarantee-ico svg {
+    width: 16px;
+    height: 16px;
+}
+
+/* ============================================================
+   DOCKED CTA - fixed pill at the bottom edge, shown only while
+   the inline drop card is scrolled out of view (see
+   src/ui/landing-dock.ts). Lives inside .landing, so it
+   disappears with the landing after the first ingest.
+   ============================================================ */
+.landing-dock {
+    position: fixed;
+    left: 50%;
+    transform: translateX(-50%);
+    bottom: calc(var(--dc-space-4) + env(safe-area-inset-bottom, 0px));
+    z-index: var(--dc-z-drawer);
+    display: flex;
+    align-items: center;
+    gap: var(--dc-space-3);
+    width: max-content;
+    max-width: calc(100vw - 2 * var(--dc-space-3));
+    padding: var(--dc-space-2) var(--dc-space-2) var(--dc-space-2) var(--dc-space-4);
+    background: var(--bg-elev);
+    border: 1px solid var(--border-strong);
+    border-radius: 999px;
+    box-shadow: var(--dc-shadow-popup);
+    cursor: pointer;
+}
+.landing-dock[hidden] {
+    display: none;
+}
+.landing-dock-folder {
+    color: var(--accent);
+    flex: none;
+}
+.landing-dock-hint {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    font-size: var(--dc-text-md);
+    color: var(--fg-dim);
+    white-space: nowrap;
+}
+.landing-dock-cta {
+    flex: none;
+}
+/* A square-cornered button inside the pill clashes with its curvature -
+   the CTA follows the container's pill radius. Dock-scoped: the global
+   .dc-btn radius stays untouched. */
+.landing-dock .landing-dock-cta {
+    border-radius: 999px;
+}
+@media (max-width: 640px) {
+    .landing-dock-hint {
+        display: none;
+    }
+}
+@media (prefers-reduced-motion: no-preference) {
+    /* Replays on every unhide: [hidden] toggles display, which restarts
+       the animation - exactly the slide-in we want each time it docks. */
+    .landing-dock {
+        animation: landing-dock-in var(--dc-dur-fast) var(--dc-ease);
+    }
+}
+@keyframes landing-dock-in {
+    from {
+        opacity: 0;
+        transform: translate(-50%, 8px);
+    }
+    to {
+        opacity: 1;
+        transform: translate(-50%, 0);
+    }
+}
+
+/* Compatibility and folder instructions above the FAQ. */
+.landing-works,
+.landing-how {
+    display: grid;
+    gap: var(--dc-space-2);
+    padding: var(--dc-space-5) 0;
+    border-bottom: 1px solid var(--border);
+}
+.landing-works {
+    margin-top: var(--dc-space-6);
+    border-top: 1px solid var(--border);
+}
+.landing-works p,
+.landing-how p {
+    margin: 0;
+    font-size: var(--dc-text-base);
+    line-height: 1.5;
+    color: var(--fg-dim);
+}
+
+/* ============================================================
+   FAQ - sticky title + native <details> accordion.
+   ============================================================ */
+.landing-faq {
+    margin-top: var(--dc-space-8);
+    display: grid;
+    grid-template-columns: 280px 1fr;
+    gap: var(--dc-space-6);
+    align-items: start;
+}
+@media (max-width: 880px) {
+    .landing-faq {
+        grid-template-columns: 1fr;
+        gap: var(--dc-space-4);
+        margin-top: var(--dc-space-6);
+    }
+}
+.landing-faq-head {
+    position: sticky;
+    top: calc(var(--dc-topbar-h) + 20px);
+}
+@media (max-width: 880px) {
+    .landing-faq-head {
+        position: static;
+    }
+}
+.landing-faq-eyebrow {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--dc-space-2);
+    font-family: var(--dc-font-ui);
+    font-size: var(--dc-text-sm);
+    font-weight: 600;
+    letter-spacing: var(--dc-tracking-wide);
+    text-transform: uppercase;
+    color: var(--fg-dim);
+    margin: 0;
+}
+.landing-faq-eyebrow::before {
+    content: "";
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    background: var(--accent);
+    box-shadow: 0 0 0 4px color-mix(in srgb, var(--accent) 15%, transparent);
+}
+.landing-faq-h2 {
+    margin: var(--dc-space-2) 0 0 0;
+    font-size: var(--dc-text-3xl);
+    font-weight: 700;
+    letter-spacing: var(--dc-tracking-tight);
+    line-height: 1.1;
+    color: var(--fg);
+}
+@media (max-width: 880px) {
+    .landing-faq-h2 {
+        font-size: var(--dc-text-2xl);
+    }
+}
+.landing-faq-list {
+    display: flex;
+    flex-direction: column;
+    border-top: 1px solid var(--border);
+}
+.landing-faq-item {
+    border-bottom: 1px solid var(--border);
+}
+.landing-faq-item summary {
+    list-style: none;
+    cursor: pointer;
+    padding: var(--dc-space-4) var(--dc-space-1);
+    font-size: var(--dc-text-lg);
+    font-weight: 600;
+    color: var(--fg);
+    display: flex;
+    align-items: center;
+    gap: var(--dc-space-3);
+    letter-spacing: -0.005em;
+}
+.landing-faq-item summary::-webkit-details-marker {
+    display: none;
+}
+.landing-faq-chev {
+    margin-left: auto;
+    color: var(--fg-dim);
+    transition:
+        transform var(--dc-dur-entrance) var(--dc-ease),
+        color var(--dc-dur-base) var(--dc-ease);
+    flex: none;
+}
+.landing-faq-item[open] .landing-faq-chev {
+    transform: rotate(180deg);
+    color: var(--accent);
+}
+.landing-faq-item summary:hover {
+    color: var(--accent-ink);
+}
+.landing-faq-item summary:hover .landing-faq-chev {
+    color: var(--accent);
+}
+.landing-faq-body {
+    padding: 0 var(--dc-space-1) var(--dc-space-4) var(--dc-space-1);
+    font-size: var(--dc-text-lg);
+    line-height: var(--dc-leading-loose);
+    color: var(--fg-dim);
+    max-width: 62ch;
+}
+/* ============================================================
+   BUILT-WITH credits - attribution strip at the end of the landing
+   page. Logos are dimmed by default; on hover the whole link
+   (logo+caption) lights up in the accent color; the logos themselves
+   are not recolored. Names are visible; the row wraps on narrow screens.
+   ============================================================ */
+
+/* ============================================================
+   SIDEBAR CTA - appears AFTER first ingest in the sidebar header
+   (the FLIP target for #landing-cta). Same styling as before.
+   ============================================================ */
+.sidebar-cta {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: var(--dc-space-1);
+    background: var(--bg-elev-2);
+    border: 1px solid var(--border);
+    border-radius: var(--dc-radius-sm);
+    padding: var(--dc-space-1) var(--dc-space-2);
+    margin-bottom: var(--dc-space-2);
+    color: var(--fg);
+    font-family: var(--dc-font-body);
+    font-size: var(--dc-text-xs);
+    font-weight: 700;
+    cursor: pointer;
+    transition:
+        border-color var(--dc-dur-fast) var(--dc-ease),
+        background var(--dc-dur-fast) var(--dc-ease),
+        color var(--dc-dur-fast) var(--dc-ease);
+    width: 100%;
+    box-sizing: border-box;
+    text-decoration: none;
+    user-select: none;
+}
+.sidebar-cta:hover,
+.sidebar-cta:focus-visible {
+    border-color: var(--accent);
+    background: color-mix(in srgb, var(--accent) 8%, transparent);
+    color: var(--accent);
+    outline: none;
+}
+/* Invisible here; forced colors paint it, after dropping the tint. */
+.sidebar-cta:focus-visible {
+    outline: 2px solid transparent;
+    outline-offset: 2px;
+}
+
+.landing-faq-item summary:focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 4px;
+}
+@media (min-width: 881px) {
+    .landing-hero-shot {
+        margin-top: var(--dc-space-5);
+        padding: 0 var(--dc-space-5) var(--dc-space-7) 0;
+        background: none;
+        border: none;
+        border-radius: 0;
+    }
+    .landing-hero-shot-phone-btn {
+        right: 0;
+        bottom: 0;
+    }
+}
+@media (max-width: 880px) {
+    .landing-caps {
+        gap: var(--dc-space-5);
+    }
+}
+@media (max-width: 560px) {
+    .landing-hero-main {
+        gap: var(--dc-space-4);
+    }
+    .landing-drop-foot {
+        font-size: var(--dc-text-md);
+        line-height: 1.5;
+        font-weight: 400;
+    }
+    .landing-hero-shot {
+        padding: var(--dc-space-3) var(--dc-space-3) var(--dc-space-7);
+    }
+    .landing-oss {
+        align-items: flex-start;
+    }
+    .landing-faq-item summary {
+        font-size: var(--dc-text-base);
+        line-height: 1.5;
+    }
+}
+
+/* Keep the open-ended catalog link readable when the examples wrap. */
+.landing-camera-more {
+    white-space: nowrap;
+}
+
+/* Forced colors drop backgrounds, which are all these dots are drawn with. */
+@media (forced-colors: active) {
+    .landing-safety-dot,
+    .landing-faq-eyebrow::before {
+        background: CanvasText;
+    }
+}
