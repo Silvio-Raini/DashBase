@@ -31,11 +31,13 @@ process can run the same binary later; the job claim is safe across processes.
 4. The browser uploads parts straight to object storage, then asks the API to complete the multipart upload.
 5. The worker checks size and hash. Status moves `uploading` → `processing` → `ready` or `failed`.
 6. Playback uses `GET /api/assets/:id/content` with HTTP Range. The browser does not receive a storage key.
-7. "Open in editor" stays on the same page, downloads the object into the origin private file system and calls the existing `ingestFiles`. Filename parsers still see the original name.
+7. The worker reads embedded GPS with the editor's extractors (`src/cloud/node-gps.ts`) and stores the track in `gps_tracks.points`: position, measured speed, bearing and accelerometer per point. Detected brake events go to `overlay.events` unless a reviewer already saved events; `max_speed_mps` comes from measured speed only.
+8. "Open in editor" stays on the same page and does not download the recording. `src/cloud/cloud-session.ts` builds the editor candidates from asset metadata (`recordedAt`, `durationSec`, `channel`), `/api/assets/:id/channels` and `/api/assets/:id/gps`; video streams from `/content`. Placeholder files are registered in `src/remote-source.ts`, so code that would read local bytes can check for them first. When metadata is missing or the browser cannot decode the stream, the editor falls back to the copy in the origin private file system and the existing `ingestFiles`.
 
 ## Not finished
 
-- Server-side GPS extraction. The editor reports a summary only. Full point lists are not stored.
+- Export encoding, auto-detect blur and Follow tracking still read local bytes. On a streamed recording they are off; Freischalten (approve) cuts on the server.
+- Tracks stored before telemetry extraction keep position only until the recording is processed again.
 - Automatic save of every editor annotation. Opening cloud clips creates an editor project that records which assets were opened. Clip export can be uploaded with "Save to library" when the cloud banner is active.
 - A download flag on a share hides the button and sets an inline disposition. It is not DRM.
 - The public marketing pages, SEO host and locale strings still say everydashcam. Replacing them rewrites the public site graph and its tests. Inside the signed-in product the shell, editor bar and accent tokens are DashBase. The editor modules are the existing ones.

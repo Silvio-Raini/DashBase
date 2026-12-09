@@ -7,7 +7,10 @@ export interface GpsPoint {
     lat: number;
     lon: number;
     t: number;
-    /** Gravity-removed accelerometer, when the browser sent a clip track. */
+    /** Camera-measured speed; absent when the format has none. */
+    speedMps?: number;
+    bearingDeg?: number;
+    /** Gravity-removed accelerometer, when the recording or clip track carries one. */
     accelXg?: number;
     accelYg?: number;
     accelZg?: number;

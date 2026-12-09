@@ -73,6 +73,16 @@ function cap(points: GpsPoint[]): GpsPoint[] {
     return kept;
 }
 
+/** Highest camera-measured speed, or null when the track carries none. */
+export function maxMeasuredSpeedMps(points: readonly { speedMps?: number }[]): number | null {
+    let max: number | null = null;
+    for (const point of points) {
+        if (point.speedMps === undefined || !Number.isFinite(point.speedMps)) continue;
+        if (max === null || point.speedMps > max) max = point.speedMps;
+    }
+    return max;
+}
+
 export function trackDistanceM(points: GpsPoint[]): number {
     let total = 0;
     for (let i = 1; i < points.length; i += 1) {

@@ -1,11 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { GpsRecord } from "../parsers/types.js";
-import {
-    clipTripEvents,
-    clipTripGpsPoints,
-    recordsFromCloudPoints,
-    trimRecordsToVideo,
-} from "./cloud-gps-points.js";
+import { clipTripEvents, clipTripGpsPoints, recordsFromCloudPoints, trimRecordsToVideo } from "./cloud-gps-points.js";
 
 function record(unixSeconds: number, lat: number, lon: number): GpsRecord {
     return {
@@ -36,8 +31,8 @@ describe("clipTripGpsPoints", () => {
             ],
         };
         expect(clipTripGpsPoints(trip, 0, 10)).toEqual([
-            { lat: 52.1, lon: 13.1, t: 2, accelXg: 0, accelYg: 0.8, accelZg: 0 },
-            { lat: 52.2, lon: 13.2, t: 8, accelXg: 0, accelYg: 0, accelZg: 0 },
+            { lat: 52.1, lon: 13.1, t: 2, speedMps: 0, bearingDeg: 0, accelXg: 0, accelYg: 0.8, accelZg: 0 },
+            { lat: 52.2, lon: 13.2, t: 8, speedMps: 0, bearingDeg: 0, accelXg: 0, accelYg: 0, accelZg: 0 },
         ]);
     });
 
@@ -48,8 +43,17 @@ describe("clipTripGpsPoints", () => {
             records: [record(1_002, 52.1, 13.1), record(1_008, 52.2, 13.2)],
         };
         expect(clipTripGpsPoints(trip, 0, null)).toEqual([
-            { lat: 52.1, lon: 13.1, t: 2, accelXg: 0, accelYg: 0, accelZg: 0 },
+            { lat: 52.1, lon: 13.1, t: 2, speedMps: 0, bearingDeg: 0, accelXg: 0, accelYg: 0, accelZg: 0 },
         ]);
+    });
+
+    it("leaves out speed the client only estimated", () => {
+        const trip = {
+            startUtc: 1_000,
+            durationSec: 10,
+            records: [{ ...record(1_002, 52.1, 13.1), speedMs: 9, speedSource: "estimated" as const }],
+        };
+        expect(clipTripGpsPoints(trip, 0, null)[0]).not.toHaveProperty("speedMps");
     });
 });
 
@@ -83,6 +87,19 @@ describe("recordsFromCloudPoints", () => {
         expect(records[0]!.bearingDeg).toBeLessThan(100);
         expect(records[0]!.accelYg).toBe(0.9);
     });
+
+    it("keeps camera-measured speed and bearing from the server", () => {
+        const records = recordsFromCloudPoints(
+            [
+                { lat: 52, lon: 13, t: 0, speedMps: 12.5, bearingDeg: 180 },
+                { lat: 52, lon: 13.001, t: 1, speedMps: 13, bearingDeg: 182 },
+            ],
+            { startUtc: 1_000, durationSec: 10, mp4Filename: "clip.mp4", videoKey: "key", assetId: "asset" },
+        );
+        expect(records.map((row) => row.speedMs)).toEqual([12.5, 13]);
+        expect(records[0]!.speedSource).toBe("measured");
+        expect(records[0]!.bearingDeg).toBe(180);
+    });
 });
 
 describe("clipTripEvents", () => {
@@ -95,8 +112,6 @@ describe("clipTripEvents", () => {
                 { kind: "brake" as const, unixSeconds: 1_020, relSec: 20, severity: 0.9, recordIndex: 1 },
             ],
         };
-        expect(clipTripEvents(trip, 0, 10)).toEqual([
-            { offsetSec: 2, kind: "brake", severity: 0.7 },
-        ]);
+        expect(clipTripEvents(trip, 0, 10)).toEqual([{ offsetSec: 2, kind: "brake", severity: 0.7 }]);
     });
 });

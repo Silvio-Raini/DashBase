@@ -6,13 +6,23 @@ import { join } from "node:path";
 import { Readable } from "node:stream";
 import { pipeline } from "node:stream/promises";
 import type { Deps } from "./deps.js";
-import type { GpsPoint } from "./gps-text.js";
-import type { AssetRow } from "./store/types.js";
+import type { AssetRow, GpsPoint } from "./store/types.js";
 
-/** Downloads a stored video and reads its embedded GPS. The temp file is removed. */
-export async function extractStoredGps(deps: Deps, asset: AssetRow): Promise<GpsPoint[]> {
+export interface StoredEvent {
+    offsetSec: number;
+    kind: "brake";
+    severity: number;
+}
+
+export interface StoredTelemetry {
+    points: GpsPoint[];
+    events: StoredEvent[];
+}
+
+/** Downloads a stored video and reads its embedded GPS and telemetry. The temp file is removed. */
+export async function extractStoredTelemetry(deps: Deps, asset: AssetRow): Promise<StoredTelemetry> {
     const head = await deps.storage.head(asset.storageKey);
-    if (!head) return [];
+    if (!head) return { points: [], events: [] };
     const dir = await mkdtemp(join(tmpdir(), "dashbase-gps-"));
     const ext = asset.filename.match(/\.[a-z0-9]+$/i)?.[0] ?? ".mp4";
     const path = join(dir, `${asset.id}${ext}`);
@@ -27,17 +37,17 @@ export async function extractStoredGps(deps: Deps, asset: AssetRow): Promise<Gps
         const blob = await openAsBlob(path);
         const file = blob as Blob & { name: string };
         file.name = asset.filename;
-        return await extractor.extractEmbeddedGps(file as File);
+        return await extractor.extractEmbeddedTelemetry(file as File);
     } finally {
         await rm(dir, { recursive: true, force: true });
     }
 }
 
 async function loadExtractor(): Promise<{
-    extractEmbeddedGps(file: File): Promise<GpsPoint[]>;
+    extractEmbeddedTelemetry(file: File): Promise<StoredTelemetry>;
 }> {
     const specifier = new URL("../../src/cloud/node-gps.ts", import.meta.url).href;
     return (await import(specifier)) as {
-        extractEmbeddedGps(file: File): Promise<GpsPoint[]>;
+        extractEmbeddedTelemetry(file: File): Promise<StoredTelemetry>;
     };
 }

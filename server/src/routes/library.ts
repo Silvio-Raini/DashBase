@@ -4,7 +4,7 @@ import type { Deps } from "../deps.js";
 import { collapseCaptureGroups } from "../capture-groups.js";
 import { acceptUpload, contentDisposition, planParts, quotaAllows, safeFilename } from "../files.js";
 import { jsonError, parseRange } from "../http.js";
-import { trackDistanceM } from "../gps-text.js";
+import { maxMeasuredSpeedMps, trackDistanceM } from "../gps-text.js";
 import { captureStemFromFilename } from "../recorded-at.js";
 import { isFsStorage } from "../storage/fs.js";
 import { streamCopyRange } from "../trim.js";
@@ -915,7 +915,7 @@ async function approveAsset(c: Context, deps: Deps): Promise<Response> {
             startedAt: recordedAt,
             endedAt: null,
             distanceM,
-            maxSpeedMps: asset.maxSpeedMps,
+            maxSpeedMps: maxMeasuredSpeedMps(points) ?? asset.maxSpeedMps,
             createdAt: now,
             points,
         });
@@ -953,6 +953,8 @@ function shiftPoints(points: GpsPoint[], startSec: number, endSec: number | null
             lat: point.lat,
             lon: point.lon,
             t: Math.max(0, point.t - startSec),
+            ...(point.speedMps !== undefined ? { speedMps: point.speedMps } : {}),
+            ...(point.bearingDeg !== undefined ? { bearingDeg: point.bearingDeg } : {}),
             ...(point.accelXg !== undefined ? { accelXg: point.accelXg } : {}),
             ...(point.accelYg !== undefined ? { accelYg: point.accelYg } : {}),
             ...(point.accelZg !== undefined ? { accelZg: point.accelZg } : {}),
@@ -968,6 +970,8 @@ function readGpsPoints(value: unknown): GpsPoint[] {
             lat?: unknown;
             lon?: unknown;
             t?: unknown;
+            speedMps?: unknown;
+            bearingDeg?: unknown;
             accelXg?: unknown;
             accelYg?: unknown;
             accelZg?: unknown;
@@ -979,6 +983,10 @@ function readGpsPoints(value: unknown): GpsPoint[] {
         if (lat === 0 && lon === 0) continue;
         if (Math.abs(lat) > 90 || Math.abs(lon) > 180 || t < 0) continue;
         const point: GpsPoint = { lat, lon, t };
+        if (typeof row.speedMps === "number" && Number.isFinite(row.speedMps) && row.speedMps >= 0) {
+            point.speedMps = row.speedMps;
+        }
+        if (typeof row.bearingDeg === "number" && Number.isFinite(row.bearingDeg)) point.bearingDeg = row.bearingDeg;
         const accelXg = typeof row.accelXg === "number" ? row.accelXg : Number(row.accelXg);
         const accelYg = typeof row.accelYg === "number" ? row.accelYg : Number(row.accelYg);
         const accelZg = typeof row.accelZg === "number" ? row.accelZg : Number(row.accelZg);

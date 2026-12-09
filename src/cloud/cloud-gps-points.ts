@@ -1,10 +1,5 @@
 import { hasAccelData } from "../events.js";
-import {
-    forwardFillBearingsIfAllZero,
-    freezeStationaryBearings,
-    haversineKm,
-    isValidGpsFix,
-} from "../parser.js";
+import { forwardFillBearingsIfAllZero, freezeStationaryBearings, haversineKm, isValidGpsFix } from "../parser.js";
 import type { GpsRecord } from "../parsers/types.js";
 import type { TripEvent } from "../events.js";
 
@@ -14,6 +9,9 @@ export interface CloudGpsPoint {
     lat: number;
     lon: number;
     t: number;
+    /** Camera-measured speed; absent when the recording has none. */
+    speedMps?: number;
+    bearingDeg?: number;
     accelXg?: number;
     accelYg?: number;
     accelZg?: number;
@@ -43,6 +41,8 @@ export function clipTripGpsPoints(
             lat: record.lat,
             lon: record.lon,
             t: Math.max(0, record.unixSeconds - origin),
+            ...(isMeasuredSpeed(record) ? { speedMps: record.speedMs } : {}),
+            bearingDeg: record.bearingDeg,
             // Brake events need |G|; keep the sample so library clips stay detectable.
             accelXg: record.accelXg,
             accelYg: record.accelYg,
@@ -76,16 +76,10 @@ export function clipTripEvents(
 }
 
 /** Drops fixes that sit outside the video window (stream-copies can keep the full original track). */
-export function trimRecordsToVideo(
-    records: readonly GpsRecord[],
-    startUtc: number,
-    durationSec: number,
-): GpsRecord[] {
+export function trimRecordsToVideo(records: readonly GpsRecord[], startUtc: number, durationSec: number): GpsRecord[] {
     if (!(durationSec > 0)) return [...records];
     const end = startUtc + durationSec;
-    return records.filter(
-        (record) => record.unixSeconds >= startUtc - 0.05 && record.unixSeconds <= end + 0.05,
-    );
+    return records.filter((record) => record.unixSeconds >= startUtc - 0.05 && record.unixSeconds <= end + 0.05);
 }
 
 export function recordsFromCloudPoints(
@@ -100,19 +94,26 @@ export function recordsFromCloudPoints(
 ): GpsRecord[] {
     const until = opts.durationSec > 0 ? opts.durationSec + 0.05 : Number.POSITIVE_INFINITY;
     const records: GpsRecord[] = [];
+    let hasMeasuredSpeed = false;
+    let hasBearing = false;
     for (const point of points) {
         if (!Number.isFinite(point.lat) || !Number.isFinite(point.lon) || !Number.isFinite(point.t)) continue;
         if (point.lat === 0 && point.lon === 0) continue;
         if (Math.abs(point.lat) > 90 || Math.abs(point.lon) > 180 || point.t < 0) continue;
         if (point.t > until) continue;
+        const speedMps =
+            Number.isFinite(point.speedMps) && (point.speedMps as number) >= 0 ? point.speedMps : undefined;
+        const bearingDeg = Number.isFinite(point.bearingDeg) ? point.bearingDeg : undefined;
+        if (speedMps !== undefined) hasMeasuredSpeed = true;
+        if (bearingDeg !== undefined && bearingDeg !== 0) hasBearing = true;
         records.push({
             unixSeconds: opts.startUtc + point.t,
             active: true,
             lat: point.lat,
             lon: point.lon,
-            bearingDeg: 0,
-            speedMs: 0,
-            speedSource: "unavailable",
+            bearingDeg: bearingDeg ?? 0,
+            speedMs: speedMps ?? 0,
+            speedSource: speedMps !== undefined ? "measured" : "unavailable",
             accelXg: Number.isFinite(point.accelXg) ? (point.accelXg as number) : 0,
             accelYg: Number.isFinite(point.accelYg) ? (point.accelYg as number) : 0,
             accelZg: Number.isFinite(point.accelZg) ? (point.accelZg as number) : 0,
@@ -123,10 +124,16 @@ export function recordsFromCloudPoints(
         });
         if (records.length >= POINT_CAP) break;
     }
-    estimateIntervalSpeeds(records);
-    forwardFillBearingsIfAllZero(records);
+    if (!hasMeasuredSpeed) estimateIntervalSpeeds(records);
+    if (!hasBearing) forwardFillBearingsIfAllZero(records);
     freezeStationaryBearings(records);
     return records;
+}
+
+function isMeasuredSpeed(record: GpsRecord): boolean {
+    return (
+        record.speedSource !== "unavailable" && record.speedSource !== "estimated" && Number.isFinite(record.speedMs)
+    );
 }
 
 export function cloudPointsHaveAccel(points: readonly CloudGpsPoint[]): boolean {

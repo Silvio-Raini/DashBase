@@ -1,11 +1,10 @@
 import { randomUUID } from "node:crypto";
 import type { Deps } from "./deps.js";
-import { extractStoredGps } from "./gps-file.js";
-import { parseGpsText, trackDistanceM } from "./gps-text.js";
-import type { GpsPoint } from "./gps-text.js";
+import { extractStoredTelemetry, type StoredEvent } from "./gps-file.js";
+import { maxMeasuredSpeedMps, parseGpsText, trackDistanceM } from "./gps-text.js";
 import { posterJpeg, probeMedia } from "./probe.js";
 import { channelFromFilename, recordingTimeFromFilename } from "./recorded-at.js";
-import type { AssetRow } from "./store/types.js";
+import type { AssetRow, GpsPoint } from "./store/types.js";
 
 export async function runDueJobs(deps: Deps, limit = 2): Promise<number> {
     const now = deps.now().toISOString();
@@ -126,20 +125,22 @@ async function storeGps(deps: Deps, asset: AssetRow): Promise<void> {
             chunks.push(await readLimited(deps, sibling.storageKey, SIDECAR_LIMIT));
         }
     }
-    let points = chunks.flatMap((chunk) => parseGpsText(chunk));
+    let points: GpsPoint[] = chunks.flatMap((chunk) => parseGpsText(chunk));
+    let events: StoredEvent[] = [];
     let examinedVideo = false;
     if (points.length === 0 && asset.contentType.startsWith("video/")) {
-        points = await extractStoredGps(deps, asset);
+        ({ points, events } = await extractStoredTelemetry(deps, asset));
         examinedVideo = true;
     }
     const targets = await gpsTargets(deps, asset);
     if (targets.length === 0) return;
     if (points.length === 0 && !examinedVideo) return;
-    await writePoints(deps, targets, points);
+    await writePoints(deps, targets, points, events);
 }
 
-async function writePoints(deps: Deps, targets: AssetRow[], points: GpsPoint[]): Promise<void> {
+async function writePoints(deps: Deps, targets: AssetRow[], points: GpsPoint[], events: StoredEvent[]): Promise<void> {
     const distanceM = points.length > 0 ? trackDistanceM(points) : null;
+    const maxSpeedMps = maxMeasuredSpeedMps(points);
     const now = deps.now().toISOString();
     for (const target of targets) {
         const recordedAt = target.recordedAt ?? (await recordingIsoFromName(target.filename));
@@ -155,11 +156,20 @@ async function writePoints(deps: Deps, targets: AssetRow[], points: GpsPoint[]):
             startedAt: recordedAt,
             endedAt: null,
             distanceM,
-            maxSpeedMps: null,
+            maxSpeedMps,
             createdAt: now,
             points,
         });
+        await storeEvents(deps, target, events, now);
     }
+}
+
+/** Detected events feed the editor chart; reviewer-saved events are never replaced. */
+async function storeEvents(deps: Deps, target: AssetRow, events: StoredEvent[], now: string): Promise<void> {
+    if (events.length === 0) return;
+    const overlay = target.overlay && typeof target.overlay === "object" ? target.overlay : {};
+    if (Array.isArray((overlay as { events?: unknown }).events)) return;
+    await deps.store.updateAsset(target.id, { overlay: { ...overlay, events } }, now);
 }
 
 /** Fills recorded_at from the dashcam filename for videos that still lack it. */

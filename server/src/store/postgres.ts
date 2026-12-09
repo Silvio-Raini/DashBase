@@ -1175,12 +1175,16 @@ function asPoints(value: unknown): import("./types.js").GpsPoint[] {
             lat?: unknown;
             lon?: unknown;
             t?: unknown;
+            speedMps?: unknown;
+            bearingDeg?: unknown;
             accelXg?: unknown;
             accelYg?: unknown;
             accelZg?: unknown;
         };
         if (typeof row.lat !== "number" || typeof row.lon !== "number" || typeof row.t !== "number") continue;
         const point: import("./types.js").GpsPoint = { lat: row.lat, lon: row.lon, t: row.t };
+        if (typeof row.speedMps === "number" && Number.isFinite(row.speedMps)) point.speedMps = row.speedMps;
+        if (typeof row.bearingDeg === "number" && Number.isFinite(row.bearingDeg)) point.bearingDeg = row.bearingDeg;
         if (typeof row.accelXg === "number" && Number.isFinite(row.accelXg)) point.accelXg = row.accelXg;
         if (typeof row.accelYg === "number" && Number.isFinite(row.accelYg)) point.accelYg = row.accelYg;
         if (typeof row.accelZg === "number" && Number.isFinite(row.accelZg)) point.accelZg = row.accelZg;
