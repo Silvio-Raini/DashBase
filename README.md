@@ -92,12 +92,17 @@ push to `main`.
 6. **Domain:** attach the Coolify domain / HTTPS; set `DASHBASE_PUBLIC_ORIGIN`
    to that HTTPS origin so cookies and CSRF origin checks match.
 
-Migrations run automatically on container start. Local parity:
+Migrations run automatically on container start. Local parity (app + Postgres
+only — no MinIO; object files use `/app/data`):
 
 ```sh
 docker compose up -d --build
 # UI: http://localhost:8080/#/dashboard
 ```
+
+Optional S3/MinIO for local experiments:
+`docker compose -f docker-compose.yml -f docker-compose.s3.yml up -d`
+(Chainguard image; official Hub/Quay MinIO images are no longer published).
 
 Static everydashcam-only (no API): `docker build -f docker/Dockerfile.static -t everydashcam .`
 

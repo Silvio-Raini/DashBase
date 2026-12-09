@@ -47,7 +47,7 @@ Bindende Produktregel:
 
 ## Ist-Zustand
 
-- [`docker-compose.yml`](../../docker-compose.yml): named Volume `dashbase-minio:/data` — das ist heute ein **impliziter** Speicherort und widerspricht R0; dieser Plan ersetzt das.
+- [`docker-compose.s3.yml`](../../docker-compose.s3.yml): optional named Volume `dashbase-minio:/data` — nur für S3-Backends; der Coolify-/Default-Stack nutzt FS unter `/app/data` und zieht kein MinIO.
 - API ([`server/.env.example`](../../server/.env.example), [`server/src/env.ts`](../../server/src/env.ts)): nur `S3_ENDPOINT`, `S3_REGION`, `S3_BUCKET`, `S3_ACCESS_KEY`, `S3_SECRET_KEY`. Kein Nutzer-Speicherpfad, kein Upload-Gate.
 - UI: kein Einstellungsschirm für den Object-Storage-Hostpfad.
 - Doku: [`docs/dashbase-dev.md`](../dashbase-dev.md); [`docs/self-hosting.md`](../self-hosting.md) deckt vor allem das Frontend-Image ab.

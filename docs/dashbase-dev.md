@@ -28,10 +28,12 @@ Open `http://localhost:5173/#/dashboard`. The dev server redirects `/` to a loca
 - API: `http://127.0.0.1:8787` (Vite proxies `/api`)
 - Postgres: `127.0.0.1:5432`, database `dashbase`, user and password `dashbase`
 - Object files: local `data/dashbase-objects` by default (change in Settings)
-- Optional MinIO: `docker compose --profile s3 up -d` → `http://127.0.0.1:9000`
-  (console `:9001`) when you configure an S3 backend
+- Optional MinIO (S3 backend only):  
+  `docker compose -f docker-compose.yml -f docker-compose.s3.yml up -d`  
+  → `http://127.0.0.1:9000` (console `:9001`). Not part of the Coolify compose;
+  official `minio/minio` Hub/Quay images are gone (source-only).
 
-Production-shaped stack (built image + Postgres):
+Production-shaped stack (built image + Postgres, no MinIO):
 
 ```bash
 docker compose up -d --build
