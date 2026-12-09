@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import type { Context, Hono } from "hono";
 import type { Deps } from "../deps.js";
+import { collapseCaptureGroups } from "../capture-groups.js";
 import { acceptUpload, contentDisposition, planParts, quotaAllows, safeFilename } from "../files.js";
 import { jsonError, parseRange } from "../http.js";
 import { trackDistanceM } from "../gps-text.js";
@@ -83,7 +84,10 @@ export function registerLibrary(app: Hono, deps: Deps): void {
 
     app.get("/api/me/summary", async (c) => {
         const summary = await deps.store.summary(userId(c));
-        return c.json({ ...summary, recent: summary.recent.map(presentAsset) });
+        return c.json({
+            ...summary,
+            recent: collapseCaptureGroups(summary.recent).map(presentAsset),
+        });
     });
 
     app.get("/api/notifications", async (c) =>
@@ -251,6 +255,8 @@ export function registerLibrary(app: Hono, deps: Deps): void {
     });
 
     app.get("/api/assets", async (c) => {
+        const channel = c.req.query("channel") || undefined;
+        const surface = oneOf(c.req.query("surface"), ["library", "pending"] as const) ?? undefined;
         const rows = await deps.store.listAssets(userId(c), {
             q: c.req.query("q") || undefined,
             sort: oneOf(c.req.query("sort"), ["created", "recorded", "name", "size"] as const) ?? undefined,
@@ -260,12 +266,14 @@ export function registerLibrary(app: Hono, deps: Deps): void {
             folderId: c.req.query("folderId") || undefined,
             tripId: c.req.query("tripId") || undefined,
             collectionId: c.req.query("collectionId") || undefined,
-            channel: c.req.query("channel") || undefined,
+            channel,
             review: oneOf(c.req.query("review"), ["pending", "approved"] as const) ?? undefined,
             kind: oneOf(c.req.query("kind"), ["original", "export", "poster", "sidecar"] as const) ?? undefined,
-            surface: oneOf(c.req.query("surface"), ["library", "pending"] as const) ?? undefined,
+            surface,
         });
-        return c.json({ assets: rows.map(presentAsset) });
+        // Pending/library show one card per capture; channel filter keeps every angle.
+        const listed = surface && !channel ? collapseCaptureGroups(rows) : rows;
+        return c.json({ assets: listed.map(presentAsset) });
     });
 
     app.get("/api/assets/:id", async (c) => {
@@ -359,7 +367,20 @@ export function registerLibrary(app: Hono, deps: Deps): void {
     });
 
     app.delete("/api/assets/:id", async (c) => {
-        const doomed = await deps.store.takeAssetTree(userId(c), c.req.param("id"));
+        const owner = userId(c);
+        const asset = await deps.store.getAsset(owner, c.req.param("id"));
+        if (!asset) return jsonError(c, 404, "not_found");
+        // One list card represents the whole capture — remove every angle with it.
+        const group = await channelGroup(deps, asset);
+        const doomed: AssetRow[] = [];
+        const seen = new Set<string>();
+        for (const member of group) {
+            for (const row of await deps.store.takeAssetTree(owner, member.id)) {
+                if (seen.has(row.id)) continue;
+                seen.add(row.id);
+                doomed.push(row);
+            }
+        }
         if (doomed.length === 0) return jsonError(c, 404, "not_found");
         // DB rows are already gone; object cleanup must not stall the UI.
         void Promise.all(

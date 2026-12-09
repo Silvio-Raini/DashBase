@@ -37,22 +37,30 @@ export async function showPendingRail(preferred: string | null, nextHooks: RailH
     const data = await api<{ assets: PendingAsset[] }>("/api/assets?surface=pending");
     listed = data.assets;
     const ready = listed.find((asset) => asset.status === "ready");
+    // Preferred may be a non-front sibling; map it to the single listed capture row.
+    const preferredListed = preferred ? await listedIdForPreferred(preferred, listed) : null;
     // An explicit recording that is not pending, such as a route opened from
     // the map, must not highlight a different row.
-    currentId =
-        preferred && listed.some((asset) => asset.id === preferred)
-            ? preferred
-            : preferred
-              ? null
-              : (ready?.id ?? null);
+    currentId = preferred ? preferredListed : (ready?.id ?? null);
     paint();
     setCloudApprovePrompt(() => {
-        const id = currentId ?? preferred;
+        const id = currentId ?? preferredListed ?? preferred;
         if (id) openDescribe(id);
     });
     // Only ready clips open in the editor; failed ones stay selectable in the list.
     const selected = currentId ? listed.find((asset) => asset.id === currentId) : null;
     return selected?.status === "ready" ? selected.id : null;
+}
+
+async function listedIdForPreferred(preferred: string, listed: PendingAsset[]): Promise<string | null> {
+    if (listed.some((asset) => asset.id === preferred)) return preferred;
+    try {
+        const group = await api<{ assets: { id: string }[] }>(`/api/assets/${preferred}/channels`);
+        const ids = new Set(group.assets.map((asset) => asset.id));
+        return listed.find((asset) => ids.has(asset.id))?.id ?? null;
+    } catch {
+        return null;
+    }
 }
 
 function paint(): void {
