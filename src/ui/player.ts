@@ -33,6 +33,7 @@ import { captureSentryMessage } from "../sentry.js";
 import { emitLifecycle } from "../perf.js";
 import type { Channel } from "../parsers/types.js";
 import { PerFileMseBackend } from "../per-file-mse.js";
+import { sourceByteSize } from "../remote-source.js";
 import {
     pickFrameChannel,
     frameChannels,
@@ -827,7 +828,7 @@ export function playFrame(
             fingerprintsSet.add(c.fingerprint);
             startSourcesSet.add(c.startSource);
             if (!c.canPlay) canPlayFalseCount++;
-            totalBytes += c.file.size;
+            totalBytes += sourceByteSize(c.file);
         }
         // Lifecycle: trip selected, async loading begins. Subscribers (perf
         // harness) can pair this with "player-first-frame" below to time
@@ -1336,7 +1337,7 @@ function attachCandidateToVideo(
         audioNeedsTranscode: cand.audioNeedsTranscode,
         rotation: cand.rotation,
         durationSec: cand.durationSec,
-        fileSizeBytes: cand.file.size,
+        fileSizeBytes: sourceByteSize(cand.file),
         startSec,
     };
     if (useMseBackend) {

@@ -11,6 +11,7 @@ import type { BlurRegion } from "../blur-regions.js";
 import { applyTrackResult, followSeed } from "../blur-follow.js";
 import { sliceTripChannelForRange } from "../export-range.js";
 import { createLogger } from "../log.js";
+import { tripHasRemoteSources } from "../remote-source.js";
 import { captureSentryException, captureSentryMessage } from "../sentry.js";
 import type { Trip } from "../trips.js";
 import {
@@ -142,6 +143,8 @@ export async function toggleTrackPass(trip: Trip, region: BlurRegion): Promise<T
         return "cancel-requested";
     }
 
+    // Tracking decodes local bytes; streamed cloud recordings have none.
+    if (tripHasRemoteSources(trip)) return "not-started";
     const contentDur = trip.timeline.contentDurationSec;
     const seed = followSeed(region);
     if (!seed) return "not-started";

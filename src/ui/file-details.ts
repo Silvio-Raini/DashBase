@@ -11,6 +11,7 @@ import type { VideoCodec } from "../mediabunny.js";
 import { escapeHtml } from "../escape.js";
 import { getDateLocale, t } from "../i18n/index.js";
 import type { Channel } from "../parsers/types.js";
+import { sourceByteSize } from "../remote-source.js";
 import { isRawHevcName } from "../video-format-names.js";
 import {
     frameChannels,
@@ -145,7 +146,7 @@ function rowsForCandidate(candidate: VideoCandidate): DetailRow[] {
     // Until the mandatory read settles, only the path and byte size are facts.
     // Estimated duration would also fabricate bitrate, clock source and no-GPS.
     if (candidate.metadataReady === false) {
-        rows.push({ labelKey: "fileDetails.size", value: formatBytes(candidate.file.size), mono: true });
+        rows.push({ labelKey: "fileDetails.size", value: formatBytes(sourceByteSize(candidate.file)), mono: true });
         return rows;
     }
 
@@ -187,8 +188,8 @@ function rowsForCandidate(candidate: VideoCandidate): DetailRow[] {
     rows.push({ labelKey: "fileDetails.container", value: containerName(candidate), mono: true });
 
     // Size and a rough average bitrate on one row.
-    let sizeVal = formatBytes(candidate.file.size);
-    const bitrate = formatAvgBitrate(candidate.file.size, candidate.durationSec);
+    let sizeVal = formatBytes(sourceByteSize(candidate.file));
+    const bitrate = formatAvgBitrate(sourceByteSize(candidate.file), candidate.durationSec);
     if (bitrate) sizeVal += ` · ${bitrate}`;
     rows.push({ labelKey: "fileDetails.size", value: sizeVal, mono: true });
 

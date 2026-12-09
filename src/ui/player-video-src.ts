@@ -6,6 +6,7 @@
 // setVideoSrcFromFile/clearVideoSrc. Keeping them here breaks a would-be
 // cycle player <-> zoom.
 
+import { isRemoteSource, remoteSourceUrl } from "../remote-source.js";
 import type { VideoCandidate } from "../trips.js";
 import { isRawHevcName } from "../video-format-names.js";
 
@@ -35,6 +36,8 @@ export const videoOwnedBlobUrl: WeakMap<HTMLVideoElement, string> = new WeakMap(
  * preload eligibility, mini-map. Keep all callsites going through this helper.
  */
 export function requiresMseBackend(cand: VideoCandidate): boolean {
+    // The MSE remuxer reads local bytes; a streamed recording always plays natively.
+    if (isRemoteSource(cand.file)) return false;
     return (
         cand.needsHevcRemux ||
         cand.isTransportStream ||
@@ -59,6 +62,15 @@ export function requiresMseBackend(cand: VideoCandidate): boolean {
 export function setVideoSrcFromFile(v: HTMLVideoElement, file: File): void {
     if (videoAttachedFile.get(v) === file) return;
     const prev = videoOwnedBlobUrl.get(v);
+    const remote = remoteSourceUrl(file);
+    if (remote !== null) {
+        videoAttachedFile.set(v, file);
+        videoOwnedBlobUrl.delete(v);
+        v.src = remote;
+        v.load();
+        if (prev !== undefined) URL.revokeObjectURL(prev);
+        return;
+    }
     const url = URL.createObjectURL(file);
     videoAttachedFile.set(v, file);
     videoOwnedBlobUrl.set(v, url);

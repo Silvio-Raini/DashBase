@@ -22,6 +22,7 @@ import type { VideoCodec } from "./mediabunny.js";
 import type { Mp4Rotation } from "./indexer.js";
 import { createLogger } from "./log.js";
 import { knownFileMtime } from "./file-mtime.js";
+import { sourceByteSize } from "./remote-source.js";
 import {
     classifyFilenameIndependentCut,
     classifyFilenamePairStamp,
@@ -1611,7 +1612,10 @@ function finalizeTrip(frames: TripFrame[]): Trip {
         });
     }
 
-    const totalBytes = uniqueFrameCandidates(frames).reduce((sum, candidate) => sum + candidate.file.size, 0);
+    const totalBytes = uniqueFrameCandidates(frames).reduce(
+        (sum, candidate) => sum + sourceByteSize(candidate.file),
+        0,
+    );
     const distanceKm = totalDistanceKm(records);
 
     const startUtc = first.startUtc;

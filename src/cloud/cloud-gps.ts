@@ -2,6 +2,7 @@ import { hasAccelData } from "../events.js";
 import { isValidGpsFix, recordsHaveGps } from "../parser.js";
 import { dispatchParseVideoEmbeddedGps } from "../parsers/registry.js";
 import type { GpsRecord } from "../parsers/types.js";
+import { sourceByteSize } from "../remote-source.js";
 import { tripAllCandidates, type VideoCandidate } from "../trips.js";
 import { applyRegroup } from "../ui/apply-regroup.js";
 import { state } from "../ui/state.js";
@@ -41,11 +42,7 @@ export async function hydrateCloudGps(assets: readonly CloudGpsAsset[]): Promise
         if (!candidate) continue;
 
         if (recordsHaveGps(candidate.records) && hasAccelData(candidate.records)) {
-            const trimmed = trimRecordsToVideo(
-                candidate.records,
-                candidate.startUtc,
-                candidate.durationSec,
-            );
+            const trimmed = trimRecordsToVideo(candidate.records, candidate.startUtc, candidate.durationSec);
             if (trimmed.length !== candidate.records.length) {
                 candidate.records = trimmed;
                 changed = true;
@@ -62,11 +59,7 @@ export async function hydrateCloudGps(assets: readonly CloudGpsAsset[]): Promise
 
         if (!asset.hasGps) {
             if (!recordsHaveGps(candidate.records)) continue;
-            const trimmed = trimRecordsToVideo(
-                candidate.records,
-                candidate.startUtc,
-                candidate.durationSec,
-            );
+            const trimmed = trimRecordsToVideo(candidate.records, candidate.startUtc, candidate.durationSec);
             if (trimmed.length === candidate.records.length) continue;
             candidate.records = trimmed;
             changed = true;
@@ -82,11 +75,7 @@ export async function hydrateCloudGps(assets: readonly CloudGpsAsset[]): Promise
         }
         if (points.length === 0) continue;
         if (recordsHaveGps(candidate.records) && !cloudPointsHaveAccel(points)) {
-            const trimmed = trimRecordsToVideo(
-                candidate.records,
-                candidate.startUtc,
-                candidate.durationSec,
-            );
+            const trimmed = trimRecordsToVideo(candidate.records, candidate.startUtc, candidate.durationSec);
             if (trimmed.length !== candidate.records.length) {
                 candidate.records = trimmed;
                 changed = true;
@@ -106,10 +95,7 @@ export async function hydrateCloudGps(assets: readonly CloudGpsAsset[]): Promise
     applyRegroup(state.trips.flatMap((trip) => tripAllCandidates(trip)));
 }
 
-async function recordsFromOriginalFile(
-    asset: CloudGpsAsset,
-    candidate: VideoCandidate,
-): Promise<GpsRecord[] | null> {
+async function recordsFromOriginalFile(asset: CloudGpsAsset, candidate: VideoCandidate): Promise<GpsRecord[] | null> {
     const sourceId = asset.parentAssetId;
     if (!sourceId) return null;
     let source: {
@@ -143,20 +129,16 @@ async function recordsFromOriginalFile(
     ]);
     if (parsed.records.length === 0) return null;
     const trimStart = asset.overlay?.trimStartSec ?? 0;
-    const duration =
-        candidate.durationSec > 0 ? candidate.durationSec : (asset.durationSec ?? 0);
+    const duration = candidate.durationSec > 0 ? candidate.durationSec : (asset.durationSec ?? 0);
     const origin =
-        parsed.records.find((record) => isValidGpsFix(record))?.unixSeconds ??
-        parsed.records[0]?.unixSeconds;
+        parsed.records.find((record) => isValidGpsFix(record))?.unixSeconds ?? parsed.records[0]?.unixSeconds;
     if (origin == null) return null;
     const windowEnd = duration > 0 ? trimStart + duration : Number.POSITIVE_INFINITY;
     const key = vendorFileKey(candidate);
     const records: GpsRecord[] = [];
     for (const record of parsed.records) {
         const hasAccel =
-            Math.abs(record.accelXg) > 0.001 ||
-            Math.abs(record.accelYg) > 0.001 ||
-            Math.abs(record.accelZg) > 0.001;
+            Math.abs(record.accelXg) > 0.001 || Math.abs(record.accelYg) > 0.001 || Math.abs(record.accelZg) > 0.001;
         if (!isValidGpsFix(record) && !hasAccel) continue;
         const t = record.unixSeconds - origin;
         if (t < trimStart - 0.05 || t > windowEnd + 0.05) continue;
@@ -174,7 +156,7 @@ function findCandidate(filename: string, byteSize: number): VideoCandidate | nul
     const key = `${filename}|${byteSize}`;
     for (const trip of state.trips) {
         for (const candidate of tripAllCandidates(trip)) {
-            if (`${candidate.file.name}|${candidate.file.size}` === key) return candidate;
+            if (`${candidate.file.name}|${sourceByteSize(candidate.file)}` === key) return candidate;
         }
     }
     return null;

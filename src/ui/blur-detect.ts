@@ -28,6 +28,7 @@ import { DETECTION_QUALITY_DEFAULT, type DetectionQuality } from "../tracking/de
 import { DETECTION_POLICIES, detectionPolicy, type DetectionThresholds } from "../tracking/detector-policy.js";
 import { requireDetectionWebGpu, webGpuUnavailableError } from "../tracking/webgpu-support.js";
 import { createLogger } from "../log.js";
+import { tripHasRemoteSources } from "../remote-source.js";
 import { captureSentryException, captureSentryMessage } from "../sentry.js";
 import { tripAllCandidates } from "../trips.js";
 import type { Trip } from "../trips.js";
@@ -323,6 +324,10 @@ export function detectAssetGroups(kinds: readonly DetectKind[]): BlurAssetGroupI
  *  Without a compatible adapter, the panel disables new selections with an
  *  explanation. Existing selections remain checked until the user clears them. */
 export function detectAvailable(): boolean {
+    // TODO: streamed cloud recordings need server-side detection; the panel
+    // still shows the WebGPU explanation for them.
+    const trip = activeTrip();
+    if (trip && tripHasRemoteSources(trip)) return false;
     return !probeConcludedNoGpu;
 }
 

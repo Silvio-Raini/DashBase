@@ -26,6 +26,7 @@ import { createLogger } from "../log.js";
 import { fileIdentityKey, fileIdentityOf } from "../persist/identity.js";
 import { getCachedTripPreviews, putCachedTripPreview } from "../persist/index-cache.js";
 import { PREVIEW_HEIGHT_PX, PREVIEW_JPEG_QUALITY, PREVIEW_WIDTH_PX } from "../preview-config.js";
+import { isRemoteSource } from "../remote-source.js";
 import type { Trip, VideoCandidate } from "../trips.js";
 import { tripAllCandidates } from "../trips.js";
 import { PREVIEW_REQUEST_EXTRACT, type PreviewExtractRequestData } from "../workers/preview-protocol.js";
@@ -279,7 +280,7 @@ export async function ensureTripPreview(
 ): Promise<void> {
     if (trip.previewDataUrl) return;
     const first = tripAllCandidates(trip)[0];
-    if (!first || previewFailedFiles.has(first.file)) return;
+    if (!first || previewFailedFiles.has(first.file) || isRemoteSource(first.file)) return;
     await restoreCachedTripPreviews([trip], onUpdate);
     if (trip.previewDataUrl || signal?.aborted) return;
     try {
@@ -322,7 +323,13 @@ async function populateTripPreviewsImpl(
         // Terminal failure already recorded (e.g. by ensureTripPreview on an
         // earlier open) - re-decoding the same broken file on every reschedule
         // wastes a worker slot for a result we already know.
-        return !!first && !taken.has(trip) && !trip.previewDataUrl && !previewFailedFiles.has(first.file);
+        return (
+            !!first &&
+            !taken.has(trip) &&
+            !trip.previewDataUrl &&
+            !previewFailedFiles.has(first.file) &&
+            !isRemoteSource(first.file)
+        );
     };
     // Trips the list does not show come last, newest first like the list's default.
     const unlisted = [...trips].reverse();

@@ -7,10 +7,12 @@ import { ingestFiles } from "../ui/ingest.js";
 import { pausePlayback } from "../ui/playback-pause.js";
 import { activeTrip, state } from "../ui/state.js";
 import { hideTripPreparation, showTripPreparation, updateTripPreparationProgress } from "../ui/trip-preparation.js";
+import { isRemoteSource, sourceByteSize } from "../remote-source.js";
 import { tripAllCandidates, type VideoCandidate } from "../trips.js";
 import { api } from "./api.js";
 import { applyCloudEvents } from "./cloud-events.js";
 import { clipTripEvents, clipTripGpsPoints, hydrateCloudGps } from "./cloud-gps.js";
+import { applyCloudPosters, buildCloudSession, canStreamCloudSession } from "./cloud-session.js";
 import { applyCloudMarkers, bindCloudMarkerSync, clearCloudMarkerSync, serializeTripMarkers } from "./cloud-markers.js";
 import { downloadCloudAsset } from "./cloud-opfs.js";
 import { ct } from "./copy.js";
@@ -32,6 +34,11 @@ interface AssetMeta {
     hasGps?: boolean;
     parentAssetId?: string | null;
     durationSec?: number | null;
+    width?: number | null;
+    height?: number | null;
+    recordedAt?: string | null;
+    channel?: string | null;
+    hasPoster?: boolean;
     overlay?: {
         trimStartSec?: number;
         trimEndSec?: number | null;
@@ -325,7 +332,68 @@ async function openAssets(ids: string[], status: HTMLElement, prepToken: number)
     }
     const first = assets[0];
     if (first) openedFile = { name: first.filename, size: first.byteSize };
+    if (canStreamCloudSession(assets) && (await openStreamed(assets, prepToken))) {
+        status.textContent = "";
+        await rememberProject(ids);
+        return;
+    }
+    await openDownloaded(assets, status, prepToken);
+    status.textContent = "";
+    await rememberProject(ids);
+}
+
+/**
+ * Streams the recordings by HTTP Range with server GPS and posters. Returns
+ * false when the browser cannot play the stream, so the caller can fall back
+ * to the downloaded copy (and its client-side remux).
+ */
+async function openStreamed(assets: AssetMeta[], prepToken: number): Promise<boolean> {
     const loaded = candidatesForAssets(assets);
+    const candidates = loaded.length === assets.length ? loaded : await buildCloudSession(assets);
+    updateTripPreparationProgress(90, 100, prepToken);
+    if (state.trips.length > 0 && loaded.length !== assets.length) applyRegroup([]);
+    applyRegroup(candidates);
+    applyCloudPosters(state.trips, assets);
+    updateTripPreparationProgress(100, 100, prepToken);
+    await showOpenedTrip();
+    if (await remotePlaybackWorks()) return true;
+    resetOpenedTrip();
+    return false;
+}
+
+function resetOpenedTrip(): void {
+    silenceEditorVideos();
+    applyRegroup([]);
+    state.active = null;
+}
+
+/** Waits for the main player to decode the stream or report an unsupported source. */
+function remotePlaybackWorks(): Promise<boolean> {
+    const video = dom.player;
+    if (!video.currentSrc.includes("/api/assets/")) return Promise.resolve(true);
+    if (video.readyState >= HTMLMediaElement.HAVE_METADATA) return Promise.resolve(true);
+    if (video.error) return Promise.resolve(false);
+    return new Promise((resolve) => {
+        const done = (ok: boolean): void => {
+            clearTimeout(timer);
+            video.removeEventListener("loadedmetadata", onReady);
+            video.removeEventListener("error", onError);
+            resolve(ok);
+        };
+        const onReady = (): void => done(true);
+        const onError = (): void => {
+            const code = video.error?.code;
+            done(code !== MediaError.MEDIA_ERR_SRC_NOT_SUPPORTED && code !== MediaError.MEDIA_ERR_DECODE);
+        };
+        // A slow network is not a codec failure; keep the stream after the wait.
+        const timer = setTimeout(() => done(true), 20_000);
+        video.addEventListener("loadedmetadata", onReady);
+        video.addEventListener("error", onError);
+    });
+}
+
+async function openDownloaded(assets: AssetMeta[], status: HTMLElement, prepToken: number): Promise<void> {
+    const loaded = candidatesForAssets(assets).filter((candidate) => !isRemoteSource(candidate.file));
     const loadedCount = state.trips.reduce((count, trip) => count + tripAllCandidates(trip).length, 0);
     if (loaded.length === assets.length && loadedCount === loaded.length) {
         // This recording is already the whole session.
@@ -353,8 +421,6 @@ async function openAssets(ids: string[], status: HTMLElement, prepToken: number)
     }
     await hydrateCloudGps(assets);
     await showOpenedTrip();
-    status.textContent = "";
-    await rememberProject(ids);
 }
 
 function candidatesForAssets(assets: AssetMeta[]): VideoCandidate[] {
@@ -366,7 +432,7 @@ function candidatesForAssets(assets: AssetMeta[]): VideoCandidate[] {
     const found: VideoCandidate[] = [];
     for (const trip of state.trips) {
         for (const candidate of tripAllCandidates(trip)) {
-            const key = fileKey(candidate.file.name, candidate.file.size);
+            const key = fileKey(candidate.file.name, sourceByteSize(candidate.file));
             const left = need.get(key) ?? 0;
             if (left <= 0) continue;
             need.set(key, left - 1);
@@ -380,7 +446,9 @@ function candidatesForAssets(assets: AssetMeta[]): VideoCandidate[] {
 function tripIndexFor(name: string, size: number): number {
     const key = fileKey(name, size);
     return state.trips.findIndex((trip) =>
-        tripAllCandidates(trip).some((candidate) => fileKey(candidate.file.name, candidate.file.size) === key),
+        tripAllCandidates(trip).some(
+            (candidate) => fileKey(candidate.file.name, sourceByteSize(candidate.file)) === key,
+        ),
     );
 }
 
