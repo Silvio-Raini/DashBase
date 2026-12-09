@@ -5,6 +5,7 @@ import { createApp } from "./app.js";
 import { ConfigError } from "./config-error.js";
 import { loadEnv } from "./env.js";
 import { backfillChannel, backfillGps, backfillPosters, backfillRecordedAt, runDueJobs } from "./jobs.js";
+import { backfillPlayback } from "./playback.js";
 import { createPostgresStore } from "./store/postgres.js";
 import { createFsStorage } from "./storage/fs.js";
 import { mountStaticSite } from "./static-site.js";
@@ -72,10 +73,21 @@ async function main(): Promise<void> {
         void backfillPosters(deps).catch((err: unknown) => {
             console.error("poster backfill failed", err instanceof Error ? err.message : "error");
         });
+        void backfillPlayback(deps).catch((err: unknown) => {
+            console.error("playback backfill failed", err instanceof Error ? err.message : "error");
+        });
+        // One tick at a time: overlapping ticks would stack ffmpeg encodes on the host.
+        let working = false;
         setInterval(() => {
-            void runDueJobs(deps).catch((err: unknown) => {
-                console.error("worker tick failed", err instanceof Error ? err.message : "error");
-            });
+            if (working) return;
+            working = true;
+            void runDueJobs(deps)
+                .catch((err: unknown) => {
+                    console.error("worker tick failed", err instanceof Error ? err.message : "error");
+                })
+                .finally(() => {
+                    working = false;
+                });
         }, 2000);
     }
 }

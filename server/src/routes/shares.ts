@@ -2,9 +2,9 @@ import { randomUUID } from "node:crypto";
 import type { Context, Hono } from "hono";
 import { hashPassword, hashToken, randomToken, signShareGrant, verifyPassword, verifyShareGrant } from "../crypto.js";
 import type { Deps } from "../deps.js";
-import { jsonError, parseRange, shareCookie } from "../http.js";
-import { contentDisposition } from "../files.js";
+import { jsonError, shareCookie } from "../http.js";
 import type { AssetRow, ShareRow } from "../store/types.js";
+import { streamStored } from "../stream-response.js";
 
 export function registerPublicShares(app: Hono, deps: Deps): void {
     app.get("/api/public/shares/:token", async (c) => {
@@ -82,25 +82,10 @@ async function streamShared(c: Context, deps: Deps): Promise<Response> {
     const asset = await sharedAsset(deps, share, c.req.param("assetId") ?? "");
     if (!asset) return jsonError(c, 404, "not_found");
     if (asset.status !== "ready") return jsonError(c, 404, "not_found");
-    const range = parseRange(c.req.header("range"), asset.byteSize);
-    if (range === "unsatisfiable") {
-        return new Response(null, { status: 416, headers: { "content-range": `bytes */${asset.byteSize}` } });
-    }
-    const opened = await deps.storage.open(asset.storageKey, range ? `bytes=${range.start}-${range.end}` : undefined);
-    const headers = new Headers({
-        "content-type": asset.contentType,
-        "content-length": String(opened.contentLength),
-        "accept-ranges": "bytes",
-        "content-disposition": contentDisposition(
-            asset.filename,
-            share.allowDownload && c.req.query("download") === "1",
-        ),
-        "cache-control": "private, no-store",
-        "x-content-type-options": "nosniff",
-        "x-robots-tag": "noindex, nofollow",
+    return streamStored(c, deps, asset, {
+        download: share.allowDownload && c.req.query("download") === "1",
+        playback: true,
     });
-    if (opened.contentRange) headers.set("content-range", opened.contentRange);
-    return new Response(opened.body, { status: opened.status, headers });
 }
 
 async function liveShare(deps: Deps, token: string): Promise<ShareRow | null> {

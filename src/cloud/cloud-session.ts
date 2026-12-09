@@ -1,6 +1,7 @@
 // Thin cloud review session: the editor gets ready-made candidates built from
 // API metadata and the server GPS track. Video streams from /content by HTTP
-// Range; nothing is downloaded or parsed on the client.
+// Range, as the server's playback copy once it exists; nothing is downloaded
+// or parsed on the client.
 
 import type { Channel } from "../parsers/types.js";
 import { createRemoteSourceFile } from "../remote-source.js";
@@ -21,6 +22,8 @@ export interface CloudSessionAsset {
     channel?: string | null;
     hasGps?: boolean;
     hasPoster?: boolean;
+    /** The server made a lighter streaming copy; the original stays for downloads and renders. */
+    hasPlayback?: boolean;
 }
 
 const CHANNELS: readonly Channel[] = ["front", "rear", "interior", "side"];
@@ -96,12 +99,16 @@ function readChannel(value: string | null | undefined): Channel | null {
     return CHANNELS.find((channel) => channel === value) ?? null;
 }
 
+export function cloudStreamUrl(asset: Pick<CloudSessionAsset, "id" | "hasPlayback">): string {
+    return `/api/assets/${encodeURIComponent(asset.id)}/content${asset.hasPlayback ? "?playback=1" : ""}`;
+}
+
 function remoteCandidate(asset: CloudSessionAsset, channel: Channel | null, fingerprint: string): VideoCandidate {
     const startMs = Date.parse(asset.recordedAt ?? "");
     const startUtc = startMs / 1000;
     const file = createRemoteSourceFile({
         filename: asset.filename,
-        url: `/api/assets/${encodeURIComponent(asset.id)}/content`,
+        url: cloudStreamUrl(asset),
         byteSize: asset.byteSize,
         contentType: asset.contentType,
         lastModified: startMs,

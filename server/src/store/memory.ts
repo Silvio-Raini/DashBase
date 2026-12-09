@@ -146,6 +146,8 @@ export function createMemoryStore(): Store {
                 sha256: null,
                 storageKey: input.storageKey,
                 posterStorageKey: null,
+                playbackStorageKey: null,
+                playbackByteSize: null,
                 status: "uploading",
                 error: null,
                 durationSec: null,
@@ -240,6 +242,7 @@ export function createMemoryStore(): Store {
                 if (row.userId !== userId) continue;
                 keys.push(row.storageKey);
                 if (row.posterStorageKey) keys.push(row.posterStorageKey);
+                if (row.playbackStorageKey) keys.push(row.playbackStorageKey);
             }
             return keys;
         },
@@ -541,6 +544,21 @@ export function createMemoryStore(): Store {
         async gpsPoints(assetId) {
             return tracks.get(assetId) ?? [];
         },
+        async listVideosWithoutPlayback(jobKind) {
+            return assets.filter(
+                (row) =>
+                    !row.deletedAt &&
+                    row.status === "ready" &&
+                    row.contentType.startsWith("video/") &&
+                    !row.playbackStorageKey &&
+                    !jobs.some(
+                        (job) =>
+                            job.assetId === row.id &&
+                            job.kind === jobKind &&
+                            (job.status === "queued" || job.status === "running"),
+                    ),
+            );
+        },
         async listVideosNeedingGps(telemetryVersion) {
             const needs = assets.filter((row) => {
                 if (row.deletedAt || row.status !== "ready" || !row.contentType.startsWith("video/")) return false;
@@ -639,7 +657,11 @@ export function createMemoryStore(): Store {
         async claimJob(workerId, now) {
             const row = jobs
                 .filter((item) => item.status === "queued" && item.runAfter <= now)
-                .sort((a, b) => a.runAfter.localeCompare(b.runAfter))[0];
+                .sort(
+                    (a, b) =>
+                        Number(a.kind === "playback") - Number(b.kind === "playback") ||
+                        a.runAfter.localeCompare(b.runAfter),
+                )[0];
             if (!row) return null;
             row.status = "running";
             row.attempts += 1;

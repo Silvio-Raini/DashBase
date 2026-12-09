@@ -52,6 +52,9 @@ export interface AssetRow {
     sha256: string | null;
     storageKey: string;
     posterStorageKey: string | null;
+    /** Lighter streaming copy; null until the worker made one or when the original is light enough. */
+    playbackStorageKey: string | null;
+    playbackByteSize: number | null;
     status: AssetStatus;
     error: string | null;
     durationSec: number | null;
@@ -343,6 +346,8 @@ export interface Store {
     listApprovedTracks(userId: string): Promise<{ assetId: string; filename: string; points: GpsPoint[] }[]>;
     /** Ready videos without a track, plus originals whose track predates `telemetryVersion`. Originals come first. */
     listVideosNeedingGps(telemetryVersion: number): Promise<AssetRow[]>;
+    /** Ready videos without a playback copy and without an open job of `jobKind`. */
+    listVideosWithoutPlayback(jobKind: string): Promise<AssetRow[]>;
     listVideosMissingRecordedAt(): Promise<AssetRow[]>;
     listVideosMissingChannel(): Promise<AssetRow[]>;
     listVideosMissingPoster(): Promise<AssetRow[]>;
@@ -355,6 +360,7 @@ export interface Store {
     putInstanceSetting(key: string, value: string, at: string): Promise<void>;
 
     enqueueJob(row: JobRow): Promise<boolean>;
+    /** Takes "playback" jobs last, so uploads and approvals never wait behind encodes. */
     claimJob(workerId: string, now: string): Promise<JobRow | null>;
     finishJob(id: string, at: string): Promise<void>;
     failJob(id: string, error: string, at: string, retryAt: string | null): Promise<void>;

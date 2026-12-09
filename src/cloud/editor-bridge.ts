@@ -8,14 +8,14 @@ import { pausePlayback } from "../ui/playback-pause.js";
 import { activeTrip, state } from "../ui/state.js";
 import { hideTripPreparation, showTripPreparation, updateTripPreparationProgress } from "../ui/trip-preparation.js";
 import type { Channel } from "../parsers/types.js";
-import { isRemoteSource, sourceByteSize } from "../remote-source.js";
+import { isRemoteSource, remoteSourceUrl, sourceByteSize } from "../remote-source.js";
 import { activeBlurRegions } from "../ui/blur-regions-state.js";
 import { tripAllCandidates, type VideoCandidate } from "../trips.js";
 import { api } from "./api.js";
 import { cloudBlurBoxes } from "./cloud-blur.js";
 import { applyCloudEvents } from "./cloud-events.js";
 import { clipTripEvents, clipTripGpsPoints, hydrateCloudGps } from "./cloud-gps.js";
-import { applyCloudPosters, buildCloudSession, canStreamCloudSession } from "./cloud-session.js";
+import { applyCloudPosters, buildCloudSession, canStreamCloudSession, cloudStreamUrl } from "./cloud-session.js";
 import { applyCloudMarkers, bindCloudMarkerSync, clearCloudMarkerSync, serializeTripMarkers } from "./cloud-markers.js";
 import { downloadCloudAsset } from "./cloud-opfs.js";
 import { ct } from "./copy.js";
@@ -42,6 +42,7 @@ interface AssetMeta {
     recordedAt?: string | null;
     channel?: string | null;
     hasPoster?: boolean;
+    hasPlayback?: boolean;
     overlay?: {
         trimStartSec?: number;
         trimEndSec?: number | null;
@@ -365,7 +366,12 @@ async function openAssets(ids: string[], status: HTMLElement, prepToken: number)
  * to the downloaded copy (and its client-side remux).
  */
 async function openStreamed(assets: AssetMeta[], prepToken: number): Promise<boolean> {
-    const loaded = candidatesForAssets(assets);
+    const urls = new Set(assets.map(cloudStreamUrl));
+    // A playback copy that finished since the last open replaces the original stream.
+    const loaded = candidatesForAssets(assets).filter((candidate) => {
+        const url = remoteSourceUrl(candidate.file);
+        return url === null || urls.has(url);
+    });
     const candidates = loaded.length === assets.length ? loaded : await buildCloudSession(assets);
     updateTripPreparationProgress(90, 100, prepToken);
     if (state.trips.length > 0 && loaded.length !== assets.length) applyRegroup([]);

@@ -24,6 +24,8 @@ function asset(partial: Partial<AssetRow> & Pick<AssetRow, "id" | "filename">): 
         distanceM: null,
         maxSpeedMps: null,
         posterStorageKey: null,
+        playbackStorageKey: null,
+        playbackByteSize: null,
         reviewStatus: "pending",
         description: "",
         overlay: {},

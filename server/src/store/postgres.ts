@@ -35,6 +35,8 @@ const ASSET = `
     sha256,
     storage_key AS "storageKey",
     poster_storage_key AS "posterStorageKey",
+    playback_storage_key AS "playbackStorageKey",
+    playback_byte_size AS "playbackByteSize",
     status,
     error,
     duration_sec AS "durationSec",
@@ -74,6 +76,8 @@ function assetOf(row: Record<string, unknown>): AssetRow {
         sha256: (row.sha256 as string | null) ?? null,
         storageKey: String(row.storageKey),
         posterStorageKey: (row.posterStorageKey as string | null) ?? null,
+        playbackStorageKey: (row.playbackStorageKey as string | null) ?? null,
+        playbackByteSize: num(row.playbackByteSize),
         status: row.status as AssetRow["status"],
         error: (row.error as string | null) ?? null,
         durationSec: num(row.durationSec),
@@ -344,6 +348,8 @@ class PostgresStore implements Store {
                 error = CASE WHEN ${patch.error === undefined} THEN error ELSE ${patch.error ?? null} END,
                 sha256 = COALESCE(${patch.sha256 ?? null}, sha256),
                 poster_storage_key = COALESCE(${patch.posterStorageKey ?? null}, poster_storage_key),
+                playback_storage_key = COALESCE(${patch.playbackStorageKey ?? null}, playback_storage_key),
+                playback_byte_size = COALESCE(${patch.playbackByteSize ?? null}, playback_byte_size),
                 duration_sec = COALESCE(${patch.durationSec ?? null}, duration_sec),
                 width = COALESCE(${patch.width ?? null}, width),
                 height = COALESCE(${patch.height ?? null}, height),
@@ -378,13 +384,17 @@ class PostgresStore implements Store {
     }
 
     async storageKeysForUser(userId: string) {
-        const rows = await this.sql<{ storageKey: string; posterStorageKey: string | null }[]>`
-            SELECT storage_key AS "storageKey", poster_storage_key AS "posterStorageKey"
+        const rows = await this.sql<
+            { storageKey: string; posterStorageKey: string | null; playbackStorageKey: string | null }[]
+        >`
+            SELECT storage_key AS "storageKey", poster_storage_key AS "posterStorageKey",
+                playback_storage_key AS "playbackStorageKey"
             FROM media_assets WHERE user_id = ${userId}`;
         const keys: string[] = [];
         for (const row of rows) {
             keys.push(row.storageKey);
             if (row.posterStorageKey) keys.push(row.posterStorageKey);
+            if (row.playbackStorageKey) keys.push(row.playbackStorageKey);
         }
         return keys;
     }
@@ -866,7 +876,7 @@ class PostgresStore implements Store {
             WHERE id = (
                 SELECT id FROM processing_jobs
                 WHERE status = 'queued' AND run_after <= ${now}
-                ORDER BY run_after
+                ORDER BY (kind = 'playback'), run_after
                 FOR UPDATE SKIP LOCKED
                 LIMIT 1
             )
@@ -989,6 +999,19 @@ class PostgresStore implements Store {
                 ))
             )
             ORDER BY (a.kind = 'original') DESC, a.created_at`;
+        return rows.map(assetOf);
+    }
+
+    async listVideosWithoutPlayback(jobKind: string) {
+        const rows = await this.sql<Record<string, unknown>[]>`
+            SELECT ${this.sql.unsafe(ASSET)} FROM media_assets a
+            WHERE a.deleted_at IS NULL AND a.status = 'ready' AND a.content_type LIKE 'video/%'
+            AND a.playback_storage_key IS NULL
+            AND NOT EXISTS (
+                SELECT 1 FROM processing_jobs j
+                WHERE j.asset_id = a.id AND j.kind = ${jobKind} AND j.status IN ('queued', 'running')
+            )
+            ORDER BY a.created_at DESC`;
         return rows.map(assetOf);
     }
 

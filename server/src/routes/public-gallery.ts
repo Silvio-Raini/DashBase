@@ -1,8 +1,8 @@
 import type { Context, Hono } from "hono";
 import type { Deps } from "../deps.js";
-import { contentDisposition } from "../files.js";
-import { jsonError, parseRange } from "../http.js";
+import { jsonError } from "../http.js";
 import type { AssetRow, CollectionRow } from "../store/types.js";
+import { streamStored } from "../stream-response.js";
 
 /** Public gallery and unlisted link playback — no GPS, no owner PII. */
 export function registerPublicGallery(app: Hono, deps: Deps): void {
@@ -56,23 +56,10 @@ async function publicVideo(deps: Deps, id: string): Promise<AssetRow | null> {
 async function streamPublicVideo(c: Context, deps: Deps, forceDownload: boolean): Promise<Response> {
     const asset = await publicVideo(deps, c.req.param("id") ?? "");
     if (!asset) return jsonError(c, 404, "not_found");
-    const range = parseRange(c.req.header("range"), asset.byteSize);
-    if (range === "unsatisfiable") {
-        return new Response(null, { status: 416, headers: { "content-range": `bytes */${asset.byteSize}` } });
-    }
-    const opened = await deps.storage.open(asset.storageKey, range ? `bytes=${range.start}-${range.end}` : undefined);
-    const download = forceDownload || c.req.query("download") === "1";
-    const headers = new Headers({
-        "content-type": asset.contentType,
-        "content-length": String(opened.contentLength),
-        "accept-ranges": "bytes",
-        "content-disposition": contentDisposition(asset.filename, download),
-        "cache-control": "private, no-store",
-        "x-content-type-options": "nosniff",
-        "x-robots-tag": "noindex, nofollow",
+    return streamStored(c, deps, asset, {
+        download: forceDownload || c.req.query("download") === "1",
+        playback: true,
     });
-    if (opened.contentRange) headers.set("content-range", opened.contentRange);
-    return new Response(opened.body, { status: opened.status, headers });
 }
 
 async function streamPublicPoster(c: Context, deps: Deps): Promise<Response> {

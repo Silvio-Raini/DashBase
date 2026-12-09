@@ -74,6 +74,57 @@ export async function renderBlurredRange(
     });
 }
 
+/**
+ * Encodes a lighter H.264 copy on the original's timeline. Keyframes every
+ * 2 s keep seeking short; faststart lets playback begin before the tail loads.
+ */
+export async function renderPlaybackCopy(
+    deps: Deps,
+    sourceKey: string,
+    targetKey: string,
+    maxHeight: number,
+    maxrateKbps: number,
+): Promise<void> {
+    await withLocalCopy(deps, sourceKey, targetKey, (input, output) =>
+        runFfmpeg(
+            [
+                "-y",
+                "-i",
+                input,
+                "-map",
+                "0:v:0",
+                "-map",
+                "0:a?",
+                "-vf",
+                `scale=-2:'min(ih,${maxHeight})'`,
+                "-c:v",
+                "libx264",
+                "-preset",
+                "veryfast",
+                "-crf",
+                "23",
+                "-maxrate",
+                `${maxrateKbps}k`,
+                "-bufsize",
+                `${maxrateKbps * 2}k`,
+                "-force_key_frames",
+                "expr:gte(t,n_forced*2)",
+                "-pix_fmt",
+                "yuv420p",
+                "-c:a",
+                "aac",
+                "-b:a",
+                "128k",
+                "-movflags",
+                "+faststart",
+                output,
+            ],
+            60 * 60 * 1000,
+            "playback_failed",
+        ),
+    );
+}
+
 async function withLocalCopy(
     deps: Deps,
     sourceKey: string,

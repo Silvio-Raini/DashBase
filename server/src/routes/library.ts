@@ -9,6 +9,7 @@ import { captureStemFromFilename } from "../recorded-at.js";
 import { type RenderPayload, readBlurBoxes } from "../render.js";
 import { isFsStorage } from "../storage/fs.js";
 import type { AssetRow, GpsPoint } from "../store/types.js";
+import { streamStored } from "../stream-response.js";
 
 export function registerLibrary(app: Hono, deps: Deps): void {
     app.get("/api/me", async (c) => {
@@ -384,12 +385,11 @@ export function registerLibrary(app: Hono, deps: Deps): void {
         if (doomed.length === 0) return jsonError(c, 404, "not_found");
         // DB rows are already gone; object cleanup must not stall the UI.
         void Promise.all(
-            doomed.flatMap((row) => [
-                deps.storage.delete(row.storageKey).catch(() => undefined),
-                row.posterStorageKey
-                    ? deps.storage.delete(row.posterStorageKey).catch(() => undefined)
-                    : Promise.resolve(),
-            ]),
+            doomed.flatMap((row) =>
+                [row.storageKey, row.posterStorageKey, row.playbackStorageKey]
+                    .filter((key): key is string => Boolean(key))
+                    .map((key) => deps.storage.delete(key).catch(() => undefined)),
+            ),
         );
         return c.json({ ok: true });
     });
@@ -407,7 +407,7 @@ export function registerLibrary(app: Hono, deps: Deps): void {
 
     app.post("/api/assets/:id/approve", async (c) => approveAsset(c, deps));
 
-    app.get("/api/assets/:id/content", async (c) => streamAsset(c, deps, false));
+    app.get("/api/assets/:id/content", async (c) => streamAsset(c, deps));
     app.get("/api/assets/:id/poster", async (c) => {
         const asset = await deps.store.getAsset(userId(c), c.req.param("id"));
         if (!asset?.posterStorageKey) return jsonError(c, 404, "not_found");
@@ -670,31 +670,19 @@ export function registerLibrary(app: Hono, deps: Deps): void {
     });
 }
 
-async function streamAsset(c: Context, deps: Deps, _shared: boolean): Promise<Response> {
+/**
+ * The editor asks for `playback=1` only once `hasPlayback` is set, so one URL
+ * never switches files under a playing element.
+ */
+async function streamAsset(c: Context, deps: Deps): Promise<Response> {
     const id = c.req.param("id") ?? "";
     const asset = await deps.store.getAsset(userId(c), id);
     if (!asset) return jsonError(c, 404, "not_found");
     if (asset.status !== "ready") return jsonError(c, 409, "not_ready");
-    return streamStored(c, deps, asset, c.req.query("download") === "1");
-}
-
-export async function streamStored(c: Context, deps: Deps, asset: AssetRow, download: boolean): Promise<Response> {
-    const range = parseRange(c.req.header("range"), asset.byteSize);
-    if (range === "unsatisfiable") {
-        return new Response(null, { status: 416, headers: { "content-range": `bytes */${asset.byteSize}` } });
-    }
-    const opened = await deps.storage.open(asset.storageKey, range ? `bytes=${range.start}-${range.end}` : undefined);
-    const headers = new Headers({
-        "content-type": asset.contentType,
-        "content-length": String(opened.contentLength),
-        "accept-ranges": "bytes",
-        "content-disposition": contentDisposition(asset.filename, download),
-        "cache-control": "private, no-store",
-        "x-content-type-options": "nosniff",
-        "x-robots-tag": "noindex, nofollow",
+    return streamStored(c, deps, asset, {
+        download: c.req.query("download") === "1",
+        playback: c.req.query("playback") === "1",
     });
-    if (opened.contentRange) headers.set("content-range", opened.contentRange);
-    return new Response(opened.body, { status: opened.status, headers });
 }
 
 const CHANNEL_ORDER: Record<string, number> = {
@@ -783,6 +771,7 @@ function presentAsset(asset: AssetRow) {
         distanceM: asset.distanceM,
         maxSpeedMps: asset.maxSpeedMps,
         hasPoster: Boolean(asset.posterStorageKey),
+        hasPlayback: Boolean(asset.playbackStorageKey),
         reviewStatus: asset.reviewStatus,
         description: asset.description,
         overlay: asset.overlay,
