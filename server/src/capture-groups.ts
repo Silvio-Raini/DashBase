@@ -32,6 +32,8 @@ export function collapseCaptureGroups(rows: AssetRow[]): AssetRow[] {
 }
 
 export function captureGroupKey(row: AssetRow): string {
+    // Clips of one approval share a batch, one per camera.
+    if (row.kind === "export" && row.batchId) return `approval:${row.batchId}`;
     if (row.kind !== "original") return `id:${row.id}`;
     const stem = captureStemFromFilename(row.filename);
     if (stem) return `stem:${stem}`;
@@ -41,10 +43,13 @@ export function captureGroupKey(row: AssetRow): string {
 
 export function pickPreferredChannel(members: AssetRow[]): AssetRow {
     if (members.length === 0) throw new Error("empty capture group");
-    return members.slice().sort((left, right) => {
-        const leftRank = CHANNEL_RANK[left.channel ?? ""] ?? 50;
-        const rightRank = CHANNEL_RANK[right.channel ?? ""] ?? 50;
-        if (leftRank !== rightRank) return leftRank - rightRank;
-        return left.filename.localeCompare(right.filename);
-    })[0]!;
+    return members.slice().sort(compareChannels)[0]!;
+}
+
+/** Front first, then rear, interior, side; unknown channels last. */
+export function compareChannels(left: AssetRow, right: AssetRow): number {
+    const leftRank = CHANNEL_RANK[left.channel ?? ""] ?? 50;
+    const rightRank = CHANNEL_RANK[right.channel ?? ""] ?? 50;
+    if (leftRank !== rightRank) return leftRank - rightRank;
+    return left.filename.localeCompare(right.filename);
 }

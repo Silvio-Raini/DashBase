@@ -22,6 +22,30 @@ function escapeLike(value: string): string {
     return value.replace(/[\\%_]/g, (char) => `\\${char}`);
 }
 
+const channelRank = (alias: string): string =>
+    `CASE ${alias}.channel WHEN 'front' THEN 0 WHEN 'rear' THEN 1 WHEN 'interior' THEN 2 WHEN 'side' THEN 3 ELSE 50 END`;
+
+/**
+ * One library entry per capture, for media_assets aliased `a`: an approved
+ * clip, or an approved original nothing was cut from. Clips of one approval
+ * share a batch; only its preferred camera counts (same order as
+ * capture-groups.ts).
+ */
+const LIBRARY_ENTRY = `
+    a.review_status = 'approved' AND (
+        (a.kind = 'export' AND NOT EXISTS (
+            SELECT 1 FROM media_assets lead
+            WHERE a.batch_id IS NOT NULL AND lead.batch_id = a.batch_id AND lead.kind = 'export'
+              AND lead.deleted_at IS NULL AND lead.id <> a.id
+              AND (${channelRank("lead")} < ${channelRank("a")}
+                   OR (${channelRank("lead")} = ${channelRank("a")} AND lead.filename < a.filename))
+        ))
+        OR (a.kind = 'original' AND NOT EXISTS (
+            SELECT 1 FROM media_assets child
+            WHERE child.parent_asset_id = a.id AND child.deleted_at IS NULL
+        ))
+    )`;
+
 const ASSET = `
     id,
     user_id AS "userId",
@@ -289,18 +313,7 @@ class PostgresStore implements Store {
             ${query.channel ? this.sql`AND a.channel = ${query.channel}` : this.sql``}
             ${query.review ? this.sql`AND a.review_status = ${query.review}` : this.sql``}
             ${query.kind ? this.sql`AND a.kind = ${query.kind}` : this.sql``}
-            ${
-                query.surface === "library"
-                    ? this.sql`AND a.review_status = 'approved' AND (
-                        a.kind = 'export' OR (
-                            a.kind = 'original' AND NOT EXISTS (
-                                SELECT 1 FROM media_assets child
-                                WHERE child.parent_asset_id = a.id AND child.deleted_at IS NULL
-                            )
-                        )
-                    )`
-                    : this.sql``
-            }
+            ${query.surface === "library" ? this.sql`AND ${this.sql.unsafe(LIBRARY_ENTRY)}` : this.sql``}
             ${
                 query.surface === "pending"
                     ? this.sql`AND a.kind = 'original' AND a.review_status = 'pending'`
@@ -343,6 +356,7 @@ class PostgresStore implements Store {
             UPDATE media_assets SET
                 folder_id = COALESCE(${patch.folderId === undefined ? null : patch.folderId}, folder_id),
                 trip_id = CASE WHEN ${patch.tripId === undefined} THEN trip_id ELSE ${patch.tripId ?? null} END,
+                batch_id = COALESCE(${patch.batchId ?? null}::uuid, batch_id),
                 status = COALESCE(${patch.status ?? null}, status),
                 byte_size = COALESCE(${patch.byteSize ?? null}, byte_size),
                 error = CASE WHEN ${patch.error === undefined} THEN error ELSE ${patch.error ?? null} END,
@@ -942,21 +956,14 @@ class PostgresStore implements Store {
     async summary(userId: string) {
         const counts = await this.sql<{ videos: number; bytes: string | number; trips: number; favorites: number }[]>`
             SELECT
-                (SELECT COUNT(*) FROM media_assets a WHERE a.user_id = ${userId} AND a.deleted_at IS NULL AND a.review_status = 'approved' AND (
-                    a.kind = 'export' OR (a.kind = 'original' AND NOT EXISTS (
-                        SELECT 1 FROM media_assets child WHERE child.parent_asset_id = a.id AND child.deleted_at IS NULL
-                    ))
-                ))::int AS videos,
+                (SELECT COUNT(*) FROM media_assets a WHERE a.user_id = ${userId} AND a.deleted_at IS NULL
+                    AND ${this.sql.unsafe(LIBRARY_ENTRY)})::int AS videos,
                 (SELECT COALESCE(SUM(byte_size), 0) FROM media_assets WHERE user_id = ${userId} AND deleted_at IS NULL AND status <> 'failed') AS bytes,
                 (SELECT COUNT(*) FROM trips WHERE user_id = ${userId} AND deleted_at IS NULL)::int AS trips,
                 (SELECT COUNT(*) FROM favorites WHERE user_id = ${userId})::int AS favorites`;
         const recentRows = await this.sql<Record<string, unknown>[]>`
             SELECT ${this.sql.unsafe(ASSET)} FROM media_assets a
-            WHERE a.user_id = ${userId} AND a.deleted_at IS NULL AND a.review_status = 'approved' AND (
-                a.kind = 'export' OR (a.kind = 'original' AND NOT EXISTS (
-                    SELECT 1 FROM media_assets child WHERE child.parent_asset_id = a.id AND child.deleted_at IS NULL
-                ))
-            )
+            WHERE a.user_id = ${userId} AND a.deleted_at IS NULL AND ${this.sql.unsafe(LIBRARY_ENTRY)}
             ORDER BY a.created_at DESC LIMIT 8`;
         const row = counts[0];
         return {
@@ -978,11 +985,7 @@ class PostgresStore implements Store {
             SELECT a.id AS "assetId", a.filename, g.points
             FROM gps_tracks g
             JOIN media_assets a ON a.id = g.asset_id
-            WHERE g.user_id = ${userId} AND a.deleted_at IS NULL AND a.review_status = 'approved' AND (
-                a.kind = 'export' OR (a.kind = 'original' AND NOT EXISTS (
-                    SELECT 1 FROM media_assets child WHERE child.parent_asset_id = a.id AND child.deleted_at IS NULL
-                ))
-            )`;
+            WHERE g.user_id = ${userId} AND a.deleted_at IS NULL AND ${this.sql.unsafe(LIBRARY_ENTRY)}`;
         return rows
             .map((row) => ({ assetId: row.assetId, filename: row.filename, points: asPoints(row.points) }))
             .filter((row) => row.points.length > 0);

@@ -412,4 +412,118 @@ describe("cloud API", () => {
         expect(points.map((point) => point.t)).toEqual([0, 1, 2, 3, 4, 5]);
         expect(points[0]?.speedMps).toBe(10);
     });
+
+    async function frontAndRear(bag: Deps): Promise<{ userId: string; front: string; rear: string }> {
+        const user = await bag.store.findUserByEmail(ADMIN_EMAIL);
+        if (!user) throw new Error("admin missing");
+        const at = bag.now().toISOString();
+        const ids = { front: "00000000-0000-4000-8000-0000000000f1", rear: "00000000-0000-4000-8000-0000000000b1" };
+        for (const [channel, id] of Object.entries(ids)) {
+            const filename = `2026_0601_120000_${channel === "front" ? "F" : "R"}.MP4`;
+            objects.set(`users/${user.id}/assets/${id}/${filename}`, new Uint8Array(8));
+            await bag.store.insertAsset({
+                id,
+                userId: user.id,
+                filename,
+                contentType: "video/mp4",
+                byteSize: 8,
+                storageKey: `users/${user.id}/assets/${id}/${filename}`,
+                kind: "original",
+                createdAt: at,
+            });
+            await bag.store.updateAsset(id, { status: "ready", durationSec: 12, channel, description: "Stadt" }, at);
+        }
+        return { userId: user.id, ...ids };
+    }
+
+    async function listIds(app: ReturnType<typeof createApp>, cookie: string, query: string): Promise<string[]> {
+        const response = await app.request(`/api/assets?${query}`, { headers: origin({ cookie }) });
+        const body = (await response.json()) as { assets: { id: string }[] };
+        return body.assets.map((asset) => asset.id);
+    }
+
+    it("approves every camera of a capture as one library entry", async () => {
+        const bag = await readyDeps();
+        const app = createApp(bag);
+        const cookie = await sessionCookie(bag, app);
+        const { front, rear } = await frontAndRear(bag);
+        const rearBox = { startSec: 0, endSec: 2, x: 0.1, y: 0.1, w: 0.2, h: 0.2, style: "blur" };
+        const approved = await app.request(`/api/assets/${front}/approve`, {
+            method: "POST",
+            headers: origin({ cookie }),
+            body: JSON.stringify({ startSec: 2, endSec: 8, blurByChannel: { rear: [rearBox] } }),
+        });
+        expect(approved.status).toBe(200);
+        const primary = ((await approved.json()) as { asset: { id: string; channel: string } }).asset;
+        expect(primary.channel).toBe("front");
+        expect(await listIds(app, cookie, "surface=pending")).toEqual([]);
+        expect(await listIds(app, cookie, "surface=library")).toEqual([primary.id]);
+        const summary = await app.request("/api/me/summary", { headers: origin({ cookie }) });
+        expect(((await summary.json()) as { videos: number }).videos).toBe(1);
+
+        const renders: { channel: string | null; blur: unknown[]; endSec: number | null }[] = [];
+        for (let job = await bag.store.claimJob("test", "2100-01-01T00:00:00.000Z"); job; ) {
+            const clip = await bag.store.getAssetById(job.assetId);
+            const payload = job.payload as { blur: unknown[]; endSec: number | null };
+            renders.push({ channel: clip?.channel ?? null, blur: payload.blur, endSec: payload.endSec });
+            await bag.store.finishJob(job.id, "2100-01-01T00:00:00.000Z");
+            job = await bag.store.claimJob("test", "2100-01-01T00:00:00.000Z");
+        }
+        expect(renders.map((render) => render.channel).sort()).toEqual(["front", "rear"]);
+        expect(renders.find((render) => render.channel === "rear")?.blur).toHaveLength(1);
+        expect(renders.find((render) => render.channel === "front")?.blur).toHaveLength(0);
+        expect(renders.every((render) => render.endSec === 8)).toBe(true);
+
+        const clips = await bag.store.listAssets((await bag.store.findUserByEmail(ADMIN_EMAIL))!.id, {
+            kind: "export",
+        });
+        for (const clip of clips) await bag.store.updateAsset(clip.id, { status: "ready" }, bag.now().toISOString());
+        const channels = await app.request(`/api/assets/${primary.id}/channels`, { headers: origin({ cookie }) });
+        const channelBody = (await channels.json()) as { assets: { channel: string; kind: string }[] };
+        expect(channelBody.assets.map((asset) => [asset.channel, asset.kind])).toEqual([
+            ["front", "export"],
+            ["rear", "export"],
+        ]);
+        const removed = await app.request(`/api/assets/${primary.id}`, {
+            method: "DELETE",
+            headers: origin({ cookie }),
+        });
+        expect(removed.status).toBe(200);
+        expect(await bag.store.getAssetById(rear)).toBeNull();
+        expect(await listIds(app, cookie, "kind=export")).toEqual([]);
+    });
+
+    it("joins a camera left pending to the capture's earlier approval", async () => {
+        const bag = await readyDeps();
+        const app = createApp(bag);
+        const cookie = await sessionCookie(bag, app);
+        const { userId: owner, front, rear } = await frontAndRear(bag);
+        const at = bag.now().toISOString();
+        const legacy = "00000000-0000-4000-8000-0000000000e1";
+        await bag.store.insertAsset({
+            id: legacy,
+            userId: owner,
+            filename: "2026_0601_120000_F.MP4",
+            contentType: "video/mp4",
+            byteSize: 8,
+            storageKey: `users/${owner}/assets/${legacy}/clip.mp4`,
+            kind: "export",
+            parentAssetId: front,
+            createdAt: at,
+        });
+        await bag.store.updateAsset(legacy, { status: "ready", reviewStatus: "approved", channel: "front" }, at);
+        await bag.store.updateAsset(front, { reviewStatus: "approved" }, at);
+        expect(await listIds(app, cookie, "surface=pending")).toEqual([rear]);
+
+        const approved = await app.request(`/api/assets/${rear}/approve`, {
+            method: "POST",
+            headers: origin({ cookie }),
+            body: JSON.stringify({}),
+        });
+        expect(approved.status).toBe(200);
+        const rearClip = ((await approved.json()) as { asset: { id: string; batchId: string } }).asset;
+        expect((await bag.store.getAssetById(legacy))?.batchId).toBe(rearClip.batchId);
+        expect(await listIds(app, cookie, "surface=pending")).toEqual([]);
+        expect(await listIds(app, cookie, "surface=library")).toEqual([legacy]);
+    });
 });

@@ -1,3 +1,4 @@
+import { compareChannels } from "../capture-groups.js";
 import type {
     AssetListQuery,
     AssetRow,
@@ -734,7 +735,17 @@ export function createMemoryStore(): Store {
 
 function isLibraryAsset(row: AssetRow, all: AssetRow[]): boolean {
     if (row.deletedAt || row.reviewStatus !== "approved") return false;
-    if (row.kind === "export") return true;
+    if (row.kind === "export") {
+        if (!row.batchId) return true;
+        return !all.some(
+            (lead) =>
+                lead.id !== row.id &&
+                lead.kind === "export" &&
+                lead.batchId === row.batchId &&
+                !lead.deletedAt &&
+                compareChannels(lead, row) < 0,
+        );
+    }
     if (row.kind !== "original") return false;
     return !all.some((child) => child.parentAssetId === row.id && !child.deletedAt);
 }

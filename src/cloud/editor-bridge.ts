@@ -284,14 +284,19 @@ function bindApprove(asset: AssetMeta, status: HTMLElement): void {
             const endSec = range.endSec ?? trip?.durationSec ?? null;
             const points = trip ? clipTripGpsPoints(trip, range.startSec, endSec) : [];
             const events = trip ? clipTripEvents(trip, range.startSec, endSec) : [];
-            const blur = trip
-                ? cloudBlurBoxes(
-                      activeBlurRegions(),
-                      readChannel(asset.channel),
-                      range.startSec,
-                      endSec ?? trip.durationSec,
-                  )
-                : [];
+            // The server cuts every camera of the capture; each gets its own zones.
+            const blurByChannel: Partial<Record<Channel, unknown[]>> = {};
+            if (trip) {
+                const regions = activeBlurRegions();
+                for (const channel of new Set(regions.map((region) => region.channel))) {
+                    blurByChannel[channel] = cloudBlurBoxes(
+                        regions,
+                        channel,
+                        range.startSec,
+                        endSec ?? trip.durationSec,
+                    );
+                }
+            }
             await api(`/api/assets/${asset.id}/approve`, {
                 method: "POST",
                 body: JSON.stringify({
@@ -300,7 +305,7 @@ function bindApprove(asset: AssetMeta, status: HTMLElement): void {
                     endSec,
                     overlay: { trimStartSec: range.startSec, trimEndSec: endSec, markers, events },
                     points,
-                    blur,
+                    blurByChannel,
                 }),
             });
         } catch (err: unknown) {
@@ -339,12 +344,6 @@ function approveErrorKey(err: unknown): I18nKey {
     if (err instanceof Error && err.message === ct("descriptionRequired")) return "export.approve.error.description";
     return "export.approve.error.generic";
 }
-
-/** Blur zones are drawn per camera; a recording without a stored channel plays as front. */
-function readChannel(value: string | null | undefined): Channel {
-    return value === "rear" || value === "interior" || value === "side" ? value : "front";
-}
-
 function ensureBar(): HTMLElement {
     if (bar && statusNode) return statusNode;
     const node = document.createElement("nav");

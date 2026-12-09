@@ -1,12 +1,12 @@
 import { randomUUID } from "node:crypto";
 import type { Context, Hono } from "hono";
 import type { Deps } from "../deps.js";
-import { collapseCaptureGroups } from "../capture-groups.js";
+import { collapseCaptureGroups, compareChannels } from "../capture-groups.js";
 import { acceptUpload, contentDisposition, planParts, quotaAllows, safeFilename } from "../files.js";
 import { jsonError, parseRange } from "../http.js";
 import { maxMeasuredSpeedMps, shiftPoints, trackDistanceM } from "../gps-text.js";
 import { captureStemFromFilename } from "../recorded-at.js";
-import { type RenderPayload, readBlurBoxes } from "../render.js";
+import { type BlurBox, type RenderPayload, readBlurBoxes } from "../render.js";
 import { isFsStorage } from "../storage/fs.js";
 import type { AssetRow, GpsPoint } from "../store/types.js";
 import { streamStored } from "../stream-response.js";
@@ -290,7 +290,8 @@ export function registerLibrary(app: Hono, deps: Deps): void {
         const asset = await deps.store.getAsset(userId(c), c.req.param("id"));
         if (!asset) return jsonError(c, 404, "not_found");
         const group = await channelGroup(deps, asset);
-        return c.json({ assets: group.map(presentAsset) });
+        const playable = group.filter((row) => row.id === asset.id || row.status === "ready");
+        return c.json({ assets: playable.map(presentAsset) });
     });
 
     app.post("/api/assets/:id/retry", async (c) => {
@@ -685,15 +686,9 @@ async function streamAsset(c: Context, deps: Deps): Promise<Response> {
     });
 }
 
-const CHANNEL_ORDER: Record<string, number> = {
-    front: 0,
-    rear: 1,
-    interior: 2,
-    side: 3,
-};
-
 /** Ready original videos that belong to the same multi-camera capture. */
 async function channelGroup(deps: Deps, asset: AssetRow): Promise<AssetRow[]> {
+    if (asset.kind === "export" && asset.batchId) return approvedClips(deps, asset, asset.batchId);
     const byId = new Map<string, AssetRow>();
     byId.set(asset.id, asset);
     const stem = captureStemFromFilename(asset.filename);
@@ -741,12 +736,19 @@ async function channelGroup(deps: Deps, asset: AssetRow): Promise<AssetRow[]> {
         byChannel.set(row.channel, row);
         members.push(row);
     }
-    return members.sort((left, right) => {
-        const leftRank = CHANNEL_ORDER[left.channel ?? ""] ?? 50;
-        const rightRank = CHANNEL_ORDER[right.channel ?? ""] ?? 50;
-        if (leftRank !== rightRank) return leftRank - rightRank;
-        return left.filename.localeCompare(right.filename);
-    });
+    return sortByChannel(members);
+}
+
+/** Camera angles cut by one approval, including clips the worker still renders. */
+async function approvedClips(deps: Deps, asset: AssetRow, batchId: string): Promise<AssetRow[]> {
+    const rows = await deps.store.assetsInBatch(asset.userId, batchId);
+    return sortByChannel(
+        rows.filter((row) => row.id === asset.id || (row.kind === "export" && row.contentType.startsWith("video/"))),
+    );
+}
+
+function sortByChannel(members: AssetRow[]): AssetRow[] {
+    return members.sort(compareChannels);
 }
 
 function presentAsset(asset: AssetRow) {
@@ -833,20 +835,100 @@ async function approveAsset(c: Context, deps: Deps): Promise<Response> {
     const duration = asset.durationSec;
     const full = endSec == null || (duration != null && startSec <= 0.05 && endSec >= duration - 0.05);
     if (!full && (endSec == null || endSec - startSec < 0.2)) return jsonError(c, 400, "invalid_range");
-    const exportId = randomUUID();
     const now = deps.now().toISOString();
+    const group = await channelGroup(deps, asset);
+    const pending = group.filter(
+        (row) => row.id === asset.id || (row.reviewStatus === "pending" && row.kind === "original"),
+    );
+    const batchId = await approvalBatch(deps, asset.userId, group, now);
+    const blurByChannel =
+        body.blurByChannel && typeof body.blurByChannel === "object"
+            ? (body.blurByChannel as Record<string, unknown>)
+            : {};
+    // Prefer the browser track (already clipped to the export range). Fall back
+    // to the stored original when the client sent none.
+    const clientPoints = readGpsPoints(body.points);
+    const range: ApproveRange = full ? { startSec: 0, endSec: null } : { startSec, endSec: endSec as number };
+    let primaryId = "";
+    for (const member of pending) {
+        // The editor plays a recording without a stored channel as front.
+        const blur = readBlurBoxes(
+            blurByChannel[member.channel ?? "front"] ?? (member.id === asset.id ? body.blur : []),
+        );
+        const points = clientPoints.length > 0 ? clientPoints : await originalPoints(deps, member, range);
+        const exportId = await approveChannel(deps, member, {
+            range,
+            batchId,
+            blur,
+            points,
+            description,
+            overlay,
+            now,
+        });
+        if (member.id === asset.id) primaryId = exportId;
+    }
+    const saved = await deps.store.getAsset(asset.userId, primaryId);
+    return c.json({ asset: saved ? presentAsset(saved) : null });
+}
+
+interface ApproveRange {
+    startSec: number;
+    /** Null keeps the whole recording. */
+    endSec: number | null;
+}
+
+interface ApproveChannel {
+    range: ApproveRange;
+    batchId: string;
+    blur: BlurBox[];
+    points: GpsPoint[];
+    description: string;
+    overlay: unknown;
+    now: string;
+}
+
+/**
+ * Clips of one approval share a batch, so the library lists, opens and deletes
+ * the capture's camera angles together. A capture approved one camera at a
+ * time joins the batch of its first clip.
+ */
+async function approvalBatch(deps: Deps, owner: string, group: AssetRow[], now: string): Promise<string> {
+    const approved = new Set(group.filter((row) => row.reviewStatus === "approved").map((row) => row.id));
+    if (approved.size === 0) return randomUUID();
+    const clips = (await deps.store.listAssets(owner, { kind: "export" })).filter(
+        (row) => row.parentAssetId != null && approved.has(row.parentAssetId),
+    );
+    const batchId = clips.find((row) => row.batchId)?.batchId ?? randomUUID();
+    for (const clip of clips) {
+        if (clip.batchId !== batchId) await deps.store.updateAsset(clip.id, { batchId }, now);
+    }
+    return batchId;
+}
+
+async function originalPoints(deps: Deps, asset: AssetRow, range: ApproveRange): Promise<GpsPoint[]> {
+    return shiftPoints(await deps.store.gpsPoints(asset.id), range.startSec, range.endSec);
+}
+
+/** Queues the worker cut of one camera and marks its original approved; returns the clip id. */
+async function approveChannel(deps: Deps, asset: AssetRow, input: ApproveChannel): Promise<string> {
+    const { range, blur, points, now } = input;
+    const full = range.endSec == null;
+    const exportId = randomUUID();
     const filename = asset.filename;
     const storageKey = `users/${asset.userId}/assets/${exportId}/${filename}`;
-    const blur = readBlurBoxes(body.blur);
     let posterStorageKey: string | null = null;
     if (asset.posterStorageKey) {
         posterStorageKey = `${storageKey}.poster.jpg`;
         await deps.storage.copy(asset.posterStorageKey, posterStorageKey);
     }
-    const cut = full || duration == null ? duration : (endSec as number) - startSec;
+    const duration = asset.durationSec;
+    const cut =
+        range.endSec == null || duration == null
+            ? duration
+            : Math.min(range.endSec, duration) - Math.min(range.startSec, duration);
     const recordedAt =
-        asset.recordedAt && startSec > 0
-            ? new Date(Date.parse(asset.recordedAt) + startSec * 1000).toISOString()
+        asset.recordedAt && range.startSec > 0
+            ? new Date(Date.parse(asset.recordedAt) + range.startSec * 1000).toISOString()
             : asset.recordedAt;
     await deps.store.insertAsset({
         id: exportId,
@@ -857,6 +939,7 @@ async function approveAsset(c: Context, deps: Deps): Promise<Response> {
         storageKey,
         kind: "export",
         parentAssetId: asset.id,
+        batchId: input.batchId,
         createdAt: now,
     });
     await deps.store.updateAsset(
@@ -865,8 +948,8 @@ async function approveAsset(c: Context, deps: Deps): Promise<Response> {
             // The render job cuts (and blurs) on the worker; the clip turns ready there.
             status: "processing",
             reviewStatus: "approved",
-            description,
-            overlay,
+            description: input.description,
+            overlay: input.overlay,
             posterStorageKey,
             durationSec: cut,
             width: asset.width,
@@ -881,8 +964,8 @@ async function approveAsset(c: Context, deps: Deps): Promise<Response> {
     );
     const payload: RenderPayload = {
         sourceAssetId: asset.id,
-        startSec: full ? 0 : startSec,
-        endSec: full ? null : (endSec as number),
+        startSec: full ? 0 : range.startSec,
+        endSec: range.endSec,
         blur,
     };
     await deps.store.enqueueJob({
@@ -899,14 +982,11 @@ async function approveAsset(c: Context, deps: Deps): Promise<Response> {
         lastError: null,
         payload,
     });
-    await deps.store.updateAsset(asset.id, { reviewStatus: "approved", description, overlay }, now);
-    // Prefer the browser track (already clipped to the export range). Fall back
-    // to the stored original when the client sent none.
-    const clientPoints = readGpsPoints(body.points);
-    const points =
-        clientPoints.length > 0
-            ? clientPoints
-            : shiftPoints(await deps.store.gpsPoints(asset.id), startSec, full ? null : (endSec as number));
+    await deps.store.updateAsset(
+        asset.id,
+        { reviewStatus: "approved", description: input.description, overlay: input.overlay },
+        now,
+    );
     if (points.length > 0) {
         const distanceM = trackDistanceM(points);
         await deps.store.upsertGpsSummary({
@@ -923,8 +1003,7 @@ async function approveAsset(c: Context, deps: Deps): Promise<Response> {
         });
         await deps.store.updateAsset(exportId, { hasGps: true, distanceM }, now);
     }
-    const saved = await deps.store.getAsset(asset.userId, exportId);
-    return c.json({ asset: saved ? presentAsset(saved) : null });
+    return exportId;
 }
 
 function readOverlay(value: unknown): Record<string, unknown> | null {
