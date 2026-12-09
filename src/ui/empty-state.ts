@@ -145,6 +145,15 @@ function cloudEditorEmptyHtml(): string | null {
     if (!document.body.classList.contains("dashbase-editor")) return null;
     if (document.body.classList.contains("dashbase-pending")) {
         const hasRows = !!document.querySelector("#dashbase-pending-list .dashbase-pending-row");
+        const onlyFailed =
+            hasRows &&
+            !document.querySelector("#dashbase-pending-list .dashbase-pending-row:not(.is-failed):not(:disabled)");
+        if (onlyFailed) {
+            return `
+                <div class="empty-state-title">${ct("emptyEditorFailedTitle")}</div>
+                <div class="empty-state-hint">${ct("emptyEditorFailedHint")}</div>
+            `;
+        }
         if (hasRows) {
             return `
                 <div class="empty-state-title">${ct("emptyEditorPickTitle")}</div>

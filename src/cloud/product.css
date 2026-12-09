@@ -211,6 +211,15 @@ body.dashbase-library-detail .sidebar-toggle {
     color: var(--accent-ink);
 }
 
+.dashbase-pending-row.is-failed {
+    border-color: color-mix(in srgb, var(--danger, #e35) 55%, var(--border));
+}
+
+.dashbase-pending-row.is-failed small {
+    color: var(--danger, #e35);
+    white-space: normal;
+}
+
 .dashbase-pending-row img {
     width: 72px;
     height: 40px;

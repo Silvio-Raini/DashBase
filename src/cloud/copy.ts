@@ -86,6 +86,11 @@ export type CloudKey =
     | "emptyEditorPendingHint"
     | "emptyEditorPickTitle"
     | "emptyEditorPickHint"
+    | "emptyEditorFailedTitle"
+    | "emptyEditorFailedHint"
+    | "retryProcessing"
+    | "assetNotReady"
+    | "assetFailed"
     | "editDetails"
     | "title"
     | "keywordsHint"
@@ -178,6 +183,11 @@ const en: Record<CloudKey, string> = {
     uploadTrayCollapse: "Collapse uploads",
     uploadTrayExpand: "Expand uploads",
     emptyPending: "Nothing is waiting for review.",
+    emptyEditorFailedTitle: "Processing failed",
+    emptyEditorFailedHint: "Select a failed recording on the left, then try again. Check storage path if files were moved.",
+    retryProcessing: "Try again",
+    assetNotReady: "This recording is not ready yet.",
+    assetFailed: "Processing failed",
     emptyEditorPendingTitle: "Nothing waiting for review",
     emptyEditorPendingHint:
         "New uploads show up here first. Open the library for approved recordings, or upload more from there.",
@@ -331,6 +341,12 @@ const de: Record<CloudKey, string> = {
     uploadTrayCollapse: "Uploads einklappen",
     uploadTrayExpand: "Uploads ausklappen",
     emptyPending: "Nichts wartet auf Freigabe.",
+    emptyEditorFailedTitle: "Verarbeitung fehlgeschlagen",
+    emptyEditorFailedHint:
+        "Links eine fehlgeschlagene Aufnahme wählen und erneut versuchen. Nach einem Ordnerwechsel den Speicherpfad prüfen.",
+    retryProcessing: "Erneut versuchen",
+    assetNotReady: "Diese Aufnahme ist noch nicht bereit.",
+    assetFailed: "Verarbeitung fehlgeschlagen",
     emptyEditorPendingTitle: "Nichts wartet auf Freigabe",
     emptyEditorPendingHint:
         "Neue Uploads erscheinen zuerst hier. Freigegebene Aufnahmen findest du in der Mediathek — dort kannst du auch weitere hochladen.",

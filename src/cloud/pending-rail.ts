@@ -11,6 +11,7 @@ export interface PendingAsset {
     hasPoster: boolean;
     durationSec: number | null;
     description?: string;
+    error?: string | null;
 }
 
 interface RailHooks {
@@ -49,7 +50,9 @@ export async function showPendingRail(preferred: string | null, nextHooks: RailH
         const id = currentId ?? preferred;
         if (id) openDescribe(id);
     });
-    return currentId;
+    // Only ready clips open in the editor; failed ones stay selectable in the list.
+    const selected = currentId ? listed.find((asset) => asset.id === currentId) : null;
+    return selected?.status === "ready" ? selected.id : null;
 }
 
 function paint(): void {
@@ -87,7 +90,9 @@ function row(asset: PendingAsset): HTMLLIElement {
     open.type = "button";
     open.className = "dashbase-pending-row";
     if (asset.id === currentId) open.setAttribute("aria-current", "true");
-    if (asset.status !== "ready") open.disabled = true;
+    // Uploading/processing cannot play yet; failed stays clickable so the error is visible.
+    if (asset.status === "uploading" || asset.status === "processing") open.disabled = true;
+    if (asset.status === "failed") open.classList.add("is-failed");
     if (!asset.hasPoster) open.classList.add("is-text");
     if (asset.hasPoster) {
         const img = document.createElement("img");
@@ -101,16 +106,24 @@ function row(asset: PendingAsset): HTMLLIElement {
     const meta = document.createElement("small");
     const bits = [statusLabel(asset.status), formatBytes(asset.byteSize)];
     if (asset.durationSec) bits.push(`${Math.round(asset.durationSec)}s`);
-    if (asset.description) bits.push(asset.description);
+    if (asset.status === "failed" && asset.error) bits.push(asset.error);
+    else if (asset.description) bits.push(asset.description);
     meta.textContent = bits.join(" · ");
     copy.append(name, meta);
     open.append(copy);
     open.addEventListener("click", () => {
-        if (asset.id === currentId) return;
+        if (asset.id === currentId && asset.status === "ready") return;
         location.hash = `/pending?assets=${encodeURIComponent(asset.id)}`;
     });
     const actions = document.createElement("div");
     actions.className = "dashbase-pending-actions";
+    if (asset.status === "failed") {
+        actions.append(
+            iconButton(ct("retryProcessing"), (button) => {
+                void retryAsset(asset.id, button);
+            }),
+        );
+    }
     actions.append(
         iconButton(ct("description"), () => openDescribe(asset.id)),
         iconButton(ct("remove"), (button) => {
@@ -135,6 +148,28 @@ function statusLabel(status: PendingAsset["status"]): string {
     if (status === "processing") return ct("processing");
     if (status === "failed") return ct("failed");
     return ct("ready");
+}
+
+async function retryAsset(id: string, button: HTMLButtonElement): Promise<void> {
+    button.disabled = true;
+    try {
+        const result = await api<{ asset: PendingAsset | null }>(`/api/assets/${id}/retry`, {
+            method: "POST",
+            body: "{}",
+        });
+        const next = result.asset;
+        if (next) {
+            listed = listed.map((asset) => (asset.id === id ? { ...asset, ...next } : asset));
+            paint();
+            if (next.status === "ready") location.hash = `/pending?assets=${encodeURIComponent(id)}`;
+        }
+    } catch (err) {
+        button.disabled = false;
+        const note = document.createElement("p");
+        note.className = "dashbase-pending-error";
+        note.textContent = err instanceof ApiError ? err.code : ct("error");
+        document.getElementById("dashbase-pending-list")?.append(note);
+    }
 }
 
 async function removeAsset(id: string, button: HTMLButtonElement): Promise<void> {

@@ -275,6 +275,29 @@ export function registerLibrary(app: Hono, deps: Deps): void {
         return c.json({ asset: { ...presentAsset(asset), tags, collectionIds } });
     });
 
+    app.post("/api/assets/:id/retry", async (c) => {
+        const asset = await deps.store.getAsset(userId(c), c.req.param("id"));
+        if (!asset) return jsonError(c, 404, "not_found");
+        if (asset.status !== "failed") return jsonError(c, 409, "not_failed");
+        const now = deps.now().toISOString();
+        await deps.store.updateAsset(asset.id, { status: "processing", error: null }, now);
+        await deps.store.enqueueJob({
+            id: randomUUID(),
+            userId: asset.userId,
+            assetId: asset.id,
+            kind: "ingest",
+            status: "queued",
+            attempts: 0,
+            maxAttempts: 5,
+            runAfter: now,
+            lockedAt: null,
+            lockedBy: null,
+            lastError: null,
+        });
+        const refreshed = await deps.store.getAsset(userId(c), asset.id);
+        return c.json({ asset: refreshed ? presentAsset(refreshed) : null });
+    });
+
     app.patch("/api/assets/:id", async (c) => {
         const asset = await deps.store.getAsset(userId(c), c.req.param("id"));
         if (!asset) return jsonError(c, 404, "not_found");

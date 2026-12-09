@@ -25,6 +25,7 @@ interface AssetMeta {
     contentType: string;
     byteSize: number;
     status: string;
+    error?: string | null;
     kind?: string;
     reviewStatus?: string;
     description?: string;
@@ -293,7 +294,10 @@ async function openAssets(ids: string[], status: HTMLElement, prepToken: number)
     const assets: AssetMeta[] = [];
     for (const id of ids) {
         const meta = await api<{ asset: AssetMeta }>(`/api/assets/${id}`);
-        if (meta.asset.status !== "ready") throw new Error("not_ready");
+        if (meta.asset.status === "failed") {
+            throw new Error(meta.asset.error?.trim() || ct("assetFailed"));
+        }
+        if (meta.asset.status !== "ready") throw new Error(ct("assetNotReady"));
         assets.push(meta.asset);
     }
     const first = assets[0];
