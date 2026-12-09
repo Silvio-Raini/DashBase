@@ -256,7 +256,19 @@ async function libraryPage(): Promise<HTMLElement> {
     );
     page.append(groupedAssetList(data.assets, view));
     if (data.assets.length === 0) page.append(text("p", ct("emptyLibrary")));
+    if (data.assets.some((asset) => asset.status === "processing")) scheduleLibraryRefresh();
     return page;
+}
+
+let libraryRefreshTimer = 0;
+
+/** Approved clips render on the worker; poll until they turn ready. */
+function scheduleLibraryRefresh(): void {
+    window.clearTimeout(libraryRefreshTimer);
+    libraryRefreshTimer = window.setTimeout(() => {
+        const { path, params } = parseHash();
+        if (path === "/library" && !(params.get("assets") ?? "").trim()) void render();
+    }, 5000);
 }
 
 async function playlistsPage(selectedId: string | null): Promise<HTMLElement> {

@@ -36,7 +36,7 @@ process can run the same binary later; the job claim is safe across processes.
 
 ## Not finished
 
-- Export encoding, auto-detect blur and Follow tracking still read local bytes. On a streamed recording they are off; Freischalten (approve) cuts on the server.
+- Local export encoding, auto-detect blur and Follow tracking still read local bytes. On a streamed recording they are off. Freischalten (approve) creates the library clip as a `render` job (`server/src/render.ts`): a stream copy, or an ffmpeg re-encode when the reviewer drew blur zones. Moving zones are sent as short boxes that cover the zone's whole travel inside each step.
 - Tracks stored before telemetry extraction keep position only until the recording is processed again.
 - Automatic save of every editor annotation. Opening cloud clips creates an editor project that records which assets were opened. Clip export can be uploaded with "Save to library" when the cloud banner is active.
 - A download flag on a share hides the button and sets an inline disposition. It is not DRM.

@@ -7,9 +7,12 @@ import { ingestFiles } from "../ui/ingest.js";
 import { pausePlayback } from "../ui/playback-pause.js";
 import { activeTrip, state } from "../ui/state.js";
 import { hideTripPreparation, showTripPreparation, updateTripPreparationProgress } from "../ui/trip-preparation.js";
+import type { Channel } from "../parsers/types.js";
 import { isRemoteSource, sourceByteSize } from "../remote-source.js";
+import { activeBlurRegions } from "../ui/blur-regions-state.js";
 import { tripAllCandidates, type VideoCandidate } from "../trips.js";
 import { api } from "./api.js";
+import { cloudBlurBoxes } from "./cloud-blur.js";
 import { applyCloudEvents } from "./cloud-events.js";
 import { clipTripEvents, clipTripGpsPoints, hydrateCloudGps } from "./cloud-gps.js";
 import { applyCloudPosters, buildCloudSession, canStreamCloudSession } from "./cloud-session.js";
@@ -272,6 +275,14 @@ function bindApprove(asset: AssetMeta, status: HTMLElement): void {
             const endSec = range.endSec ?? trip?.durationSec ?? null;
             const points = trip ? clipTripGpsPoints(trip, range.startSec, endSec) : [];
             const events = trip ? clipTripEvents(trip, range.startSec, endSec) : [];
+            const blur = trip
+                ? cloudBlurBoxes(
+                      activeBlurRegions(),
+                      readChannel(asset.channel),
+                      range.startSec,
+                      endSec ?? trip.durationSec,
+                  )
+                : [];
             await api(`/api/assets/${asset.id}/approve`, {
                 method: "POST",
                 body: JSON.stringify({
@@ -280,6 +291,7 @@ function bindApprove(asset: AssetMeta, status: HTMLElement): void {
                     endSec,
                     overlay: { trimStartSec: range.startSec, trimEndSec: endSec, markers, events },
                     points,
+                    blur,
                 }),
             });
         } catch (err: unknown) {
@@ -293,6 +305,11 @@ function bindApprove(asset: AssetMeta, status: HTMLElement): void {
         setCloudApproveBlocked(false);
         location.hash = "/library";
     });
+}
+
+/** Blur zones are drawn per camera; a recording without a stored channel plays as front. */
+function readChannel(value: string | null | undefined): Channel {
+    return value === "rear" || value === "interior" || value === "side" ? value : "front";
 }
 
 function ensureBar(): HTMLElement {

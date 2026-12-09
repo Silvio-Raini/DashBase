@@ -4,7 +4,9 @@ import { extractStoredTelemetry, type StoredEvent } from "./gps-file.js";
 import { maxMeasuredSpeedMps, parseGpsText, trackDistanceM } from "./gps-text.js";
 import { posterJpeg, probeMedia } from "./probe.js";
 import { channelFromFilename, recordingTimeFromFilename } from "./recorded-at.js";
-import type { AssetRow, GpsPoint } from "./store/types.js";
+import { readRenderPayload } from "./render.js";
+import type { AssetRow, GpsPoint, JobRow } from "./store/types.js";
+import { renderBlurredRange, streamCopyRange } from "./trim.js";
 
 export async function runDueJobs(deps: Deps, limit = 2): Promise<number> {
     const now = deps.now().toISOString();
@@ -17,7 +19,8 @@ export async function runDueJobs(deps: Deps, limit = 2): Promise<number> {
         if (!job) break;
         ran += 1;
         try {
-            await processJob(deps, job.assetId);
+            if (job.kind === "render") await renderJob(deps, job);
+            else await processJob(deps, job.assetId);
             await deps.store.finishJob(job.id, deps.now().toISOString());
         } catch (err) {
             const message = err instanceof Error ? err.message : "processing failed";
@@ -97,6 +100,46 @@ async function processJob(deps: Deps, assetId: string): Promise<void> {
     } catch {
         // A missing track still leaves the recording pending. The file itself is intact.
     }
+}
+
+/** Cuts an approved clip from its original on the worker, blurring boxes when given. */
+async function renderJob(deps: Deps, job: JobRow): Promise<void> {
+    const payload = readRenderPayload(job.payload);
+    if (!payload) throw new Error("invalid render payload");
+    const target = await deps.store.getAssetById(job.assetId);
+    if (!target) throw new Error("asset missing");
+    const source = await deps.store.getAssetById(payload.sourceAssetId);
+    if (!source || source.userId !== target.userId) throw new Error("source missing");
+    if (payload.blur.length > 0) {
+        await renderBlurredRange(
+            deps,
+            source.storageKey,
+            target.storageKey,
+            payload.startSec,
+            payload.endSec,
+            payload.blur,
+        );
+    } else if (payload.endSec == null) {
+        await deps.storage.copy(source.storageKey, target.storageKey);
+    } else {
+        await streamCopyRange(deps, source.storageKey, target.storageKey, payload.startSec, payload.endSec);
+    }
+    const head = await deps.storage.head(target.storageKey);
+    if (!head || head.size === 0) throw new Error("render produced no file");
+    const sha256 = await deps.storage.sha256(target.storageKey);
+    await deps.store.updateAsset(
+        target.id,
+        { status: "ready", byteSize: head.size, sha256, error: null },
+        deps.now().toISOString(),
+    );
+    await deps.store.insertNotification({
+        id: randomUUID(),
+        userId: target.userId,
+        kind: "asset.ready",
+        payload: { assetId: target.id, filename: target.filename },
+        readAt: null,
+        createdAt: deps.now().toISOString(),
+    });
 }
 
 const SIDECAR_LIMIT = 20 * 1024 * 1024;

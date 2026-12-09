@@ -340,6 +340,7 @@ class PostgresStore implements Store {
                 folder_id = COALESCE(${patch.folderId === undefined ? null : patch.folderId}, folder_id),
                 trip_id = CASE WHEN ${patch.tripId === undefined} THEN trip_id ELSE ${patch.tripId ?? null} END,
                 status = COALESCE(${patch.status ?? null}, status),
+                byte_size = COALESCE(${patch.byteSize ?? null}, byte_size),
                 error = CASE WHEN ${patch.error === undefined} THEN error ELSE ${patch.error ?? null} END,
                 sha256 = COALESCE(${patch.sha256 ?? null}, sha256),
                 poster_storage_key = COALESCE(${patch.posterStorageKey ?? null}, poster_storage_key),
@@ -846,8 +847,8 @@ class PostgresStore implements Store {
     async enqueueJob(row: JobRow) {
         try {
             await this.sql`
-                INSERT INTO processing_jobs (id, user_id, asset_id, kind, status, attempts, max_attempts, run_after, created_at, updated_at)
-                VALUES (${row.id}, ${row.userId}, ${row.assetId}, ${row.kind}, ${row.status}, ${row.attempts}, ${row.maxAttempts}, ${row.runAfter}, ${row.runAfter}, ${row.runAfter})`;
+                INSERT INTO processing_jobs (id, user_id, asset_id, kind, status, attempts, max_attempts, run_after, payload, created_at, updated_at)
+                VALUES (${row.id}, ${row.userId}, ${row.assetId}, ${row.kind}, ${row.status}, ${row.attempts}, ${row.maxAttempts}, ${row.runAfter}, ${this.sql.json(asJson(row.payload ?? {}))}, ${row.runAfter}, ${row.runAfter})`;
             return true;
         } catch (err) {
             if (isUnique(err)) return false;
@@ -868,7 +869,7 @@ class PostgresStore implements Store {
             )
             RETURNING id, user_id AS "userId", asset_id AS "assetId", kind, status, attempts,
                 max_attempts AS "maxAttempts", run_after AS "runAfter", locked_at AS "lockedAt",
-                locked_by AS "lockedBy", last_error AS "lastError"`;
+                locked_by AS "lockedBy", last_error AS "lastError", payload`;
         return rows[0] ? jobOf(rows[0]) : null;
     }
 
@@ -1158,6 +1159,7 @@ function jobOf(row: Record<string, unknown>): JobRow {
         lockedAt: iso(row.lockedAt as Date | null),
         lockedBy: (row.lockedBy as string | null) ?? null,
         lastError: (row.lastError as string | null) ?? null,
+        payload: row.payload ?? {},
     };
 }
 

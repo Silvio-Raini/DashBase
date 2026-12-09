@@ -174,6 +174,8 @@ export interface JobRow {
     lockedAt: string | null;
     lockedBy: string | null;
     lastError: string | null;
+    /** Job-kind specific input, e.g. the cut range and blur boxes of a render. */
+    payload?: unknown;
 }
 
 export interface NotificationRow {

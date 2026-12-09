@@ -286,6 +286,16 @@ describe("cloud API", () => {
             assets: { id: string; filename: string; kind: string; description: string; hasGps: boolean }[];
         };
         expect(libraryBody.assets.map((asset) => asset.kind)).toEqual(["export"]);
+        const exported = await bag.store.getAssetById(libraryBody.assets[0]!.id);
+        expect(exported?.status).toBe("processing");
+        // The upload's ingest job would probe media; only the render job matters here.
+        const ingest = await bag.store.claimJob("test", "2100-01-01T00:00:00.000Z");
+        expect(ingest?.kind).toBe("ingest");
+        await bag.store.finishJob(ingest!.id, "2100-01-01T00:00:00.000Z");
+        await runDueJobs(bag, 5);
+        const rendered = await bag.store.getAssetById(libraryBody.assets[0]!.id);
+        expect(rendered?.status).toBe("ready");
+        expect(rendered?.byteSize).toBe(8);
         expect(libraryBody.assets[0]?.description).toBe("Stadt");
         expect(libraryBody.assets[0]?.hasGps).toBe(true);
         const gps = await app.request(`/api/assets/${libraryBody.assets[0]!.id}/gps`, {
@@ -333,9 +343,9 @@ describe("cloud API", () => {
 
     it("rejects register and forgot routes", async () => {
         const app = createApp(deps());
-        expect((await app.request("/api/auth/register", { method: "POST", headers: origin(), body: "{}" })).status).toBe(
-            404,
-        );
+        expect(
+            (await app.request("/api/auth/register", { method: "POST", headers: origin(), body: "{}" })).status,
+        ).toBe(404);
         expect((await app.request("/api/auth/forgot", { method: "POST", headers: origin(), body: "{}" })).status).toBe(
             404,
         );

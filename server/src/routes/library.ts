@@ -6,8 +6,8 @@ import { acceptUpload, contentDisposition, planParts, quotaAllows, safeFilename 
 import { jsonError, parseRange } from "../http.js";
 import { maxMeasuredSpeedMps, trackDistanceM } from "../gps-text.js";
 import { captureStemFromFilename } from "../recorded-at.js";
+import { type RenderPayload, readBlurBoxes } from "../render.js";
 import { isFsStorage } from "../storage/fs.js";
-import { streamCopyRange } from "../trim.js";
 import type { AssetRow, GpsPoint } from "../store/types.js";
 
 export function registerLibrary(app: Hono, deps: Deps): void {
@@ -848,15 +848,7 @@ async function approveAsset(c: Context, deps: Deps): Promise<Response> {
     const now = deps.now().toISOString();
     const filename = asset.filename;
     const storageKey = `users/${asset.userId}/assets/${exportId}/${filename}`;
-    try {
-        if (full) await deps.storage.copy(asset.storageKey, storageKey);
-        else await streamCopyRange(deps, asset.storageKey, storageKey, startSec, endSec as number);
-    } catch (err) {
-        const code = err instanceof Error && err.message === "ffmpeg_missing" ? "ffmpeg_missing" : "stream_copy_failed";
-        return jsonError(c, 500, code);
-    }
-    const head = await deps.storage.head(storageKey);
-    if (!head) return jsonError(c, 500, "stream_copy_failed");
+    const blur = readBlurBoxes(body.blur);
     let posterStorageKey: string | null = null;
     if (asset.posterStorageKey) {
         posterStorageKey = `${storageKey}.poster.jpg`;
@@ -872,7 +864,7 @@ async function approveAsset(c: Context, deps: Deps): Promise<Response> {
         userId: asset.userId,
         filename,
         contentType: asset.contentType,
-        byteSize: head.size,
+        byteSize: 0,
         storageKey,
         kind: "export",
         parentAssetId: asset.id,
@@ -881,7 +873,8 @@ async function approveAsset(c: Context, deps: Deps): Promise<Response> {
     await deps.store.updateAsset(
         exportId,
         {
-            status: "ready",
+            // The render job cuts (and blurs) on the worker; the clip turns ready there.
+            status: "processing",
             reviewStatus: "approved",
             description,
             overlay,
@@ -892,11 +885,31 @@ async function approveAsset(c: Context, deps: Deps): Promise<Response> {
             recordedAt,
             cameraLabel: asset.cameraLabel,
             channel: asset.channel,
-            sha256: full ? asset.sha256 : null,
+            sha256: full && blur.length === 0 ? asset.sha256 : null,
             error: null,
         },
         now,
     );
+    const payload: RenderPayload = {
+        sourceAssetId: asset.id,
+        startSec: full ? 0 : startSec,
+        endSec: full ? null : (endSec as number),
+        blur,
+    };
+    await deps.store.enqueueJob({
+        id: randomUUID(),
+        userId: asset.userId,
+        assetId: exportId,
+        kind: "render",
+        status: "queued",
+        attempts: 0,
+        maxAttempts: 3,
+        runAfter: now,
+        lockedAt: null,
+        lockedBy: null,
+        lastError: null,
+        payload,
+    });
     await deps.store.updateAsset(asset.id, { reviewStatus: "approved", description, overlay }, now);
     // Prefer the browser track (already clipped to the export range). Fall back
     // to the stored original when the client sent none.
