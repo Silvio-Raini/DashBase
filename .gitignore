@@ -33,6 +33,7 @@ Thumbs.db
 /dist/
 /dist-portable/
 /dist-diagnostics/
+/dist-server/
 /.vite/
 *.tsbuildinfo
 

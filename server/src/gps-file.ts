@@ -1,5 +1,4 @@
-import { createWriteStream } from "node:fs";
-import { openAsBlob } from "node:fs";
+import { createWriteStream, existsSync, openAsBlob } from "node:fs";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -43,10 +42,15 @@ export async function extractStoredTelemetry(deps: Deps, asset: AssetRow): Promi
     }
 }
 
+/**
+ * The image ships only server/, so it carries the extractor as the bundle
+ * built by scripts/build-server-gps.mjs. A checkout reads the web sources.
+ */
 async function loadExtractor(): Promise<{
     extractEmbeddedTelemetry(file: File): Promise<StoredTelemetry>;
 }> {
-    const specifier = new URL("../../src/cloud/node-gps.ts", import.meta.url).href;
+    const bundled = new URL("../gps/node-gps.mjs", import.meta.url);
+    const specifier = existsSync(bundled) ? bundled.href : new URL("../../src/cloud/node-gps.ts", import.meta.url).href;
     return (await import(specifier)) as {
         extractEmbeddedTelemetry(file: File): Promise<StoredTelemetry>;
     };

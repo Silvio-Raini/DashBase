@@ -9,6 +9,7 @@ server/node_modules
 dist
 dist-portable
 dist-diagnostics
+dist-server
 .git
 private
 delivery

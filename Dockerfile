@@ -17,7 +17,7 @@ ARG VITE_YANDEX_TILES_API_KEY=
 ARG VITE_DEFAULT_MAP_PROVIDER=
 ENV VITE_YANDEX_TILES_API_KEY=$VITE_YANDEX_TILES_API_KEY
 ENV VITE_DEFAULT_MAP_PROVIDER=$VITE_DEFAULT_MAP_PROVIDER
-RUN npm run build
+RUN npm run build && node scripts/build-server-gps.mjs
 
 FROM node:24-alpine AS server-deps
 WORKDIR /app/server
@@ -36,6 +36,7 @@ COPY server/src ./server/src
 COPY server/migrations ./server/migrations
 COPY server/tsconfig.json ./server/tsconfig.json
 COPY --from=frontend /app/dist ./web
+COPY --from=frontend /app/dist-server/node-gps.mjs ./server/gps/node-gps.mjs
 COPY docker/entrypoint.sh /app/entrypoint.sh
 
 RUN chmod +x /app/entrypoint.sh \
