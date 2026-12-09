@@ -75,9 +75,11 @@ async function pump(): Promise<void> {
                 item.error =
                     err instanceof ApiError && err.code.startsWith("storage_path")
                         ? storagePathMessage(err)
-                        : err instanceof Error
-                          ? err.message
-                          : ct("error");
+                        : err instanceof ApiError && err.code === "api_unreachable"
+                          ? ct("apiUnreachable")
+                          : err instanceof Error
+                            ? err.message
+                            : ct("error");
             }
             paintNow();
         }
