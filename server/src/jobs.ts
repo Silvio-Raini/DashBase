@@ -212,8 +212,13 @@ async function mediaInput(deps: Deps, storageKey: string): Promise<string> {
 }
 
 async function recordingIsoFromName(filename: string): Promise<string | null> {
-    const date = await recordingTimeFromFilename(filename);
-    return date ? date.toISOString() : null;
+    try {
+        const date = await recordingTimeFromFilename(filename);
+        return date ? date.toISOString() : null;
+    } catch {
+        // Filename clock is optional metadata — never fail the ingest job for it.
+        return null;
+    }
 }
 
 async function gpsTargets(deps: Deps, asset: AssetRow): Promise<AssetRow[]> {
