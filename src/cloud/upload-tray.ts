@@ -12,7 +12,11 @@ interface UploadItem {
     status: ItemStatus;
     ratio: number;
     error: string | null;
+    /** File-level retries after a transient network failure. */
+    attempts: number;
 }
+
+const FILE_ATTEMPTS = 5;
 
 let items: UploadItem[] = [];
 let batchId: string | null = null;
@@ -20,6 +24,23 @@ let pumping = false;
 let collapsed = false;
 let root: HTMLElement | null = null;
 let paintFrame = 0;
+let unloadArmed = false;
+
+/** True while at least one file is waiting or uploading. */
+export function hasActiveUploads(): boolean {
+    return items.some((row) => row.status === "queued" || row.status === "uploading");
+}
+
+/**
+ * Re-attaches the tray to document.body after a product page switch. Hash
+ * routes must not tear uploads down; this only restores stacking if something
+ * moved or detached the node.
+ */
+export function pinUploadTray(): void {
+    if (!root || items.length === 0) return;
+    document.body.append(root);
+    root.hidden = false;
+}
 
 /** Queues files into the bottom-right tray without leaving the current page. */
 export function enqueueUploads(files: readonly File[]): void {
@@ -36,9 +57,11 @@ export function enqueueUploads(files: readonly File[]): void {
                 status: "queued",
                 ratio: 0,
                 error: null,
+                attempts: 0,
             });
         }
         collapsed = false;
+        armUnloadGuard();
         paintNow();
         void pump();
     })();
@@ -46,6 +69,13 @@ export function enqueueUploads(files: readonly File[]): void {
 
 function isSidecar(filename: string): boolean {
     return /\.(gpx|nmea|txt|csv|kml|srt|log)$/i.test(filename);
+}
+
+function isRetryableUploadError(err: unknown): boolean {
+    if (err instanceof ApiError) {
+        return err.code === "api_unreachable" || err.status >= 500;
+    }
+    return err instanceof Error && err.message.startsWith("part upload failed");
 }
 
 async function pump(): Promise<void> {
@@ -70,7 +100,16 @@ async function pump(): Promise<void> {
                 );
                 item.status = "done";
                 item.ratio = 1;
+                item.error = null;
             } catch (err) {
+                if (isRetryableUploadError(err) && item.attempts + 1 < FILE_ATTEMPTS) {
+                    item.attempts += 1;
+                    item.status = "queued";
+                    item.error = null;
+                    paintNow();
+                    await sleep(400 * 2 ** (item.attempts - 1));
+                    continue;
+                }
                 item.status = "failed";
                 item.error =
                     err instanceof ApiError && err.code.startsWith("storage_path")
@@ -92,6 +131,22 @@ async function pump(): Promise<void> {
     }
 }
 
+function sleep(ms: number): Promise<void> {
+    return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+function armUnloadGuard(): void {
+    if (unloadArmed) return;
+    unloadArmed = true;
+    // Full reloads (locale switch, tab close) abort in-flight XHR. Hash routes
+    // inside DashBase do not fire this; they must keep the queue running.
+    window.addEventListener("beforeunload", (ev) => {
+        if (!hasActiveUploads()) return;
+        ev.preventDefault();
+        ev.returnValue = "";
+    });
+}
+
 function schedulePaint(): void {
     if (paintFrame) return;
     paintFrame = requestAnimationFrame(() => {
@@ -101,7 +156,12 @@ function schedulePaint(): void {
 }
 
 function ensureRoot(): HTMLElement {
-    if (root?.isConnected) return root;
+    if (root?.isConnected) {
+        // Keep the tray last among body children so it stacks above the shell
+        // after a page switch rebuilds other fixed layers.
+        document.body.append(root);
+        return root;
+    }
     root = document.createElement("aside");
     root.id = "dashbase-upload-tray";
     root.className = "dashbase-upload-tray";
@@ -216,6 +276,7 @@ function row(item: UploadItem): HTMLElement {
         retry.addEventListener("click", () => {
             item.status = "queued";
             item.error = null;
+            item.attempts = 0;
             paintNow();
             void pump();
         });

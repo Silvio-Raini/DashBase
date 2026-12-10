@@ -22,6 +22,7 @@ import { listPlaylists, type Playlist } from "./playlists.js";
 import { setDashbaseExportSink } from "./export-sink.js";
 import { hideLibraryDetailRail, showLibraryDetailRail } from "./library-detail-rail.js";
 import { hidePendingRail, showPendingRail as paintPendingRail } from "./pending-rail.js";
+import { hasActiveUploads } from "./upload-tray.js";
 import { uploadFile } from "./upload.js";
 
 interface AssetMeta {
@@ -203,6 +204,15 @@ export async function activateCloudEditor(assetIds: string[]): Promise<void> {
         const first = await api<{ asset: AssetMeta }>(`/api/assets/${expanded[0]}`);
         if (!stillOpen()) return;
         bindApprove(first.asset, status);
+        // Opening a cloud clip uses the same origin as multipart uploads. Wait
+        // so a page switch into the editor cannot starve or reset the queue.
+        while (hasActiveUploads()) {
+            if (!stillOpen()) return;
+            status.textContent = ct("waitingForUploads");
+            await new Promise((resolve) => setTimeout(resolve, 400));
+        }
+        if (!stillOpen()) return;
+        status.textContent = ct("cloudOpen");
         await openAssets(expanded, status, prepToken);
         if (!stillOpen()) {
             silenceEditorVideos();

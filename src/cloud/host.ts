@@ -46,6 +46,16 @@ function sync(): Promise<void> {
 }
 
 async function syncRoute(): Promise<void> {
+    try {
+        await syncRouteBody();
+    } finally {
+        // Uploads live on document.body and must outlive every hash route.
+        const { pinUploadTray } = await import("./upload-tray.js");
+        pinUploadTray();
+    }
+}
+
+async function syncRouteBody(): Promise<void> {
     const route = readHash();
     let path = route.path;
     const params = route.params;
@@ -116,11 +126,7 @@ async function syncRoute(): Promise<void> {
     const libraryDetail = path === "/library" && ids.length > 0;
     const pendingReview = path === "/pending";
     const editorOpen = pendingReview || libraryDetail;
-    const nextSurface: typeof editorSurface = pendingReview
-        ? "pending"
-        : libraryDetail
-          ? "library-detail"
-          : null;
+    const nextSurface: typeof editorSurface = pendingReview ? "pending" : libraryDetail ? "library-detail" : null;
     document.body.classList.toggle("dashbase-editor", editorOpen);
     document.body.classList.toggle("dashbase-library-detail", libraryDetail);
     document.body.classList.toggle("dashbase-pending", pendingReview);
