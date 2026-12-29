@@ -50,3 +50,105 @@ test("the overview map draws only the saved cut", async ({ page }) => {
             ],
         ]);
 });
+
+test("hover shows the library poster and a click opens the cut time", async ({ page }) => {
+    await mockApi(page, true, true, CLIP, {
+        durationSec: 3,
+        overlay: { trimStartSec: 1, trimEndSec: 2 },
+        gpsPoints: POINTS,
+        hasPoster: true,
+    });
+    await page.goto("/en/#/map");
+    await waitForView(page);
+    const canvas = page.locator(".route-map-canvas");
+    await expect(canvas).toBeVisible();
+    await expect
+        .poll(() =>
+            page.evaluate(() => {
+                const host = document.querySelector(".route-map");
+                return host && "drawnRoutes" in host ? (host as { drawnRoutes?: unknown[] }).drawnRoutes?.length : 0;
+            }),
+        )
+        .toBe(1);
+
+    const box = await canvas.boundingBox();
+    expect(box).not.toBeNull();
+    await page.mouse.move(box!.x + box!.width / 2, box!.y + box!.height / 2);
+    const preview = page.locator(".route-map-preview");
+    await expect(preview).toBeVisible();
+    await expect(preview.locator("img")).toHaveAttribute("src", `/api/assets/${ASSET_ID}/poster`);
+
+    await page.mouse.click(box!.x + box!.width / 2, box!.y + box!.height / 2);
+    await expect(page).toHaveURL(new RegExp(`/library\\?assets=${ASSET_ID}&t=`));
+    const opened = new URL(page.url());
+    const editorTime = Number(new URLSearchParams(opened.hash.split("?")[1] ?? "").get("t"));
+    expect(editorTime).toBeGreaterThan(0.2);
+    expect(editorTime).toBeLessThan(0.8);
+    // The cut starts at file second 1, and the clock floors half seconds to 0:00.
+    await expect
+        .poll(() => page.locator("#player").evaluate((video: HTMLVideoElement) => video.currentTime), {
+            timeout: 15_000,
+        })
+        .toBeGreaterThan(1.2);
+});
+
+test("hover without a poster shows the library placeholder", async ({ page }) => {
+    await mockApi(page, true, true, CLIP, {
+        durationSec: 3,
+        gpsPoints: POINTS,
+        hasPoster: false,
+    });
+    await page.goto("/en/#/map");
+    await waitForView(page);
+    const canvas = page.locator(".route-map-canvas");
+    await expect(canvas).toBeVisible();
+    await expect
+        .poll(() =>
+            page.evaluate(() => {
+                const host = document.querySelector(".route-map");
+                return host && "drawnRoutes" in host ? (host as { drawnRoutes?: unknown[] }).drawnRoutes?.length : 0;
+            }),
+        )
+        .toBe(1);
+
+    const box = await canvas.boundingBox();
+    expect(box).not.toBeNull();
+    await page.mouse.move(box!.x + box!.width / 2, box!.y + box!.height / 2);
+    const preview = page.locator(".route-map-preview");
+    await expect(preview).toBeVisible();
+    await expect(preview.locator(".poster-fallback")).toHaveText("●");
+    await expect(preview.locator("img")).toHaveCount(0);
+});
+
+test.describe("phone map", () => {
+    test.use({ hasTouch: true, viewport: { width: 390, height: 844 } });
+
+    test("a tap opens the route time and shows no preview", async ({ page }) => {
+        await mockApi(page, true, true, CLIP, {
+            durationSec: 3,
+            overlay: { trimStartSec: 1, trimEndSec: 2 },
+            gpsPoints: POINTS,
+            hasPoster: true,
+        });
+        await page.goto("/en/#/map");
+        await waitForView(page);
+        const canvas = page.locator(".route-map-canvas");
+        await expect(canvas).toBeVisible();
+        await expect
+            .poll(() =>
+                page.evaluate(() => {
+                    const host = document.querySelector(".route-map");
+                    return host && "drawnRoutes" in host
+                        ? (host as { drawnRoutes?: unknown[] }).drawnRoutes?.length
+                        : 0;
+                }),
+            )
+            .toBe(1);
+
+        const box = await canvas.boundingBox();
+        expect(box).not.toBeNull();
+        await page.touchscreen.tap(box!.x + box!.width / 2, box!.y + box!.height / 2);
+        await expect(page.locator(".route-map-preview")).toBeHidden();
+        await expect(page).toHaveURL(new RegExp(`/library\\?assets=${ASSET_ID}&t=`));
+    });
+});

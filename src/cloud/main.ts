@@ -4,7 +4,7 @@ import { formatDayHeading } from "../ui/format.js";
 import { createAccountPanel } from "./account-panel.js";
 import { ApiError, api } from "./api.js";
 import { type Asset, formatDuration, formatRecordedAt, libraryTitle, recordingDate } from "./asset-display.js";
-import { libraryRouteTracks, visibleDurationSec } from "./visible-cut.js";
+import { libraryRouteTracks, storedCut, visibleDurationSec } from "./visible-cut.js";
 import {
     channelLabel,
     cloudLang,
@@ -838,7 +838,20 @@ async function mapPage(): Promise<HTMLElement> {
         ),
         api<{ assets: Asset[] }>("/api/assets?surface=library"),
     ]);
-    const tracks = libraryRouteTracks(data.tracks, library.assets).filter((track) => track.points.length > 1);
+    const assetsById = new Map(library.assets.map((asset) => [asset.id, asset]));
+    const tracks = libraryRouteTracks(data.tracks, library.assets)
+        .filter((track) => track.points.length > 1)
+        .map((track) => {
+            const asset = assetsById.get(track.assetId);
+            const cut = asset ? storedCut(asset.durationSec, asset.overlay) : null;
+            return {
+                assetId: track.assetId,
+                points: track.points,
+                cutStartSec: cut?.startSec ?? 0,
+                hasPoster: asset?.hasPoster ?? false,
+                channel: asset?.channel ?? null,
+            };
+        });
     if (tracks.length === 0) {
         // Full-bleed map pages drop main padding; the empty state keeps the
         // same inset and title as Übersicht and Mediathek.

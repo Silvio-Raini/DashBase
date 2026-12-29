@@ -7,7 +7,7 @@ import {
     setCloudDownloadIntent,
     setCloudPlaybackWindow,
 } from "../ui/cloud-approve.js";
-import { openCloudTrip } from "../ui/cloud-trip-open.js";
+import { openCloudTrip, seekCloudTrip } from "../ui/cloud-trip-open.js";
 import { activePlayer, dom, forEachVideoSlot } from "../ui/dom.js";
 import {
     exportPanelState,
@@ -33,6 +33,7 @@ import { applyCloudPosters, buildCloudSession, canStreamCloudSession, cloudStrea
 import { applyCloudMarkers, bindCloudMarkerSync, clearCloudMarkerSync, serializeTripMarkers } from "./cloud-markers.js";
 import { downloadCloudAsset } from "./cloud-opfs.js";
 import { ct } from "./copy.js";
+import { parseLibraryRouteTime } from "./route-hit.js";
 import { listPlaylists, type Playlist } from "./playlists.js";
 import { setDashbaseExportSink } from "./export-sink.js";
 import { hideLibraryDetailRail, showLibraryDetailRail as paintLibraryDetailRail } from "./library-detail-rail.js";
@@ -191,7 +192,11 @@ export async function activateCloudEditor(assetIds: string[]): Promise<void> {
             // Keep the previous approve binding if the refresh fails.
         }
         await showOpenedTrip();
-        if (!stillOpen()) silenceEditorVideos();
+        if (!stillOpen()) {
+            silenceEditorVideos();
+            return;
+        }
+        seekRequestedMapTime();
         return;
     }
     // Cover the empty "pick a recording" card while OPFS download / ingest runs.
@@ -233,6 +238,7 @@ export async function activateCloudEditor(assetIds: string[]): Promise<void> {
         }
         openedKey = key;
         notifyExportStateChanged();
+        seekRequestedMapTime();
     } catch (err: unknown) {
         if (!stillOpen()) return;
         openedKey = "";
@@ -408,6 +414,15 @@ function bindDownload(asset: AssetMeta): void {
 
 function downloadRequested(): boolean {
     return new URLSearchParams(location.hash.split("?")[1] ?? "").get("download") === "1";
+}
+
+/** Library map opens include `t` as seconds on the presented trip. */
+function seekRequestedMapTime(): void {
+    const sec = parseLibraryRouteTime(new URLSearchParams(location.hash.split("?")[1] ?? "").get("t"));
+    if (sec == null) return;
+    const trip = activeTrip();
+    if (!trip) return;
+    seekCloudTrip(Math.min(sec, trip.timeline.contentDurationSec));
 }
 
 function downloadModeRequested(): "original" | "custom" {

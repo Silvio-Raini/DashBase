@@ -251,7 +251,7 @@ const en: Record<CloudKey, string> = {
     saved: "Saved",
     approved: "Approved",
     close: "Close",
-    openRoute: "Click a route to open its video",
+    openRoute: "Click a route to open its video at that place",
     unknownDate: "No date",
     storagePathTitle: "Choose storage location",
     storagePathHint:
@@ -449,7 +449,7 @@ const de: Record<CloudKey, string> = {
     saved: "Gespeichert",
     approved: "Freigegeben",
     close: "Schließen",
-    openRoute: "Klick auf eine Route öffnet das Video",
+    openRoute: "Klick auf eine Route öffnet das Video an dieser Stelle",
     unknownDate: "Ohne Datum",
     storagePathTitle: "Speicherort wählen",
     storagePathHint:
