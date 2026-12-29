@@ -25,6 +25,7 @@ import { createLogger } from "../log.js";
 import { ApiError, api } from "./api.js";
 import { applyCloudEvents } from "./cloud-events.js";
 import { clipTripEvents, hydrateCloudGps } from "./cloud-gps.js";
+import { clearCutPresentation, isCutPresented, presentCloudTrip } from "./cut-presentation.js";
 import { applyCloudPosters, buildCloudSession, canStreamCloudSession, cloudStreamUrl } from "./cloud-session.js";
 import { applyCloudMarkers, bindCloudMarkerSync, clearCloudMarkerSync, serializeTripMarkers } from "./cloud-markers.js";
 import { downloadCloudAsset } from "./cloud-opfs.js";
@@ -69,6 +70,7 @@ const log = createLogger("cloud-editor");
 
 let openedKey = "";
 let openedFile: { name: string; size: number } | null = null;
+let openedAssets: AssetMeta[] = [];
 let sinkReady = false;
 /** Bumped when the cloud editor is covered so a late open cannot resume audio. */
 let editorSession = 0;
@@ -78,6 +80,8 @@ export function hideCloudEditorChrome(): void {
     removeProductNav();
     openedKey = "";
     openedFile = null;
+    openedAssets = [];
+    clearCutPresentation();
     setCloudApprove(null);
     setCloudDownload(null);
     clearPlaybackWindow();
@@ -103,6 +107,8 @@ export function resetCloudEditor(): void {
     editorSession += 1;
     openedKey = "";
     openedFile = null;
+    openedAssets = [];
+    clearCutPresentation();
     setCloudApprove(null);
     setCloudDownload(null);
     clearPlaybackWindow();
@@ -206,10 +212,10 @@ export async function activateCloudEditor(assetIds: string[]): Promise<void> {
             applyRegroup([]);
             return;
         }
+        presentOpenedTrip(first.asset);
         finishCloudChrome(first.asset);
         bindCloudMarkerSync(first.asset.id, first.asset.overlay);
-        applyCloudMarkers(first.asset.overlay);
-        applyCloudEvents(first.asset.overlay, activeTrip());
+        applyOpenedOverlay(first.asset);
         const liveTrip = activeTrip();
         if (liveTrip && liveTrip.events.length > 0) {
             const { rebuildChartFromTrip } = await import("../ui/chart.js");
@@ -322,6 +328,56 @@ function finishCloudChrome(asset: AssetMeta): void {
     notifyExportStateChanged();
 }
 
+/** Library playback shows the stored cut; export and re-trim use the original file. */
+function presentOpenedTrip(asset: AssetMeta): void {
+    const cut = asset.reviewStatus === "approved" ? assetCut(asset) : null;
+    const showCut = cut && cut.endSec != null && !state.exportModeOpen && !downloadRequested();
+    presentCloudTrip(showCut ? { startSec: cut.startSec, endSec: cut.endSec! } : null);
+}
+
+function applyOpenedOverlay(asset: AssetMeta): void {
+    const timeline = isCutPresented() ? "cut" : "original";
+    applyCloudMarkers(asset.overlay, activeTrip(), timeline);
+    const trimStart = timeline === "original" ? (assetCut(asset)?.startSec ?? 0) : 0;
+    applyCloudEvents(asset.overlay, activeTrip(), trimStart);
+}
+
+let presentingCut = false;
+
+async function refreshPresentedPlayback(): Promise<void> {
+    const asset = openedAssets[0];
+    if (!asset || !state.active || presentingCut) return;
+    const wantCut = Boolean(
+        asset.reviewStatus === "approved" &&
+            assetCut(asset)?.endSec != null &&
+            !state.exportModeOpen &&
+            !downloadRequested(),
+    );
+    if (wantCut === isCutPresented()) {
+        applyPlaybackWindow();
+        refreshPlaybackChrome();
+        return;
+    }
+    presentingCut = true;
+    try {
+        presentOpenedTrip(asset);
+        applyOpenedOverlay(asset);
+        const { rebuildChartFromTrip } = await import("../ui/chart.js");
+        const { refreshMap } = await import("../ui/map.js");
+        const { playFrame } = await import("../ui/player.js");
+        const trip = activeTrip();
+        if (trip) {
+            rebuildChartFromTrip(trip);
+            refreshMap(trip);
+        }
+        if (state.active) playFrame(state.active.trip, state.active.frame, 0, false, "jump");
+        bindPlaybackWindow(asset);
+        rememberCut(asset);
+    } finally {
+        presentingCut = false;
+    }
+}
+
 function bindDownload(asset: AssetMeta): void {
     const cut = assetCut(asset);
     setCloudDownload(
@@ -352,6 +408,11 @@ function assetCut(asset: AssetMeta): CloudApproveRequest | null {
 function rememberCut(asset: AssetMeta): void {
     const cut = assetCut(asset);
     if (!cut || !exportPanelState.range) return;
+    if (isCutPresented() && cut.endSec != null) {
+        exportPanelState.range.startTripSec = 0;
+        exportPanelState.range.endTripSec = cut.endSec - cut.startSec;
+        return;
+    }
     exportPanelState.range.startTripSec = cut.startSec;
     exportPanelState.range.endTripSec = cut.endSec ?? exportPanelState.range.endTripSec;
 }
@@ -366,7 +427,8 @@ async function saveCut(asset: AssetMeta, request: CloudApproveRequest): Promise<
     });
     const live = await api<{ asset: AssetMeta }>(`/api/assets/${asset.id}`);
     bindDownload(live.asset);
-    bindPlaybackWindow(live.asset);
+    openedAssets = [live.asset, ...openedAssets.slice(1)];
+    await refreshPresentedPlayback();
 }
 
 function splitKeywords(value: string): string[] {
@@ -452,6 +514,7 @@ function bindPlaybackWindow(asset: AssetMeta): void {
     if (!exportWindowWatchStarted) {
         exportWindowWatchStarted = true;
         subscribeExportState(() => {
+            void refreshPresentedPlayback();
             applyPlaybackWindow();
             refreshPlaybackChrome();
         });
@@ -525,6 +588,8 @@ async function openAssets(ids: string[], status: HTMLElement, prepToken: number)
     }
     const first = assets[0];
     if (first) openedFile = { name: first.filename, size: first.byteSize };
+    openedAssets = assets;
+    clearCutPresentation();
     if (canStreamCloudSession(assets) && (await openStreamed(assets, prepToken))) {
         status.textContent = "";
         await rememberProject(ids);
@@ -552,6 +617,7 @@ async function openStreamed(assets: AssetMeta[], prepToken: number): Promise<boo
     if (state.trips.length > 0 && loaded.length !== assets.length) applyRegroup([]);
     applyRegroup(candidates);
     applyCloudPosters(state.trips, assets);
+    presentOpenedTrip(assets[0]!);
     updateTripPreparationProgress(100, 100, prepToken);
     await showOpenedTrip();
     if (await remotePlaybackWorks()) return true;
@@ -618,6 +684,7 @@ async function openDownloaded(assets: AssetMeta[], status: HTMLElement, prepToke
         updateTripPreparationProgress(100, 100, prepToken);
     }
     await hydrateCloudGps(assets);
+    presentOpenedTrip(assets[0]!);
     await showOpenedTrip();
 }
 

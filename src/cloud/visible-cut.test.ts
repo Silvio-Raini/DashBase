@@ -1,5 +1,21 @@
 import { describe, expect, it } from "vitest";
-import { playbackDisplay, storedCut, visibleDurationSec } from "./visible-cut.js";
+import type { GpsRecord } from "../parsers/types.js";
+import { recordsForVisibleCut, storedCut, visibleDurationSec } from "./visible-cut.js";
+
+function record(unixSeconds: number): GpsRecord {
+    return {
+        unixSeconds,
+        active: true,
+        lat: 52,
+        lon: 13,
+        bearingDeg: 0,
+        speedMs: 0,
+        accelXg: 0,
+        accelYg: 0,
+        accelZg: 0,
+        mp4Filename: "clip.mp4",
+    };
+}
 
 describe("storedCut", () => {
     it("returns the saved range when it is shorter than the file", () => {
@@ -28,14 +44,16 @@ describe("visibleDurationSec", () => {
     });
 });
 
-describe("playbackDisplay", () => {
-    it("maps original times onto the visible cut", () => {
-        expect(playbackDisplay(2, 12, { startSec: 2, endSec: 8 }, false)).toEqual({ currentSec: 0, durationSec: 6 });
-        expect(playbackDisplay(5, 12, { startSec: 2, endSec: 8 }, false)).toEqual({ currentSec: 3, durationSec: 6 });
-        expect(playbackDisplay(8, 12, { startSec: 2, endSec: 8 }, false)).toEqual({ currentSec: 6, durationSec: 6 });
+describe("recordsForVisibleCut", () => {
+    it("keeps the cut and shifts it onto the trip clock", () => {
+        const records = [record(1_000), record(1_001), record(1_002), record(1_003)];
+        expect(recordsForVisibleCut(records, 1_000, { startSec: 1, endSec: 2 }).map((row) => row.unixSeconds)).toEqual([
+            1_000, 1_001,
+        ]);
     });
 
-    it("keeps the original timeline while the cut is being edited", () => {
-        expect(playbackDisplay(5, 12, { startSec: 2, endSec: 8 }, true)).toEqual({ currentSec: 5, durationSec: 12 });
+    it("drops fixes outside the stored range", () => {
+        const records = [record(1_000.2), record(1_002.8)];
+        expect(recordsForVisibleCut(records, 1_000, { startSec: 1, endSec: 2 })).toEqual([]);
     });
 });

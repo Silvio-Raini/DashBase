@@ -3,18 +3,19 @@ import type { Trip } from "../trips.js";
 import type { CloudOverlayEvent } from "./cloud-gps-points.js";
 
 /** Applies Freischalten-stored events when detectEvents has nothing to work with. */
-export function applyCloudEvents(overlay: unknown, trip: Trip | null): void {
+export function applyCloudEvents(overlay: unknown, trip: Trip | null, trimStartSec = 0): void {
     if (!trip || trip.events.length > 0) return;
     const events = readOverlayEvents(overlay);
     if (events.length === 0) return;
     const next: TripEvent[] = [];
     for (const event of events) {
         if (event.kind !== "brake" || !Number.isFinite(event.offsetSec) || event.offsetSec < 0) continue;
-        if (trip.durationSec > 0 && event.offsetSec > trip.durationSec + 0.05) continue;
+        const relSec = event.offsetSec + trimStartSec;
+        if (trip.durationSec > 0 && relSec > trip.durationSec + 0.05) continue;
         next.push({
             kind: "brake",
-            unixSeconds: trip.startUtc + event.offsetSec,
-            relSec: event.offsetSec,
+            unixSeconds: trip.startUtc + relSec,
+            relSec,
             severity: Number.isFinite(event.severity) ? event.severity : 0,
             recordIndex: 0,
         });

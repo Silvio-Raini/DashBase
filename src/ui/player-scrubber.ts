@@ -31,8 +31,6 @@ import { formatTime } from "./format.js";
 import { extractFrameAt } from "./frame-extract.js";
 import { attachPointerDrag, suppressEdgeSwipeNav } from "./pointer-drag.js";
 import { getSeekStepSec, getSeekStepShiftSec } from "./seek-step-pref.js";
-import { cloudPlaybackWindow } from "./cloud-approve.js";
-import { playbackDisplay } from "../cloud/visible-cut.js";
 import { activeTrip, frameMasterCandidate, state } from "./state.js";
 
 // Init-time injected callables. The scrubber needs them in DOM event handlers
@@ -68,19 +66,12 @@ export function updatePlayerProgressUi(): void {
         return;
     }
     const cur = getTripCurrentTimeFn();
-    const fullDuration = activeTrip()?.timeline.contentDurationSec ?? null;
-    const shown =
-        fullDuration == null
-            ? { currentSec: cur, durationSec: 0 }
-            : playbackDisplay(cur, fullDuration, cloudPlaybackWindow(), state.exportModeOpen);
-    const currentTime = formatTime(shown.currentSec);
+    const currentTime = formatTime(cur);
     if (dom.playerBar.current.textContent !== currentTime) dom.playerBar.current.textContent = currentTime;
-    const totalTime = formatTime(shown.durationSec);
-    if (dom.playerBar.total.textContent !== totalTime) dom.playerBar.total.textContent = totalTime;
     // Single playhead DOM overlay spans ruler + chart; one visual element, no
     // risk of misalignment between a chart-drawn line and a DOM line.
     setPlayerCursorRelSec(cur, getTimelineView());
-    updateMiniProgress(shown.currentSec, shown.durationSec > 0 ? shown.durationSec : fullDuration, currentTime);
+    updateMiniProgress(cur, activeTrip()?.timeline.contentDurationSec ?? null, currentTime);
 }
 
 let shownProgressTime: string | null = null;

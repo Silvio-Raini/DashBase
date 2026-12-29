@@ -1,3 +1,5 @@
+import type { GpsRecord } from "../parsers/types.js";
+
 /** Overlay range kept on the original file after approve or a later trim. */
 export interface CutOverlay {
     trimStartSec?: number;
@@ -31,17 +33,14 @@ export function visibleDurationSec(asset: { durationSec?: number | null; overlay
     return asset.durationSec ?? null;
 }
 
-/** Maps original-file times onto the visible cut while playback is not being re-trimmed. */
-export function playbackDisplay(
-    currentSec: number,
-    durationSec: number,
-    cut: VisibleCut | null,
-    exportModeOpen: boolean,
-): { currentSec: number; durationSec: number } {
-    if (!cut || exportModeOpen) return { currentSec, durationSec };
-    const span = cut.endSec - cut.startSec;
-    return {
-        currentSec: Math.max(0, Math.min(span, currentSec - cut.startSec)),
-        durationSec: span,
-    };
+/** GPS fixes inside the cut, shifted so the cut starts at the trip clock. */
+export function recordsForVisibleCut(records: readonly GpsRecord[], startUtc: number, cut: VisibleCut): GpsRecord[] {
+    const from = startUtc + cut.startSec;
+    const to = startUtc + cut.endSec;
+    const next: GpsRecord[] = [];
+    for (const record of records) {
+        if (record.unixSeconds < from - 0.05 || record.unixSeconds > to + 0.05) continue;
+        next.push({ ...record, unixSeconds: record.unixSeconds - cut.startSec });
+    }
+    return next;
 }

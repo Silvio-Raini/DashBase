@@ -9,7 +9,13 @@ export const CLIP = path.join(SAMPLE_NOGPS, "clip-no-gps.mp4");
 
 export interface MockClipOptions {
     durationSec?: number;
-    overlay?: { trimStartSec?: number; trimEndSec?: number | null };
+    overlay?: {
+        trimStartSec?: number;
+        trimEndSec?: number | null;
+        markers?: { offsetSec?: number; text?: string }[];
+        events?: { offsetSec: number; kind: "brake"; severity: number }[];
+    };
+    gpsPoints?: { lat: number; lon: number; t: number }[];
 }
 
 /** Answers the API with an empty account, or with one ready clip. */
@@ -35,7 +41,7 @@ export async function mockApi(
             kind: "original",
             reviewStatus: "approved",
             hasPoster: false,
-            hasGps: false,
+            hasGps: (options.gpsPoints?.length ?? 0) > 0,
             durationSec: options.durationSec ?? 10,
             recordedAt: "2026-01-01T10:00:00.000Z",
             channel: null,
@@ -70,6 +76,8 @@ export async function mockApi(
                 return json({ assets: [{ id: ASSET_ID }] });
             case `/api/assets/${ASSET_ID}/content`:
                 return fulfillVideo(route, clip);
+            case `/api/assets/${ASSET_ID}/gps`:
+                return json({ points: options.gpsPoints ?? [] });
             case "/api/projects":
                 return json({ projects: [] });
             case "/api/collections":
