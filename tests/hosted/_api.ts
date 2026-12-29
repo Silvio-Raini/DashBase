@@ -9,6 +9,7 @@ export const CLIP = path.join(SAMPLE_NOGPS, "clip-no-gps.mp4");
 
 export interface MockClipOptions {
     durationSec?: number;
+    reviewStatus?: "pending" | "approved";
     overlay?: {
         trimStartSec?: number;
         trimEndSec?: number | null;
@@ -39,7 +40,7 @@ export async function mockApi(
             byteSize: statSync(clip).size,
             status: "ready",
             kind: "original",
-            reviewStatus: "approved",
+            reviewStatus: options.reviewStatus ?? "approved",
             hasPoster: false,
             hasGps: (options.gpsPoints?.length ?? 0) > 0,
             durationSec: options.durationSec ?? 10,
