@@ -100,7 +100,7 @@ export async function showLibraryDetailRail(assetId: string): Promise<void> {
 
     const description = document.createElement("textarea");
     description.id = "dashbase-library-description";
-    description.rows = 4;
+    description.rows = 3;
     description.maxLength = 4000;
     description.placeholder = ct("description");
     // One stored field: short title line, optional longer text after a blank line.
@@ -419,53 +419,67 @@ function fitPlaylistRows(scroll: HTMLElement, list: HTMLElement, extra: HTMLElem
         if (list.style.maxHeight) list.style.maxHeight = "";
         if (list.style.overflowY) list.style.overflowY = "";
     };
+    const clearScroll = (): void => {
+        if (scroll.style.maxHeight) scroll.style.maxHeight = "";
+    };
     const overflowY = getComputedStyle(scroll).overflowY;
     if (overflowY !== "auto" && overflowY !== "scroll") {
         clearList();
-        if (scroll.style.maxHeight) scroll.style.maxHeight = "";
+        clearScroll();
         return;
     }
     const rows = [...list.querySelectorAll<HTMLElement>(":scope > .dashbase-library-detail-playlist")];
     clearList();
-    const fitRows = (): void => {
-        if (rows.length === 0) return;
-        const port = scroll.getBoundingClientRect();
-        const listRect = list.getBoundingClientRect();
-        const start = Math.max(listRect.top, port.top);
-        const available = port.bottom - start;
-        let count = 0;
-        for (let n = 1; n <= rows.length; n += 1) {
-            if (playlistRowsHeight(rows, n) <= available + 0.5) count = n;
-            else break;
-        }
-        const total = playlistRowsHeight(rows, rows.length);
-        if (count === rows.length && total <= available + 0.5) return;
-        const height = count > 0 ? playlistRowsHeight(rows, count) : 0;
-        list.style.maxHeight = `${height}px`;
-        list.style.overflowY = count > 0 && count < rows.length ? "auto" : "hidden";
+    clearScroll();
+    if (rows.length === 0) return;
+
+    const portOf = (): DOMRect => scroll.getBoundingClientRect();
+    const isPartial = (el: HTMLElement, port: DOMRect): boolean => {
+        const box = el.getBoundingClientRect();
+        const visible = Math.min(box.bottom, port.bottom) - Math.max(box.top, port.top);
+        return visible > 0.5 && visible + 0.5 < box.height;
     };
-    fitRows();
-    const clipPartialButton = (): boolean => {
-        const port = scroll.getBoundingClientRect();
-        const button = extra.getBoundingClientRect();
-        const visible = Math.min(button.bottom, port.bottom) - Math.max(button.top, port.top);
-        if (!(visible > 0.5 && visible + 0.5 < button.height)) return false;
-        // End the scrollport on the last whole playlist row so the next control is not a sliver.
-        scroll.style.maxHeight = `${Math.max(0, list.getBoundingClientRect().bottom - port.top)}px`;
-        return true;
+    const isFullyVisible = (el: HTMLElement, port: DOMRect): boolean => {
+        const box = el.getBoundingClientRect();
+        return box.top >= port.top - 0.5 && box.bottom <= port.bottom + 0.5;
     };
-    if (clipPartialButton()) {
-        fitRows();
-        return;
+
+    const rowPartial = (row: HTMLElement, port: DOMRect): boolean => {
+        const box = row.getBoundingClientRect();
+        const listBox = list.getBoundingClientRect();
+        const visible = Math.min(box.bottom, port.bottom, listBox.bottom) - Math.max(box.top, port.top, listBox.top);
+        return visible > 0.5 && visible + 0.5 < box.height;
+    };
+
+    const port = portOf();
+    if (rows.every((row) => !rowPartial(row, port)) && !isPartial(extra, port)) return;
+
+    const available = port.bottom - Math.max(list.getBoundingClientRect().top, port.top);
+    let count = 0;
+    for (let n = 1; n <= rows.length; n += 1) {
+        if (playlistRowsHeight(rows, n) <= available + 0.5) count = n;
+        else break;
     }
-    if (!scroll.style.maxHeight) return;
-    const button = extra.getBoundingClientRect();
-    const port = scroll.getBoundingClientRect();
-    const fullyVisible = button.top >= port.top - 0.5 && button.bottom <= port.bottom + 0.5;
-    if (!fullyVisible) return;
-    scroll.style.maxHeight = "";
-    fitRows();
-    clipPartialButton();
+    const capList = (rowsShown: number): void => {
+        list.style.maxHeight = `${playlistRowsHeight(rows, rowsShown)}px`;
+        list.style.overflowY = rowsShown < rows.length ? "auto" : "";
+    };
+    if (count >= 1 && count < rows.length) capList(count);
+
+    // Prefer a fully visible new-playlist button over one more whole row.
+    while (count > 1 && isPartial(extra, portOf())) {
+        count -= 1;
+        capList(count);
+    }
+    if (count >= 1 && isFullyVisible(extra, portOf()) && rows.every((row) => !rowPartial(row, portOf()))) return;
+
+    // Keep playlist rows in the scroll content. End the port above a leftover sliver
+    // so the pinned actions never cover half a row or half the button.
+    const after = portOf();
+    const sliver = rows.find((row) => rowPartial(row, after)) ?? (isPartial(extra, after) ? extra : null);
+    if (!sliver) return;
+    const edge = Math.max(0, sliver.getBoundingClientRect().top - after.top);
+    if (edge > 0.5) scroll.style.maxHeight = `${edge}px`;
 }
 
 function playlistRowsHeight(rows: HTMLElement[], count: number): number {

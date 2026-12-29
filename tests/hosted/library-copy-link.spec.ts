@@ -125,31 +125,40 @@ test("desktop playlist rows stay whole above the pinned actions", async ({ page 
     await waitForView(page);
     const detail = page.locator("#dashbase-library-detail");
     await expect(detail.locator(".dashbase-library-detail-playlist")).toHaveCount(2);
+    await expect(detail.getByText("Alpen", { exact: true })).toBeVisible();
+    await expect(detail.getByText("Stadt mit sehr langem Namen")).toBeVisible();
+    await expect(detail.getByRole("button", { name: "New playlist" })).toBeVisible();
 
-    const clipped = await detail.evaluate((panel) => {
+    const layout = await detail.evaluate((panel) => {
         const scroll = panel.querySelector(".dashbase-library-detail-scroll");
         const actions = panel.querySelector(".dashbase-library-detail-actions");
         const list = panel.querySelector(".dashbase-library-detail-playlists");
         if (!(scroll instanceof HTMLElement) || !(actions instanceof HTMLElement) || !(list instanceof HTMLElement)) {
-            return ["missing panel parts"];
+            return { clipped: ["missing panel parts"], hidden: ["missing panel parts"] };
         }
         const port = scroll.getBoundingClientRect();
         const pin = actions.getBoundingClientRect();
         const listBox = list.getBoundingClientRect();
-        const clippedRows = [...list.querySelectorAll(".dashbase-library-detail-playlist")].flatMap((row) => {
+        const limit = Math.min(port.bottom, pin.top);
+        const clipped: string[] = [];
+        const hidden: string[] = [];
+        for (const row of list.querySelectorAll(".dashbase-library-detail-playlist")) {
             const box = row.getBoundingClientRect();
             const visibleTop = Math.max(box.top, port.top, listBox.top);
-            const visibleBottom = Math.min(box.bottom, port.bottom, pin.top, listBox.bottom);
+            const visibleBottom = Math.min(box.bottom, limit, listBox.bottom);
             const visible = visibleBottom - visibleTop;
-            if (visible <= 0.5) return [];
-            return visible + 0.5 < box.height ? [row.textContent?.trim() ?? "row"] : [];
-        });
+            const name = row.textContent?.trim() ?? "row";
+            if (visible <= 0.5) hidden.push(name);
+            else if (visible + 0.5 < box.height) clipped.push(name);
+        }
         const extra = panel.querySelector(".dashbase-library-detail-playlist-new");
-        if (!(extra instanceof HTMLElement)) return [...clippedRows, "missing new playlist"];
+        if (!(extra instanceof HTMLElement)) return { clipped: [...clipped, "missing new playlist"], hidden };
         const extraBox = extra.getBoundingClientRect();
-        const extraVisible = Math.min(extraBox.bottom, port.bottom, pin.top) - Math.max(extraBox.top, port.top);
-        if (extraVisible > 0.5 && extraVisible + 0.5 < extraBox.height) clippedRows.push("new playlist");
-        return clippedRows;
+        const extraVisible = Math.min(extraBox.bottom, limit) - Math.max(extraBox.top, port.top);
+        if (extraVisible <= 0.5) hidden.push("new playlist");
+        else if (extraVisible + 0.5 < extraBox.height) clipped.push("new playlist");
+        return { clipped, hidden };
     });
-    expect(clipped).toEqual([]);
+    expect(layout.clipped).toEqual([]);
+    expect(layout.hidden).toEqual([]);
 });
