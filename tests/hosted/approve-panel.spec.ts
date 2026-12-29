@@ -22,7 +22,7 @@ async function openPendingApprove(page: Page, locale: "en" | "de"): Promise<void
         if (route.request().method() !== "GET") return route.fallback();
         return route.fulfill({ json: { collections: [PLAYLIST] } });
     });
-    await page.goto(`/${locale}/#/pending?assets=${ASSET_ID}`);
+    await page.goto(`/${locale}/pending?assets=${ASSET_ID}`);
     await waitForView(page);
     const dismissLang = page.locator(".lang-banner-dismiss");
     if (await dismissLang.isVisible()) await dismissLang.click();
