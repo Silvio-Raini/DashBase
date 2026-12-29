@@ -1,4 +1,7 @@
+import { t } from "../i18n/index.js";
+import { saveCloudPosterAsset } from "../ui/cloud-poster.js";
 import { setDrawerOpen, syncDrawerA11y } from "../ui/mobile-drawer.js";
+import { notify } from "../ui/notifications.js";
 import { api } from "./api.js";
 import { channelLabel, ct, formatBytes } from "./copy.js";
 import { appUrl, navigate } from "./navigation.js";
@@ -336,8 +339,29 @@ export async function showLibraryDetailRail(assetId: string): Promise<void> {
         });
         secondary.append(clear);
     }
+    const preview = document.createElement("button");
+    preview.type = "button";
+    preview.className = "dc-btn dc-btn--secondary";
+    preview.id = "dashbase-library-preview";
+    preview.textContent = t("player.preview.use");
+    preview.addEventListener("click", () => {
+        if (token !== paintToken || currentId !== assetId) return;
+        preview.disabled = true;
+        void saveCloudPosterAsset(assetId).then(
+            () => {
+                if (currentId !== assetId) return;
+                preview.disabled = false;
+                notify({ severity: "info", messageKey: "player.preview.saved" });
+            },
+            () => {
+                if (currentId !== assetId) return;
+                preview.disabled = false;
+                notify({ severity: "error", messageKey: "player.preview.failed" });
+            },
+        );
+    });
     secondary.append(back);
-    actions.append(save, secondary);
+    actions.append(save, preview, secondary);
 
     scroll.append(details, sharing, playlistsSection);
     panel.append(scroll, actions);

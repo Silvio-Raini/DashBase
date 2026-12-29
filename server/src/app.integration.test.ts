@@ -3,6 +3,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { createApp } from "./app.js";
+import { resetRateLimits } from "./http.js";
 import type { Deps } from "./deps.js";
 import { DEV_COOKIE_SECRET, type Env } from "./env.js";
 import { backfillGps, runDueJobs } from "./jobs.js";
@@ -610,4 +611,91 @@ describe("cloud API", () => {
         expect(await listIds(app, cookie, "surface=pending")).toEqual([]);
         expect(await listIds(app, cookie, "surface=library")).toEqual([front]);
     });
+
+    it("replaces a recording poster in place for the owner only", async () => {
+        resetRateLimits();
+        const bag = await readyDeps();
+        const app = createApp(bag);
+        const cookie = await sessionCookie(app);
+        const { front, rear } = await frontAndRear(bag);
+        const first = jpegBytes(0x11);
+        const second = jpegBytes(0x22);
+        const rearJpeg = jpegBytes(0x33);
+        const posterKey = `users/${(await bag.store.findUserByEmail(ADMIN_EMAIL))!.id}/assets/${front}/2026_0601_120000_F.MP4.poster.jpg`;
+        objects.set(posterKey, first);
+        await bag.store.updateAsset(
+            front,
+            { posterStorageKey: posterKey, reviewStatus: "approved" },
+            bag.now().toISOString(),
+        );
+        await bag.store.updateAsset(rear, { reviewStatus: "approved" }, bag.now().toISOString());
+
+        const anonymous = await app.request(`/api/assets/${front}/poster`, {
+            method: "PUT",
+            headers: { origin: "http://localhost:5173", "content-type": "image/jpeg" },
+            body: second,
+        });
+        expect(anonymous.status).toBe(401);
+
+        const foreignId = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
+        await bag.store.insertUser({
+            id: "11111111-1111-4111-8111-111111111111",
+            email: "other@example.com",
+            username: null,
+            isOperator: false,
+            passwordHash: "x",
+            displayName: "Other",
+            createdAt: "2026-06-01T12:00:00.000Z",
+        });
+        await bag.store.insertAsset({
+            id: foreignId,
+            userId: "11111111-1111-4111-8111-111111111111",
+            kind: "original",
+            filename: "secret.mp4",
+            contentType: "video/mp4",
+            byteSize: 8,
+            storageKey: "k/secret",
+            createdAt: "2026-06-01T12:00:00.000Z",
+        });
+        await bag.store.updateAsset(foreignId, { status: "ready" }, bag.now().toISOString());
+        const foreign = await app.request(`/api/assets/${foreignId}/poster`, {
+            method: "PUT",
+            headers: origin({ cookie, "content-type": "image/jpeg" }),
+            body: second,
+        });
+        expect(foreign.status).toBe(404);
+
+        const replaced = await app.request(`/api/assets/${front}/poster`, {
+            method: "PUT",
+            headers: origin({ cookie, "content-type": "image/jpeg" }),
+            body: second,
+        });
+        expect(replaced.status).toBe(200);
+        expect(((await replaced.json()) as { asset: { hasPoster: boolean } }).asset.hasPoster).toBe(true);
+        expect(objects.get(posterKey)).toEqual(second);
+        expect([...objects.keys()].filter((key) => key.endsWith(".poster.jpg"))).toEqual([posterKey]);
+
+        const served = await app.request(`/api/assets/${front}/poster`, { headers: origin({ cookie }) });
+        expect(served.status).toBe(200);
+        expect(served.headers.get("cache-control")).toBe("private, no-cache");
+        expect(new Uint8Array(await served.arrayBuffer())).toEqual(second);
+
+        const rearSaved = await app.request(`/api/assets/${rear}/poster`, {
+            method: "PUT",
+            headers: origin({ cookie, "content-type": "image/jpeg" }),
+            body: rearJpeg,
+        });
+        expect(rearSaved.status).toBe(200);
+        const rearKey = `users/${(await bag.store.findUserByEmail(ADMIN_EMAIL))!.id}/assets/${rear}/2026_0601_120000_R.MP4.poster.jpg`;
+        expect(objects.get(rearKey)).toEqual(rearJpeg);
+        expect(objects.get(posterKey)).toEqual(second);
+
+        const library = await app.request("/api/assets?surface=library", { headers: origin({ cookie }) });
+        const listed = ((await library.json()) as { assets: { id: string }[] }).assets;
+        expect(listed.map((asset) => asset.id)).toEqual([front]);
+    });
 });
+
+function jpegBytes(tag: number): Uint8Array<ArrayBuffer> {
+    return Uint8Array.from([0xff, 0xd8, 0xff, tag, 0xd9]);
+}

@@ -459,6 +459,11 @@ export const ptDict = {
     "player.captureMenu.oneCamera": "Salvar uma câmera",
     "player.captureCopy.done": "Quadro copiado",
     "player.captureCopy.failed": "Não foi possível copiar o quadro. Tente salvá-lo.",
+    "player.preview.use": "Use as preview image", // TODO i18n:
+    "player.preview.oneCamera": "Use one camera as preview", // TODO i18n:
+    "player.preview.useCamera": "Use {camera} as preview image", // TODO i18n:
+    "player.preview.saved": "Preview image saved", // TODO i18n:
+    "player.preview.failed": "Couldn't save the preview image. Try again.", // TODO i18n:
     "player.loop.off": "Repetir viagem",
     "player.loop.on": "Repetição ligada",
     "player.loop.advance": "Reproduzir todas as viagens",

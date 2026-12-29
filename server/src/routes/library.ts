@@ -5,6 +5,7 @@ import { collapseCaptureGroups, compareChannels } from "../capture-groups.js";
 import { discardDuplicateUpload, storedOriginalForHash } from "../duplicate-upload.js";
 import { acceptUpload, contentDisposition, planParts, safeFilename } from "../files.js";
 import { jsonError, parseRange, readBody, stringField } from "../http.js";
+import { isJpeg, MAX_POSTER_BYTES, posterStorageKeyFor } from "../poster.js";
 import { captureStemFromFilename } from "../recorded-at.js";
 import { isFsStorage } from "../storage/fs.js";
 import type { AssetRow } from "../store/types.js";
@@ -424,13 +425,36 @@ export function registerLibrary(app: Hono, deps: Deps): void {
                 headers: {
                     "content-type": "image/jpeg",
                     "content-length": String(opened.contentLength),
-                    "cache-control": "private, max-age=3600",
+                    // Posters can be replaced from the editor; a long max-age would keep the old JPEG.
+                    "cache-control": "private, no-cache",
                     "x-content-type-options": "nosniff",
                 },
             });
         } catch {
             return jsonError(c, 404, "not_found");
         }
+    });
+
+    app.put("/api/assets/:id/poster", async (c) => {
+        const owner = userId(c);
+        const asset = await deps.store.getAsset(owner, c.req.param("id"));
+        if (!asset) return jsonError(c, 404, "not_found");
+        if (!asset.contentType.startsWith("video/") || asset.status !== "ready") {
+            return jsonError(c, 409, "not_ready");
+        }
+        const bytes = new Uint8Array(await c.req.arrayBuffer());
+        if (bytes.byteLength === 0 || bytes.byteLength > MAX_POSTER_BYTES) {
+            return jsonError(c, 413, "poster_too_large");
+        }
+        if (!isJpeg(bytes)) return jsonError(c, 400, "invalid_poster");
+        const posterStorageKey = posterStorageKeyFor(asset);
+        await deps.storage.put(posterStorageKey, bytes, "image/jpeg");
+        if (asset.posterStorageKey && asset.posterStorageKey !== posterStorageKey) {
+            await deps.storage.delete(asset.posterStorageKey).catch(() => undefined);
+        }
+        await deps.store.updateAsset(asset.id, { posterStorageKey }, deps.now().toISOString());
+        const next = await deps.store.getAsset(owner, asset.id);
+        return c.json({ asset: next ? presentAsset(next) : null });
     });
 
     app.post("/api/assets/:id/favorite", async (c) => {

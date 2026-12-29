@@ -457,6 +457,11 @@ export const zhDict = {
     "player.captureMenu.oneCamera": "只保存一个摄像头",
     "player.captureCopy.done": "已复制静态画面",
     "player.captureCopy.failed": "无法复制静态画面，请改为保存。",
+    "player.preview.use": "Use as preview image", // TODO i18n:
+    "player.preview.oneCamera": "Use one camera as preview", // TODO i18n:
+    "player.preview.useCamera": "Use {camera} as preview image", // TODO i18n:
+    "player.preview.saved": "Preview image saved", // TODO i18n:
+    "player.preview.failed": "Couldn't save the preview image. Try again.", // TODO i18n:
     "player.loop.off": "循环播放行程",
     "player.loop.on": "循环已开",
     "player.loop.advance": "播放所有行程",

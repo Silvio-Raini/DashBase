@@ -63,6 +63,19 @@ export async function buildCloudSession(assets: readonly CloudSessionAsset[]): P
     return candidates;
 }
 
+/** Reloads trip previews that already show this recording's poster. */
+export function refreshCloudPoster(trips: readonly Trip[], assetId: string): void {
+    const path = `/api/assets/${assetId}/poster`;
+    const url = `${path}?v=${Date.now()}`;
+    for (const trip of trips) {
+        if (trip.previewDataUrl?.startsWith(path)) trip.previewDataUrl = url;
+    }
+    if (typeof document === "undefined") return;
+    for (const img of document.querySelectorAll("img")) {
+        if (img.src.includes(path)) img.src = url;
+    }
+}
+
 /** Server posters replace client frame extraction for streamed trips. */
 export function applyCloudPosters(trips: readonly Trip[], assets: readonly CloudSessionAsset[]): void {
     const posterByName = new Map<string, string>();

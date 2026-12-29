@@ -11,6 +11,8 @@ import type { Channel } from "../parsers/types.js";
 import { dom } from "./dom.js";
 import { channelDisplayLabel } from "./format.js";
 import { initMenuKeyboard } from "./menu-keyboard.js";
+import { cloudPosterAvailable, saveCloudPosterChannel } from "./cloud-poster.js";
+import { notify } from "./notifications.js";
 import { canCopyStill, type StillContent, type StillDelivery } from "./player-capture.js";
 import { initPlayerPopoverPosition } from "./player-popover.js";
 import { isCameraOnGrid } from "./player-zoom.js";
@@ -23,7 +25,8 @@ export type TakeStill = (content: StillContent, delivery: StillDelivery) => void
 /** One menu entry: a section header or an action. */
 type CaptureMenuEntry =
     | { kind: "header"; key: I18nKey }
-    | { kind: "action"; label: string; hint: string | null; content: StillContent; delivery: StillDelivery };
+    | { kind: "action"; label: string; hint: string | null; content: StillContent; delivery: StillDelivery }
+    | { kind: "preview"; label: string; channel: Channel };
 
 let popover: ReturnType<typeof createPopover> | null = null;
 let takeStill: TakeStill | null = null;
@@ -70,6 +73,20 @@ function captureMenuEntries(): CaptureMenuEntry[] {
             });
         }
     }
+    if (cloudPosterAvailable() && cameras.length > 0) {
+        if (cameras.length === 1 && cameras[0]) {
+            entries.push({ kind: "preview", label: t("player.preview.use"), channel: cameras[0] });
+        } else if (trip) {
+            entries.push({ kind: "header", key: "player.preview.oneCamera" });
+            for (const channel of cameras) {
+                entries.push({
+                    kind: "preview",
+                    label: t("player.preview.useCamera", { camera: channelDisplayLabel(channel, trip) }),
+                    channel,
+                });
+            }
+        }
+    }
     return entries;
 }
 
@@ -80,8 +97,10 @@ function captureMenuEntries(): CaptureMenuEntry[] {
  */
 function openOrSave(): void {
     if (dom.playerBar.capture.disabled) return;
-    const actions = captureMenuEntries().filter((entry) => entry.kind === "action");
-    if (actions.length === 1 && actions[0]) {
+    const entries = captureMenuEntries();
+    const actions = entries.filter((entry) => entry.kind === "action");
+    const hasPreview = entries.some((entry) => entry.kind === "preview");
+    if (!hasPreview && actions.length === 1 && actions[0]) {
         takeStill?.(actions[0].content, actions[0].delivery);
         return;
     }
@@ -140,6 +159,27 @@ export function openCaptureMenuFromOverflow(): void {
     openOrSave();
 }
 
+function previewRow(entry: Extract<CaptureMenuEntry, { kind: "preview" }>): HTMLButtonElement {
+    const row = document.createElement("button");
+    row.type = "button";
+    row.className = "view-menu-row";
+    row.setAttribute("role", "menuitem");
+    row.tabIndex = -1;
+    const text = document.createElement("span");
+    text.className = "view-menu-row__label";
+    text.textContent = entry.label;
+    row.append(text);
+    row.addEventListener("click", (e) => {
+        e.stopPropagation();
+        popover?.close(true);
+        void saveCloudPosterChannel(entry.channel).then(
+            () => notify({ severity: "info", messageKey: "player.preview.saved" }),
+            () => notify({ severity: "error", messageKey: "player.preview.failed" }),
+        );
+    });
+    return row;
+}
+
 function menuRow(entry: Extract<CaptureMenuEntry, { kind: "action" }>, take: TakeStill): HTMLButtonElement {
     const row = document.createElement("button");
     row.type = "button";
@@ -177,6 +217,10 @@ function renderCaptureMenu(): void {
     const take = takeStill;
     if (!take) return;
     dom.playerBar.captureMenu.replaceChildren(
-        ...captureMenuEntries().map((entry) => (entry.kind === "header" ? header(entry.key) : menuRow(entry, take))),
+        ...captureMenuEntries().map((entry) => {
+            if (entry.kind === "header") return header(entry.key);
+            if (entry.kind === "preview") return previewRow(entry);
+            return menuRow(entry, take);
+        }),
     );
 }
