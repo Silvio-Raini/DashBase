@@ -177,7 +177,12 @@ export type CloudKey =
     | "publicSignIn"
     | "publicBack"
     | "publicOpenPlaylist"
-    | "publicNotFound";
+    | "publicNotFound"
+    | "publicPlay"
+    | "publicPause"
+    | "publicFullscreen"
+    | "publicExitFullscreen"
+    | "publicSeek";
 
 const en: Record<CloudKey, string> = {
     product: "DashBase",
@@ -296,6 +301,11 @@ const en: Record<CloudKey, string> = {
     publicBack: "Back",
     publicOpenPlaylist: "Open playlist",
     publicNotFound: "This recording is not available.",
+    publicPlay: "Play",
+    publicPause: "Pause",
+    publicFullscreen: "Full screen",
+    publicExitFullscreen: "Exit full screen",
+    publicSeek: "Playback position",
     uploading: "Uploading",
     processing: "Processing",
     ready: "Ready",
@@ -488,6 +498,11 @@ const de: Record<CloudKey, string> = {
     publicBack: "Zurück",
     publicOpenPlaylist: "Playlist öffnen",
     publicNotFound: "Diese Aufnahme ist nicht verfügbar.",
+    publicPlay: "Abspielen",
+    publicPause: "Pause",
+    publicFullscreen: "Vollbild",
+    publicExitFullscreen: "Vollbild verlassen",
+    publicSeek: "Wiedergabeposition",
     uploading: "Wird hochgeladen",
     processing: "Wird verarbeitet",
     ready: "Bereit",

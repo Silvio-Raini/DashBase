@@ -29,11 +29,61 @@ export function acquireInert(element: HTMLElement): () => void {
     };
 }
 
+// Selectors for nodes DashBase itself puts on the page. Anything else that
+// floats above the document is treated as a foreign overlay (extension UI,
+// browser chrome injected into the page) and must stay interactive.
+const APP_OWNED_SELECTOR = [
+    "script",
+    "noscript",
+    "input",
+    "header.topbar",
+    "main.layout",
+    "[data-nosnippet]",
+    ".modal-overlay",
+    ".dashbase-storage-path-overlay",
+    ".dashbase-topnav",
+    ".dashbase-public-signin",
+    "#dc-loader",
+    "#dc-retry-note",
+    "#ingest-progress-bar",
+    "#drawer-scrim",
+    "#drop-overlay",
+    "#ingest-overlay",
+    "#recognition-banner",
+    "#toast-container",
+    "#notif-drawer",
+    "#dashbase-platform",
+    "#dashbase-public",
+    "#dashbase-upload-tray",
+    "#capability-gate",
+    "#dashbase-describe",
+    "#player-mini-progress-tooltip",
+    "#event-popup",
+    ".dc-onb",
+    ".map-morph-portal",
+    ".lang-banner",
+    ".ez-chart-tooltip",
+    ".timeline-range__bubble",
+].join(",");
+
+/** True when `element` is a floating overlay the page does not own. */
+export function isForeignPageOverlay(element: HTMLElement): boolean {
+    if (element.matches(APP_OWNED_SELECTOR)) return false;
+    if (element.localName.includes("-")) return true;
+    if (element.shadowRoot) return true;
+    if (element instanceof HTMLIFrameElement) return true;
+    const position = getComputedStyle(element).position;
+    return position === "fixed" || position === "sticky" || position === "absolute";
+}
+
 export function isolateBackground(active: HTMLElement, exclude?: (element: HTMLElement) => boolean): () => void {
     const releases: Array<() => void> = [];
     for (let child: Element = active; child.parentElement; child = child.parentElement) {
         for (const sibling of child.parentElement.children) {
             if (sibling === child || !(sibling instanceof HTMLElement) || exclude?.(sibling)) continue;
+            // Password managers and similar extensions append their own bars to
+            // the page. Isolating those nodes leaves the bar visible and dead.
+            if (isForeignPageOverlay(sibling)) continue;
             releases.push(acquireInert(sibling));
         }
     }

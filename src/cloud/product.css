@@ -584,12 +584,12 @@ body.dashbase-pending .sidebar {
 #settings-account-body,
 #settings-storage-body {
     display: grid;
-    gap: 12px;
+    gap: 20px;
 }
 
 #settings-account-body input,
 #settings-storage-body input {
-    width: min(320px, 100%);
+    width: min(28rem, 100%);
 }
 
 /* A new installation offers nothing but its account form. */
@@ -602,15 +602,24 @@ body.dashbase-pending .sidebar {
 .account-panel section,
 .account-passkeys {
     display: grid;
-    gap: 12px;
+    gap: 16px;
     justify-items: start;
 }
 
 .account-panel,
+.account-panel form,
 .account-panel section,
 .account-panel label,
 .account-passkeys {
     width: 100%;
+}
+
+.account-panel label {
+    max-width: 28rem;
+    gap: 8px;
+    font-size: var(--dc-text-md);
+    font-weight: 600;
+    color: var(--fg);
 }
 
 .account-panel label[hidden],
@@ -619,7 +628,7 @@ body.dashbase-pending .sidebar {
 }
 
 .account-panel section {
-    padding-top: 16px;
+    padding-top: 24px;
     border-top: 1px solid var(--border);
 }
 
@@ -630,7 +639,9 @@ body.dashbase-pending .sidebar {
 }
 
 .account-panel h4 {
-    font-size: var(--dc-text-md);
+    font-size: var(--dc-text-lg);
+    font-weight: 700;
+    color: var(--fg);
 }
 
 .account-panel p,
@@ -638,7 +649,12 @@ body.dashbase-pending .sidebar {
 .auth p {
     color: var(--fg-mute);
     font-size: var(--dc-text-sm);
-    line-height: 1.45;
+    line-height: 1.5;
+}
+
+.account-panel form > .dc-btn,
+.account-passkeys form > .dc-btn {
+    min-width: 10rem;
 }
 
 .account-panel .account-error,
@@ -684,9 +700,16 @@ form[aria-busy="true"] > button {
     justify-self: start;
 }
 
+#settings-account-body > p {
+    margin: 0;
+    color: var(--fg-mute);
+    font-size: var(--dc-text-sm);
+}
+
 .account-sessions {
     display: grid;
     gap: 12px;
+    width: 100%;
 }
 
 .account-sessions .row {
@@ -695,7 +718,39 @@ form[aria-busy="true"] > button {
 
 /* Paths need a wider field than short account values. */
 #settings-storage-body input {
-    width: min(520px, 100%);
+    width: min(36rem, 100%);
+}
+
+#settings-storage-body label {
+    display: grid;
+    gap: 8px;
+    width: min(36rem, 100%);
+    font-size: var(--dc-text-md);
+    font-weight: 600;
+}
+
+@media (max-width: 680px) {
+    #settings-account-body input,
+    #settings-storage-body input,
+    .account-panel label,
+    #settings-storage-body label {
+        width: 100%;
+        max-width: none;
+    }
+
+    .account-panel form,
+    .account-passkeys,
+    .account-panel section {
+        justify-items: stretch;
+    }
+
+    .account-panel form > .dc-btn,
+    .account-passkeys form > .dc-btn,
+    #settings-account-body > .dc-btn,
+    #settings-storage-body > .dc-btn {
+        width: 100%;
+        justify-self: stretch;
+    }
 }
 
 body:has(#dashbase-platform:not([hidden])) .topbar {
