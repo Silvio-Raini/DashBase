@@ -5,6 +5,7 @@ import { resolve } from "node:path";
 import { sentryVitePlugin } from "@sentry/vite-plugin";
 import { minify as minifyHtml } from "html-minifier-terser";
 import { defineConfig } from "vite";
+import { appPathsPlugin } from "./vite-plugins/app-paths.js";
 import { cspHashPlugin } from "./vite-plugins/csp-hash.js";
 import {
     profileRequiresGlobalNoIndex,
@@ -152,6 +153,7 @@ export default defineConfig(({ command }) => {
     },
     plugins: [
         editionMarkupPlugin({ hasLocalFiles: HAS_LOCAL_FILES }),
+        appPathsPlugin(),
         // Dev-only: serve public/<slug>.html for its extension-less clean URL
         // (/404). Cloudflare Pages (prod) and `vite preview` resolve clean
         // URLs to the .html automatically; `vite dev` does not. Reads the

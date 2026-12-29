@@ -1,6 +1,7 @@
 import { activateModal, deactivateModal } from "../ui/modal-helper.js";
 import { api } from "./api.js";
 import { cloudLang, ct, ctName } from "./copy.js";
+import { NAVIGATE_EVENT } from "./navigation.js";
 
 export type PlaylistVisibility = "private" | "unlisted" | "public";
 
@@ -81,7 +82,7 @@ export function askPlaylistName(
         actions.className = "dashbase-storage-path-actions";
         const finish = (name: string | null): void => {
             closeOpenDialog = null;
-            window.removeEventListener("hashchange", cancelNaming);
+            stopRouteCancel(cancelNaming);
             deactivateModal(overlay);
             overlay.remove();
             resolve(name);
@@ -107,7 +108,7 @@ export function askPlaylistName(
             if (event.target === overlay) cancelNaming();
         });
         // The dialog lives outside the page, which Back would replace beneath it.
-        window.addEventListener("hashchange", cancelNaming);
+        listenRouteCancel(cancelNaming);
         closeOpenDialog = cancelNaming;
         document.body.append(overlay);
         activateModal(overlay, { onClose: cancelNaming, initialFocus: field });
@@ -135,7 +136,7 @@ export function askDeletePlaylist(name: string): Promise<boolean> {
         actions.className = "dashbase-storage-path-actions";
         const finish = (confirmed: boolean): void => {
             closeOpenDialog = null;
-            window.removeEventListener("hashchange", cancelDelete);
+            stopRouteCancel(cancelDelete);
             deactivateModal(overlay);
             overlay.remove();
             resolve(confirmed);
@@ -157,11 +158,23 @@ export function askDeletePlaylist(name: string): Promise<boolean> {
         overlay.addEventListener("click", (event) => {
             if (event.target === overlay) cancelDelete();
         });
-        window.addEventListener("hashchange", cancelDelete);
+        listenRouteCancel(cancelDelete);
         closeOpenDialog = cancelDelete;
         document.body.append(overlay);
         activateModal(overlay, { onClose: cancelDelete, initialFocus: cancel });
     });
+}
+
+function listenRouteCancel(cancel: () => void): void {
+    window.addEventListener("popstate", cancel);
+    window.addEventListener(NAVIGATE_EVENT, cancel);
+    window.addEventListener("hashchange", cancel);
+}
+
+function stopRouteCancel(cancel: () => void): void {
+    window.removeEventListener("popstate", cancel);
+    window.removeEventListener(NAVIGATE_EVENT, cancel);
+    window.removeEventListener("hashchange", cancel);
 }
 
 export async function createPlaylistFromPrompt(): Promise<Playlist | null> {

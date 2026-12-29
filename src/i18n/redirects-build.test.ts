@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { assertObjectStorageRulesMatch, type LegacyRedirectGroup, legacyRedirectGroups, OBJECT_STORAGE_MAX_ROUTING_RULES, objectStorageRoutingRules, renderCloudflareRedirects } from "../../vite-plugins/redirects.js";
+import { assertObjectStorageRulesMatch, type LegacyRedirectGroup, legacyRedirectGroups, OBJECT_STORAGE_MAX_ROUTING_RULES, objectStorageRoutingRules, renderAppPathRewrites, renderCloudflareRedirects } from "../../vite-plugins/redirects.js";
 
 const HOST = "mirror.example";
 
@@ -47,5 +47,16 @@ describe("Cloudflare _redirects rendering", () => {
             },
         ]);
         expect(text.split("\n").slice(4)).toEqual(["# Example.", "/cameras/acme /en/cameras/acme/ 301", "/cameras/acme/ /en/cameras/acme/ 301", "/kk /en/ 301", "/kk/* /en/:splat 301", ""]);
+    });
+
+    it("proxies locale app paths to the matching shell and leaves unknown pages alone", () => {
+        const text = renderAppPathRewrites();
+        expect(text).toContain("/de/library /de/index.html 200");
+        expect(text).toContain("/de/dashboard/ /de/index.html 200");
+        expect(text).toContain("/de/pending /de/index.html 200");
+        expect(text).toContain("/de/v/:id /de/index.html 200");
+        expect(text).toContain("/library /index.html 200");
+        expect(text).not.toContain("/de/privacy");
+        expect(text).not.toContain("/* /");
     });
 });

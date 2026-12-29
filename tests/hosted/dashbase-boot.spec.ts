@@ -74,20 +74,20 @@ test.beforeEach(async ({ page }) => {
     await presetLocalStorage(page);
 });
 
-for (const { hash, isSignedIn, product, view } of [
-    { hash: "", isSignedIn: false, product: "dashbase-public", view: "#dashbase-public .public-page" },
-    { hash: "#/dashboard", isSignedIn: true, product: "dashbase", view: "#dashbase-platform .page" },
-    { hash: "#/library", isSignedIn: true, product: "dashbase", view: "#dashbase-platform .library-page" },
-    { hash: "#/login", isSignedIn: false, product: "dashbase", view: "#dashbase-platform form.auth" },
-    { hash: "#/dashboard", isSignedIn: false, product: "dashbase", view: "#dashbase-platform form.auth" },
+for (const { route, isSignedIn, product, view } of [
+    { route: "", isSignedIn: false, product: "dashbase-public", view: "#dashbase-public .public-page" },
+    { route: "dashboard", isSignedIn: true, product: "dashbase", view: "#dashbase-platform .page" },
+    { route: "library", isSignedIn: true, product: "dashbase", view: "#dashbase-platform .library-page" },
+    { route: "login", isSignedIn: false, product: "dashbase", view: "#dashbase-platform form.auth" },
+    { route: "dashboard", isSignedIn: false, product: "dashbase", view: "#dashbase-platform form.auth" },
 ]) {
-    test(`/de/${hash} ${isSignedIn ? "signed in" : "signed out"} boots without loading the editor`, async ({
+    test(`/de/${route} ${isSignedIn ? "signed in" : "signed out"} boots without loading the editor`, async ({
         page,
     }) => {
         const editorChunks = watchEditorChunks(page);
         await mockApi(page, isSignedIn);
         await watchEditor(page);
-        await page.goto(`/de/${hash}`);
+        await page.goto(route ? `/de/${route}` : "/de/");
         await waitForView(page);
         await page.reload();
         await waitForView(page);
@@ -113,7 +113,7 @@ test("the splash stays while the app downloads and ignores editor readiness", as
         await route.continue();
     });
     try {
-        await page.goto("/de/#/library", { waitUntil: "commit" });
+        await page.goto("/de/library", { waitUntil: "commit" });
         await expect(page.locator("html")).toHaveAttribute("data-product", "dashbase");
         await expect(page.locator("main.layout")).toBeAttached();
         await page.evaluate(() => dispatchEvent(new Event("dc:ready")));
@@ -129,17 +129,18 @@ test("the splash stays while the app downloads and ignores editor readiness", as
 
 test("the editor opens for review and library detail only", async ({ page }) => {
     await mockApi(page, true);
-    await page.goto("/de/#/pending");
+    await page.goto("/de/pending");
     await waitForView(page);
     await expect(page.locator("body")).toHaveClass(/dashbase-editor/);
     await expect(page.locator("#dashbase-pending-list")).toBeVisible();
 
-    await page.locator('.dashbase-topnav a[href="#/library"]').click();
+    await page.locator('.dashbase-topnav a[href="/de/library"]').click();
     await expect(page.locator("#dashbase-platform .library-page")).toBeVisible();
     await expect(page.locator("main.layout")).toBeHidden();
 
     await page.evaluate((id) => {
-        location.hash = `/library?assets=${id}`;
+        history.pushState(null, "", `/de/library?assets=${id}`);
+        dispatchEvent(new Event("dashbase:navigate"));
     }, ASSET_ID);
     await expect(page.locator("#dashbase-library-detail")).toBeVisible();
     await expect(page.locator("body")).toHaveClass(/dashbase-library-detail/);
@@ -156,7 +157,7 @@ test("the editor opens for review and library detail only", async ({ page }) => 
 test("a library detail loads the editor and plays the clip", async ({ page }) => {
     const editorChunks = watchEditorChunks(page);
     await mockApi(page, true, true);
-    await page.goto("/de/#/library");
+    await page.goto("/de/library");
     await waitForView(page);
     const card = page.locator("#dashbase-platform .media-thumb");
     await expect(card).toBeVisible();
@@ -166,10 +167,10 @@ test("a library detail loads the editor and plays the clip", async ({ page }) =>
     await expect(page.locator("#dashbase-library-detail")).toBeVisible();
     await expectPlayback(page);
     await expectSharedChrome(page);
-    await expect(page.locator('.dashbase-topnav a[href="#/library"]')).toHaveAttribute("aria-current", "page");
+    await expect(page.locator('.dashbase-topnav a[href="/de/library"]')).toHaveAttribute("aria-current", "page");
     expect(editorChunks.some((url) => url.includes("/assets/app-"))).toBe(true);
 
-    await page.locator('.dashbase-topnav a[href="#/dashboard"]').click();
+    await page.locator('.dashbase-topnav a[href="/de/dashboard"]').click();
     await expect(page.locator("#dashbase-platform .page")).toBeVisible();
     await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
     await page.keyboard.press("Space");
@@ -181,7 +182,7 @@ test("a library detail loads the editor and plays the clip", async ({ page }) =>
 test("automatic volume levels a recording streamed from the API", async ({ page }) => {
     await installAudioProbe(page);
     await mockApi(page, true, true, path.join(QUIET_THEN_LOUD, "20260101_120000.mp4"));
-    await page.goto("/de/#/library");
+    await page.goto("/de/library");
     await waitForView(page);
     await page.locator("#dashbase-platform .media-thumb").click();
     await expectPlayback(page);
@@ -192,26 +193,26 @@ test("automatic volume levels a recording streamed from the API", async ({ page 
     await expect.poll(() => highestPeak(page)).toBeGreaterThan(0.06);
 });
 
-test("#/pending loads the editor and plays the pending clip", async ({ page }) => {
+test("/pending loads the editor and plays the pending clip", async ({ page }) => {
     const editorChunks = watchEditorChunks(page);
     await mockApi(page, true, true);
-    await page.goto("/de/#/dashboard");
+    await page.goto("/de/dashboard");
     await waitForView(page);
     expect(editorChunks).toEqual([]);
 
-    await page.locator('.dashbase-topnav a[href="#/pending"]').click();
+    await page.locator('.dashbase-topnav a[href="/de/pending"]').click();
     await expect(page.locator("#dashbase-pending-list .dashbase-pending-row")).toBeVisible();
     await expectPlayback(page);
     await expectSharedChrome(page);
-    await expect(page.locator('.dashbase-topnav a[href="#/pending"]')).toHaveAttribute("aria-current", "page");
+    await expect(page.locator('.dashbase-topnav a[href="/de/pending"]')).toHaveAttribute("aria-current", "page");
     expect(editorChunks.some((url) => url.includes("/assets/app-"))).toBe(true);
 });
 
-for (const hash of ["", "#/dashboard"]) {
-    test(`settings and account open from /de/${hash} without the editor`, async ({ page }) => {
+for (const route of ["", "dashboard"]) {
+    test(`settings and account open from /de/${route} without the editor`, async ({ page }) => {
         const editorChunks = watchEditorChunks(page);
         await mockApi(page, true);
-        await page.goto(`/de/${hash}`);
+        await page.goto(route ? `/de/${route}` : "/de/");
         await waitForView(page);
         await page.locator("#settings-btn").click();
         await expect(page.locator("#settings-modal")).toBeVisible();
@@ -234,14 +235,14 @@ test("playlists keep one heading, app controls and a full empty state", async ({
         visibility = (route.request().postDataJSON() as { visibility: string }).visibility;
         return route.fulfill({ json: { collection: { id: "trip", name: "Trip", visibility } } });
     });
-    await page.goto("/en/#/playlists?id=trip");
+    await page.goto("/en/playlists?id=trip");
     await waitForView(page);
 
     const view = page.locator("#dashbase-platform .playlists-page");
     await expect(view.getByRole("heading", { level: 1 })).toHaveText("Playlists");
     await expect(view.getByRole("heading", { level: 2 })).toHaveText("Trip");
     const card = view.locator(".empty-state-card");
-    await expect(card.getByRole("link")).toHaveAttribute("href", "#/library");
+    await expect(card.getByRole("link")).toHaveAttribute("href", "/en/library");
     const viewBox = (await view.locator(".playlist-main").boundingBox())!;
     const cardBox = (await card.boundingBox())!;
     expect(Math.abs(cardBox.x + cardBox.width / 2 - (viewBox.x + viewBox.width / 2))).toBeLessThan(2);
@@ -256,7 +257,7 @@ test("playlists keep one heading, app controls and a full empty state", async ({
 
 test("a first playlist is offered in the empty state only", async ({ page }) => {
     await mockApi(page, true);
-    await page.goto("/en/#/playlists");
+    await page.goto("/en/playlists");
     await waitForView(page);
     const create = page.locator("#dashbase-platform").getByRole("button", { name: "New playlist" });
     await expect(create).toHaveCount(1);
@@ -314,11 +315,11 @@ async function mockPlaylists(page: Page): Promise<PlaylistServer> {
 
 test("the open playlist has its own address and remembers the view", async ({ page }) => {
     await mockPlaylists(page);
-    await page.goto("/en/#/playlists");
+    await page.goto("/en/playlists");
     await waitForView(page);
     const view = page.locator("#dashbase-platform .playlists-page");
     const nav = view.getByRole("navigation", { name: "Playlists" });
-    await expect(page).toHaveURL(/#\/playlists\?id=alps$/);
+    await expect(page).toHaveURL(/\/en\/playlists\?id=alps$/);
     await expect(nav.getByRole("link", { name: "Alps" })).toHaveAttribute("aria-current", "page");
     await expect(view.getByText("1 Video · 0:10 total")).toBeVisible();
     await expect(view.locator(".playlist-row")).toHaveCount(1);
@@ -341,7 +342,7 @@ test("the open playlist has its own address and remembers the view", async ({ pa
 for (const mode of ["List", "Grid"]) {
     test(`removing a video from a playlist keeps the recording (${mode})`, async ({ page }) => {
         const server = await mockPlaylists(page);
-        await page.goto("/en/#/playlists?id=alps");
+        await page.goto("/en/playlists?id=alps");
         await waitForView(page);
         const view = page.locator("#dashbase-platform .playlists-page");
         await view.getByRole("button", { name: mode, exact: true }).click();
@@ -354,7 +355,7 @@ for (const mode of ["List", "Grid"]) {
 
 test("deleting a playlist asks first and then shows another playlist or the empty state", async ({ page }) => {
     const server = await mockPlaylists(page);
-    await page.goto("/en/#/playlists?id=alps");
+    await page.goto("/en/playlists?id=alps");
     await waitForView(page);
     const view = page.locator("#dashbase-platform .playlists-page");
     const remove = view.getByRole("button", { name: "Delete" });
@@ -385,7 +386,7 @@ test("deleting a playlist asks first and then shows another playlist or the empt
 
 test("a playlist is renamed in a dialog that gives focus back", async ({ page }) => {
     await mockPlaylists(page);
-    await page.goto("/en/#/playlists?id=alps");
+    await page.goto("/en/playlists?id=alps");
     await waitForView(page);
     const view = page.locator("#dashbase-platform .playlists-page");
     const rename = view.getByRole("button", { name: "Rename" });
@@ -406,7 +407,7 @@ test("a playlist is renamed in a dialog that gives focus back", async ({ page })
 test("a phone shows the playlists first and the open one on its own", async ({ page }) => {
     await page.setViewportSize({ width: 390, height: 844 });
     await mockPlaylists(page);
-    await page.goto("/en/#/playlists");
+    await page.goto("/en/playlists");
     await waitForView(page);
     const view = page.locator("#dashbase-platform .playlists-page");
     const nav = view.getByRole("navigation", { name: "Playlists" });
@@ -424,7 +425,7 @@ test("playlist choices in the library detail are checkboxes", async ({ page }) =
     await page.route("**/api/collections", (route) =>
         route.fulfill({ json: { collections: [{ id: "trip", name: "Trip", visibility: "private" }] } }),
     );
-    await page.goto(`/en/#/library?assets=${ASSET_ID}`);
+    await page.goto(`/en/library?assets=${ASSET_ID}`);
     await waitForView(page);
     const choice = page.locator("#dashbase-library-detail").getByRole("checkbox", { name: "Trip" });
     await expect(choice).toBeVisible();
@@ -435,15 +436,15 @@ test("playlist choices in the library detail are checkboxes", async ({ page }) =
     await expect(choice).toBeChecked();
 });
 
-for (const hash of ["#/login", "#/dashboard", "#/s/token"]) {
-    test(`a signed-out visitor sees no product links on ${hash}`, async ({ page }) => {
+for (const route of ["login", "dashboard", "s/token"]) {
+    test(`a signed-out visitor sees no product links on ${route}`, async ({ page }) => {
         await mockApi(page, false);
         await page.route("**/api/public/shares/token", (route) => route.fulfill({ json: { passwordRequired: true } }));
-        await page.goto(`/en/${hash}`);
+        await page.goto(`/en/${route}`);
         await waitForView(page);
         await expect(page.locator("#dashbase-platform .auth")).toBeVisible();
         await expect(page.locator(".dashbase-topnav")).toHaveCount(0);
-        await expect(page.locator(".dc-mark")).toHaveAttribute("href", "#/");
+        await expect(page.locator(".dc-mark")).toHaveAttribute("href", "/en/");
     });
 }
 
@@ -458,7 +459,7 @@ test("the product links follow signing in and out", async ({ page }) => {
         return route.fulfill({ json: {} });
     });
     await page.route("**/api/public/shares/token", (route) => route.fulfill({ json: { passwordRequired: true } }));
-    await page.goto("/en/#/login");
+    await page.goto("/en/login");
     await waitForView(page);
     await page.getByLabel("Email").fill("user@example.test");
     await page.getByLabel("Password").fill("password");
@@ -467,7 +468,8 @@ test("the product links follow signing in and out", async ({ page }) => {
     await expect(links).toBeVisible();
 
     await page.evaluate(() => {
-        location.hash = "/s/token";
+        history.pushState(null, "", "/en/s/token");
+        dispatchEvent(new Event("dashbase:navigate"));
     });
     await expect(page.locator("#dashbase-platform .auth")).toBeVisible();
     await expect(links).toBeVisible();
@@ -494,7 +496,7 @@ test("a protected share explains a wrong password and opens with the right one",
             ? route.fulfill({ json: { ok: true } })
             : route.fulfill({ status: 401, json: { error: "invalid_credentials" } });
     });
-    await page.goto("/en/#/s/token");
+    await page.goto("/en/s/token");
     await waitForView(page);
     const share = page.locator("#dashbase-platform .auth");
     const password = share.getByLabel("Password");
@@ -541,12 +543,12 @@ test("the overview shows one uploaded video and storage in gigabytes", async ({ 
             },
         }),
     );
-    await page.goto("/en/#/dashboard");
+    await page.goto("/en/dashboard");
     await waitForView(page);
     await expect(page.locator('#dashbase-platform [data-stat="uploaded"] .stat-value')).toHaveText("1");
     await expect(page.locator('#dashbase-platform [data-stat="storage"]')).toContainText("GB");
     await expect(page.locator("#dashbase-platform .workspace-head")).not.toContainText("1 Trip");
-    await page.goto("/de/#/dashboard");
+    await page.goto("/de/dashboard");
     await waitForView(page);
     await expect(page.locator('#dashbase-platform [data-stat="uploaded"] .stat-label')).toHaveText(
         "Hochgeladene Videos",
@@ -560,7 +562,7 @@ test.describe("on a phone in the light theme", () => {
 
     test("library cards have full touch targets and light text on the picture", async ({ page }) => {
         await mockApi(page, true, true);
-        await page.goto("/en/#/library");
+        await page.goto("/en/library");
         await waitForView(page);
         const card = page.locator("#dashbase-platform .media-card");
         await expect(card.locator("h3")).toHaveCSS("color", "rgb(255, 255, 255)");
@@ -578,13 +580,13 @@ test.describe("on a phone in the light theme", () => {
 
 test("theme and language stay on the DashBase shell", async ({ page }) => {
     await mockApi(page, true);
-    await page.goto("/de/#/dashboard");
+    await page.goto("/de/dashboard");
     await waitForView(page);
     await page.locator('.theme-toggle-btn[data-theme="light"]').click();
     await expect(page.locator("html")).toHaveClass(/dc-light/);
     await page.locator("#lang-toggle").click();
     await page.locator('#lang-menu button[data-lang="en"]').click();
-    await expect(page).toHaveURL(/\/en\/#\/dashboard$/);
+    await expect(page).toHaveURL(/\/en\/dashboard$/);
     await waitForView(page);
     await expect(page.locator("html")).toHaveAttribute("lang", "en");
 });
@@ -592,14 +594,15 @@ test("theme and language stay on the DashBase shell", async ({ page }) => {
 test("the mobile trips toggle shows only on the editor surface", async ({ page }) => {
     await page.setViewportSize({ width: 390, height: 844 });
     await mockApi(page, true);
-    await page.goto("/de/#/dashboard");
+    await page.goto("/de/dashboard");
     await waitForView(page);
     await expect(page.locator("#topbar-burger")).toBeHidden();
     const topbar = await page.locator("header.topbar").boundingBox();
     const platform = await page.locator("#dashbase-platform").boundingBox();
     expect(topbar!.y + topbar!.height, "header meets the page").toBeCloseTo(platform!.y, 0);
     await page.evaluate(() => {
-        location.hash = "/pending";
+        history.pushState(null, "", "/de/pending");
+        dispatchEvent(new Event("dashbase:navigate"));
     });
     await expect(page.locator("#dashbase-pending-list")).toBeAttached();
     await expect(page.locator(".dashbase-pending-empty")).toBeVisible();
@@ -609,7 +612,7 @@ test("the mobile trips toggle shows only on the editor surface", async ({ page }
 test("notes backup works before and after the editor loads", async ({ page }) => {
     const editorChunks = watchEditorChunks(page);
     await mockApi(page, true);
-    await page.goto("/de/#/dashboard");
+    await page.goto("/de/dashboard");
     await waitForView(page);
     await page.locator("#settings-btn").click();
     await expect(page.locator("#settings-modal")).toBeVisible();
@@ -650,8 +653,48 @@ test("notes backup works before and after the editor loads", async ({ page }) =>
     expect(editorChunks).toEqual([]);
 
     await page.locator("#settings-modal-header-close").click();
-    await page.locator('.dashbase-topnav a[href="#/pending"]').click();
+    await page.locator('.dashbase-topnav a[href="/de/pending"]').click();
     await expect(page.locator("#dashbase-pending-list")).toBeVisible();
     await page.locator("#settings-btn").click();
     expect(await exportNotes()).toMatchObject({ annotations: [{ name: "Saved trip" }] });
+});
+
+test("an old hash address opens the matching path", async ({ page }) => {
+    await mockApi(page, true);
+    await page.goto("/de/#/library");
+    await waitForView(page);
+    await expect(page).toHaveURL(/\/de\/library$/);
+    await expect(page.locator("#dashbase-platform .library-page")).toBeVisible();
+    await page.reload();
+    await waitForView(page);
+    await expect(page.locator("#dashbase-platform .library-page")).toBeVisible();
+});
+
+test("a public video page loads from its path and survives reload", async ({ page }) => {
+    await mockApi(page, false);
+    await page.route(`**/api/public/videos/${ASSET_ID}`, (route) =>
+        route.fulfill({
+            json: {
+                video: {
+                    id: ASSET_ID,
+                    title: "Clip",
+                    description: "",
+                    filename: "clip-no-gps.mp4",
+                    durationSec: 10,
+                    recordedAt: "2026-01-01T10:00:00.000Z",
+                    hasPoster: false,
+                    visibility: "public",
+                },
+            },
+        }),
+    );
+    await page.route(`**/api/public/videos/${ASSET_ID}/content`, (route) => route.fulfill({ status: 204, body: "" }));
+    await page.goto(`/de/v/${ASSET_ID}`);
+    await waitForView(page);
+    await expect(page.locator("#dashbase-public .public-player")).toBeVisible();
+    await expect(page.locator("#dashbase-public h1")).toHaveText("Clip");
+    await page.reload();
+    await waitForView(page);
+    await expect(page).toHaveURL(new RegExp(`/de/v/${ASSET_ID}$`));
+    await expect(page.locator("#dashbase-public .public-player")).toBeVisible();
 });

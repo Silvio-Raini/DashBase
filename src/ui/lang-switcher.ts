@@ -41,8 +41,8 @@ function hasLoadedRecordings(): boolean {
 // Navigates to the locale-prefixed URL for `code`. Persists the choice first so
 // the root stub "/" honors it on the next visit, then hard-navigates: the
 // prerendered HTML for /<lang>/ carries the correct canonical, hreflang,
-// og:locale and translated meta. Query and hash are preserved (the hash
-// is the DashBase route; losing it sends the user back to the gallery).
+// og:locale and translated meta. Query is preserved, and the path after the
+// locale is the DashBase route; losing it sends the user back to the gallery.
 function navigateToLocale(code: Lang): void {
     persistLangChoice(code);
     // The user already confirmed the reload (in app mode) or has nothing loaded

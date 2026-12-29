@@ -46,7 +46,7 @@ for (const [name, width, height, isPhone] of [
 
         test("clearing notifications does not activate the controls behind the panel", async ({ page }) => {
             await mockApi(page, true);
-            await page.goto("/de/#/dashboard");
+            await page.goto("/de/dashboard");
             await waitForView(page);
             await seedNotification(page);
 
@@ -88,7 +88,7 @@ for (const [name, width, height, isPhone] of [
             await expect(page.locator("#settings-modal")).toBeHidden();
             await expect(page.locator("#lang-menu")).toBeHidden();
             expect(await page.locator("html").getAttribute("class")).toBe(themeBefore);
-            await expect(page).toHaveURL(/#\/dashboard$/);
+            await expect(page).toHaveURL(/\/de\/dashboard$/);
         });
     });
 }
