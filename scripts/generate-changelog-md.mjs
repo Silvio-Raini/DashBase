@@ -24,9 +24,8 @@ const lines = [
     "<!-- Generated from src/changelog/entries.ts by scripts/generate-changelog-md.mjs.",
     "     Do not edit by hand - edit the entries and regenerate: npm run generate:changelog -->",
     "",
-    "User-facing changes, newest first. Dates are when the change landed on",
-    "[beta](https://beta.everydashcam.app); production picks it up with the next",
-    'release tag. Localized texts ship inside the app (the "What\'s new" panel).',
+    "User-facing DashBase changes, newest first. Dates are when the change",
+    'landed on main. Localized texts ship inside the app (the "What\'s new" panel).',
     "",
 ];
 

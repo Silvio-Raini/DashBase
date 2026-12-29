@@ -6,6 +6,7 @@ import { createApp } from "./app.js";
 import type { Deps } from "./deps.js";
 import { DEV_COOKIE_SECRET, type Env } from "./env.js";
 import { backfillGps, runDueJobs } from "./jobs.js";
+import { trackDistanceM } from "./gps-text.js";
 import { createMemoryStore } from "./store/memory.js";
 import type { ObjectStorage } from "./storage/s3.js";
 import { createStoragePathConfig } from "./storage-path.js";
@@ -485,7 +486,18 @@ describe("cloud API", () => {
         const bag = await readyDeps();
         const app = createApp(bag);
         const cookie = await sessionCookie(app);
-        const { front, rear } = await frontAndRear(bag);
+        const { userId, front, rear } = await frontAndRear(bag);
+        const pendingSummary = await app.request("/api/me/summary", { headers: origin({ cookie }) });
+        expect(await pendingSummary.json()).toMatchObject({
+            videos: 0,
+            uploaded: 1,
+            pending: 1,
+            processing: 0,
+            failed: 0,
+            bytes: 16,
+            averageDurationSec: null,
+            distanceM: null,
+        });
         const approved = await app.request(`/api/assets/${front}/approve`, {
             method: "POST",
             headers: origin({ cookie }),
@@ -496,8 +508,64 @@ describe("cloud API", () => {
         expect(primary).toMatchObject({ id: front, channel: "front" });
         expect(await listIds(app, cookie, "surface=pending")).toEqual([]);
         expect(await listIds(app, cookie, "surface=library")).toEqual([front]);
+        const at = bag.now().toISOString();
+        const points = Array.from({ length: 13 }, (_, t) => ({ lat: 52, lon: 9 + t * 0.001, t }));
+        await bag.store.upsertGpsSummary({
+            id: "00000000-0000-4000-8000-0000000000g1",
+            userId,
+            assetId: front,
+            pointCount: points.length,
+            startedAt: at,
+            endedAt: null,
+            distanceM: trackDistanceM(points),
+            maxSpeedMps: null,
+            createdAt: at,
+            points,
+            telemetryVersion: 1,
+        });
+        await bag.store.upsertGpsSummary({
+            id: "00000000-0000-4000-8000-0000000000g2",
+            userId,
+            assetId: rear,
+            pointCount: points.length,
+            startedAt: at,
+            endedAt: null,
+            distanceM: trackDistanceM(points) * 2,
+            maxSpeedMps: null,
+            createdAt: at,
+            points: points.map((point) => ({ ...point, lon: point.lon + 1 })),
+            telemetryVersion: 1,
+        });
+        await bag.store.insertCollection({
+            id: "00000000-0000-4000-8000-0000000000c1",
+            userId,
+            name: "Tour",
+            visibility: "private",
+            createdAt: at,
+        });
         const summary = await app.request("/api/me/summary", { headers: origin({ cookie }) });
-        expect(((await summary.json()) as { videos: number }).videos).toBe(1);
+        const body = (await summary.json()) as {
+            videos: number;
+            uploaded: number;
+            pending: number;
+            durationSec: number;
+            averageDurationSec: number;
+            distanceM: number;
+            withGps: number;
+            playlists: number;
+            bytes: number;
+            recent: { id: string }[];
+        };
+        expect(body.videos).toBe(1);
+        expect(body.uploaded).toBe(1);
+        expect(body.pending).toBe(0);
+        expect(body.durationSec).toBe(6);
+        expect(body.averageDurationSec).toBe(6);
+        expect(body.withGps).toBe(1);
+        expect(body.playlists).toBe(1);
+        expect(body.bytes).toBe(16);
+        expect(body.recent.map((asset) => asset.id)).toEqual([front]);
+        expect(body.distanceM).toBeCloseTo(trackDistanceM(points.filter((point) => point.t >= 2 && point.t <= 8)));
         expect(await bag.store.claimJob("test", "2100-01-01T00:00:00.000Z")).toBeNull();
         const stored = await bag.store.getAssetById(rear);
         expect(stored?.reviewStatus).toBe("approved");

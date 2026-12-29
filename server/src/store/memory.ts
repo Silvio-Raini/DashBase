@@ -1,4 +1,5 @@
-import { compareChannels } from "../capture-groups.js";
+import { isLibraryAsset, isPendingAsset } from "../library-entry.js";
+import { buildSummary } from "../summary.js";
 import type {
     AssetListQuery,
     AssetRow,
@@ -14,7 +15,6 @@ import type {
     SessionRow,
     ShareRow,
     Store,
-    Summary,
     TripRow,
     UploadPartRow,
     UploadRow,
@@ -233,15 +233,7 @@ export function createMemoryStore(): Store {
             if (query.review) rows = rows.filter((row) => row.reviewStatus === query.review);
             if (query.kind) rows = rows.filter((row) => row.kind === query.kind);
             if (query.surface === "library") rows = rows.filter((row) => isLibraryAsset(row, assets));
-            if (query.surface === "pending") {
-                // Review waits until processing finishes; uploads stay on the upload tray.
-                rows = rows.filter(
-                    (row) =>
-                        row.kind === "original" &&
-                        row.reviewStatus === "pending" &&
-                        (row.status === "ready" || row.status === "failed"),
-                );
-            }
+            if (query.surface === "pending") rows = rows.filter(isPendingAsset);
             if (query.favorite) rows = rows.filter((row) => favorites.has(idKey(userId, row.id)));
             if (query.collectionId) {
                 const ids = new Set(
@@ -779,36 +771,15 @@ export function createMemoryStore(): Store {
             return true;
         },
         async summary(userId) {
-            const own = assets.filter((row) => row.userId === userId && !row.deletedAt);
-            const library = own.filter((row) => isLibraryAsset(row, own));
-            const recent = [...library].sort((a, b) => b.createdAt.localeCompare(a.createdAt)).slice(0, 8);
-            const summary: Summary = {
-                videos: library.length,
-                bytes: own.filter((row) => row.status !== "failed").reduce((sum, row) => sum + row.byteSize, 0),
+            return buildSummary({
+                assets: assets.filter((row) => row.userId === userId && !row.deletedAt),
+                tracks,
                 trips: trips.filter((row) => row.userId === userId && !row.deletedAt).length,
                 favorites: [...favorites].filter((key) => key.startsWith(`${userId}:`)).length,
-                recent,
-            };
-            return summary;
+                playlists: collections.filter((row) => row.userId === userId).length,
+            });
         },
     };
-}
-
-function isLibraryAsset(row: AssetRow, all: AssetRow[]): boolean {
-    if (row.deletedAt || row.reviewStatus !== "approved") return false;
-    if (row.kind === "export") {
-        if (!row.batchId) return true;
-        return !all.some(
-            (lead) =>
-                lead.id !== row.id &&
-                lead.kind === "export" &&
-                lead.batchId === row.batchId &&
-                !lead.deletedAt &&
-                compareChannels(lead, row) < 0,
-        );
-    }
-    if (row.kind !== "original") return false;
-    return !all.some((child) => child.parentAssetId === row.id && !child.deletedAt);
 }
 
 function removeWhere<T>(rows: T[], pred: (row: T) => boolean): void {

@@ -1,4 +1,5 @@
 import postgres from "postgres";
+import { buildSummary } from "../summary.js";
 import type {
     AssetListQuery,
     AssetRow,
@@ -1050,25 +1051,25 @@ class PostgresStore implements Store {
     }
 
     async summary(userId: string) {
-        const counts = await this.sql<{ videos: number; bytes: string | number; trips: number; favorites: number }[]>`
-            SELECT
-                (SELECT COUNT(*) FROM media_assets a WHERE a.user_id = ${userId} AND a.deleted_at IS NULL
-                    AND ${this.sql.unsafe(LIBRARY_ENTRY)})::int AS videos,
-                (SELECT COALESCE(SUM(byte_size), 0) FROM media_assets WHERE user_id = ${userId} AND deleted_at IS NULL AND status <> 'failed') AS bytes,
-                (SELECT COUNT(*) FROM trips WHERE user_id = ${userId} AND deleted_at IS NULL)::int AS trips,
-                (SELECT COUNT(*) FROM favorites WHERE user_id = ${userId})::int AS favorites`;
-        const recentRows = await this.sql<Record<string, unknown>[]>`
+        const assetRows = await this.sql<Record<string, unknown>[]>`
             SELECT ${this.sql.unsafe(ASSET)} FROM media_assets a
-            WHERE a.user_id = ${userId} AND a.deleted_at IS NULL AND ${this.sql.unsafe(LIBRARY_ENTRY)}
-            ORDER BY a.created_at DESC LIMIT 8`;
+            WHERE a.user_id = ${userId} AND a.deleted_at IS NULL`;
+        const trackRows = await this.sql<{ assetId: string; points: unknown }[]>`
+            SELECT asset_id AS "assetId", points FROM gps_tracks WHERE user_id = ${userId}`;
+        const counts = await this.sql<{ trips: number; favorites: number; playlists: number }[]>`
+            SELECT
+                (SELECT COUNT(*) FROM trips WHERE user_id = ${userId} AND deleted_at IS NULL)::int AS trips,
+                (SELECT COUNT(*) FROM favorites WHERE user_id = ${userId})::int AS favorites,
+                (SELECT COUNT(*) FROM collections WHERE user_id = ${userId})::int AS playlists`;
+        const tracks = new Map(trackRows.map((row) => [row.assetId, asPoints(row.points)]));
         const row = counts[0];
-        return {
-            videos: row?.videos ?? 0,
-            bytes: num(row?.bytes) ?? 0,
+        return buildSummary({
+            assets: assetRows.map(assetOf),
+            tracks,
             trips: row?.trips ?? 0,
             favorites: row?.favorites ?? 0,
-            recent: recentRows.map(assetOf),
-        };
+            playlists: row?.playlists ?? 0,
+        });
     }
 
     async gpsPoints(assetId: string) {
