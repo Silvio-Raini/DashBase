@@ -114,7 +114,6 @@ export type CloudKey =
     | "uploadTrayCollapse"
     | "uploadTrayExpand"
     | "uploadTrayRetry"
-    | "waitingForUploads"
     | "partUploadFailed"
     | "channelFront"
     | "channelRear"
@@ -223,7 +222,6 @@ const en: Record<CloudKey, string> = {
     uploadTrayCollapse: "Collapse uploads",
     uploadTrayExpand: "Expand uploads",
     uploadTrayRetry: "Retry",
-    waitingForUploads: "Waiting for uploads to finish…",
     partUploadFailed: "Upload interrupted. Retry to continue from the last part.",
     channelFront: "Front",
     channelRear: "Rear",
@@ -417,7 +415,6 @@ const de: Record<CloudKey, string> = {
     uploadTrayCollapse: "Uploads einklappen",
     uploadTrayExpand: "Uploads ausklappen",
     uploadTrayRetry: "Erneut versuchen",
-    waitingForUploads: "Warte, bis die Uploads fertig sind…",
     partUploadFailed: "Upload unterbrochen. Erneut versuchen setzt am letzten Teil fort.",
     channelFront: "Vorderansicht",
     channelRear: "Heckansicht",
