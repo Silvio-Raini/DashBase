@@ -1,7 +1,7 @@
 import type { Locator, Page } from "@playwright/test";
 
 import { expect, presetLocalStorage, test } from "../e2e/_fixtures.js";
-import { ASSET_ID, CLIP, fulfillVideo, mockApi, waitForView } from "./_api.js";
+import { ASSET_ID, CLIP, fulfillVideo, mockApi, waitForCloudPlayback, waitForView } from "./_api.js";
 
 test.use({
     hasTouch: true,
@@ -100,6 +100,7 @@ for (const viewport of VIEWPORTS) {
         await mockApi(page, true, true, CLIP, APPROVED);
         await page.goto("/en/#/library");
         await waitForView(page);
+        await expect.poll(() => new URL(page.url()).pathname).toBe("/en/library");
 
         const card = page.locator("#dashbase-platform .media-card").first();
         const thumb = card.locator(".media-thumb");
@@ -110,7 +111,7 @@ for (const viewport of VIEWPORTS) {
             await expectTapSize(actions.nth(i), 44, `library action ${i + 1}`);
         }
         await actions.first().tap();
-        await expect(page.locator("#player-play")).toBeVisible();
+        await waitForCloudPlayback(page);
     });
 
     test(`public gallery and playlist chips keep large tap targets on ${viewport.name}`, async ({ page }) => {
@@ -136,8 +137,10 @@ for (const viewport of VIEWPORTS) {
         await page.setViewportSize(viewport);
         await mockApi(page, true, true, CLIP, APPROVED);
         await page.goto(`/en/#/library?assets=${ASSET_ID}`);
-        await waitForView(page);
-        await expect(page.locator("#player-play")).toBeVisible();
+        await waitForCloudPlayback(page);
+        await expect
+            .poll(() => `${new URL(page.url()).pathname}${new URL(page.url()).search}`)
+            .toBe(`/en/library?assets=${ASSET_ID}`);
         const recut = page.locator("#player-export");
         const fallback = page.locator("#player-primary-fallback");
         if (await recut.isVisible()) await recut.click();
@@ -159,8 +162,10 @@ for (const viewport of VIEWPORTS) {
         await mockApi(page, true, true, CLIP, APPROVED);
         await mockPlaylists(page);
         await page.goto(`/en/#/library?assets=${ASSET_ID}`);
-        await waitForView(page);
-        await expect(page.locator("#player-play")).toBeVisible();
+        await waitForCloudPlayback(page);
+        await expect
+            .poll(() => `${new URL(page.url()).pathname}${new URL(page.url()).search}`)
+            .toBe(`/en/library?assets=${ASSET_ID}`);
         await page.locator("#topbar-burger").click();
         const row = page.locator(".dashbase-library-detail-playlist");
         await expect(row).toHaveCount(1);

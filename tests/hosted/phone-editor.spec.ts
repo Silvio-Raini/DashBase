@@ -1,5 +1,5 @@
 import { expect, pausePlayback, presetLocalStorage, test } from "../e2e/_fixtures.js";
-import { ASSET_ID, CLIP, mockApi, waitForView } from "./_api.js";
+import { ASSET_ID, CLIP, mockApi, waitForCloudPlayback } from "./_api.js";
 
 test.use({ tolerateConsole: [/Failed to load resource: the server responded with a status of (?:401|503)/] });
 
@@ -33,8 +33,7 @@ async function openLibrary(
     await page.setViewportSize(size);
     await mockApi(page, true, true, CLIP, APPROVED);
     await page.goto(`/en/library?assets=${ASSET_ID}`);
-    await waitForView(page);
-    await expect(page.locator("#player-play")).toBeVisible();
+    await waitForCloudPlayback(page);
     await expect.poll(() => page.evaluate(() => window.__everydashcam?.state?.active != null)).toBe(true);
 }
 
@@ -45,8 +44,7 @@ async function openPending(
     await page.setViewportSize(size);
     await mockApi(page, true, true, CLIP, PENDING);
     await page.goto(`/en/pending?assets=${ASSET_ID}`);
-    await waitForView(page);
-    await expect(page.locator("#player-play")).toBeVisible();
+    await waitForCloudPlayback(page);
     await expect.poll(() => page.evaluate(() => window.__everydashcam?.state?.active != null)).toBe(true);
 }
 
