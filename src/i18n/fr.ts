@@ -23,6 +23,8 @@ export const frDict = {
     "noscript.continue": "Continuer vers DashBase",
 
     "topbar.trips": "Trajets",
+    "topbar.details": "Modifier les informations",
+    "topbar.pending": "En attente",
     "topbar.langMenu.label": "Langue de l'interface",
     "topbar.langMenu.title": "Langue de l'interface",
     "topbar.more": "Plus",

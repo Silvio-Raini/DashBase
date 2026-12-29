@@ -186,6 +186,7 @@ async function showEditor(route: EditorRoute): Promise<void> {
     if (route.surface === "local") {
         editor.hidePendingRail();
         editor.hideLibraryDetailRail();
+        editor.syncLocalDrawerLabel();
         editorSurface = "local";
         initLandingTopbar();
         return;
@@ -221,6 +222,7 @@ function closeEditorSurface(): void {
     if (!bridge) return;
     bridge.hidePendingRail();
     bridge.hideLibraryDetailRail();
+    bridge.syncLocalDrawerLabel();
     bridge.suspendCloudEditor();
 }
 

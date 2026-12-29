@@ -289,6 +289,9 @@
     display: block;
     flex-shrink: 0;
 }
+.player-primary-fallback {
+    display: none;
+}
 /* Compact actions keep desktop transport on one row when the viewer narrows. */
 @container pbar (max-width: 900px) {
     .player-export-btn__label,
@@ -1150,6 +1153,35 @@
     /* Touch floor for the export button when it lives in the mobile bar. */
     .player-export-btn {
         min-height: 40px;
+    }
+    .player-bar:has(.player-primary-fallback:not([hidden])) {
+        display: flex;
+        flex-direction: column;
+        align-items: stretch;
+    }
+    .player-primary-fallback {
+        display: none;
+    }
+    .player-primary-fallback:not([hidden]) {
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        width: 100%;
+        min-height: 44px;
+        margin-top: var(--dc-space-1);
+        padding: 0 var(--dc-space-3);
+        border: 1px solid var(--border);
+        border-radius: var(--dc-radius-sm);
+        background: var(--bg-elev-2);
+        color: var(--fg);
+        font-family: var(--dc-font-heavy);
+        font-size: var(--dc-text-md);
+        font-weight: 600;
+        cursor: pointer;
+    }
+    .player-primary-fallback:disabled {
+        opacity: 0.5;
+        cursor: not-allowed;
     }
     /* Unhide the map-toggle button: on mobile the mini-map circle is gone
        and this is the only way to expand the map. Same 40px touch target

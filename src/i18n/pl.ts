@@ -23,6 +23,8 @@ export const plDict = {
     "noscript.continue": "Przejdź do DashBase",
 
     "topbar.trips": "Przejazdy",
+    "topbar.details": "Edytuj szczegóły",
+    "topbar.pending": "Oczekujące",
     "topbar.langMenu.label": "Język interfejsu",
     "topbar.langMenu.title": "Język interfejsu",
     "topbar.more": "Więcej",

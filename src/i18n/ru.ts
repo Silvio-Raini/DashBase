@@ -28,6 +28,8 @@ export const ruDict = {
     "noscript.continue": "Открыть DashBase",
 
     "topbar.trips": "Поездки",
+    "topbar.details": "Изменить сведения",
+    "topbar.pending": "На проверке",
     "topbar.langMenu.label": "Язык интерфейса",
     "topbar.langMenu.title": "Язык интерфейса",
     "topbar.more": "Ещё",
