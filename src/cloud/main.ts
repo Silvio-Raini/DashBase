@@ -653,22 +653,26 @@ function fillStorageSettings(host: HTMLElement): void {
             else host.append(text("p", message(err)));
         });
     host.append(
-        button(ct("storagePathSave"), () => {
-            if (token !== storageToken) return;
-            storageError.hidden = true;
-            const willMove = storagePathsDiffer(currentStoragePath, storagePath.value);
-            void saveStoragePathWithMigrateUi(storagePath.value, { expectMigrate: willMove })
-                .then((saved) => {
-                    if (token !== storageToken) return;
-                    currentStoragePath = saved.path;
-                    storagePath.value = saved.path;
-                })
-                .catch((err: unknown) => {
-                    if (token !== storageToken) return;
-                    storageError.textContent = storagePathMessage(err);
-                    storageError.hidden = false;
-                });
-        }),
+        button(
+            ct("storagePathSave"),
+            () => {
+                if (token !== storageToken) return;
+                storageError.hidden = true;
+                const willMove = storagePathsDiffer(currentStoragePath, storagePath.value);
+                void saveStoragePathWithMigrateUi(storagePath.value, { expectMigrate: willMove })
+                    .then((saved) => {
+                        if (token !== storageToken) return;
+                        currentStoragePath = saved.path;
+                        storagePath.value = saved.path;
+                    })
+                    .catch((err: unknown) => {
+                        if (token !== storageToken) return;
+                        storageError.textContent = storagePathMessage(err);
+                        storageError.hidden = false;
+                    });
+            },
+            "primary",
+        ),
     );
 }
 
