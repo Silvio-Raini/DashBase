@@ -468,6 +468,11 @@ export const koDict = {
     "player.captureMenu.oneCamera": "카메라 하나만 저장",
     "player.captureCopy.done": "정지 화면을 복사했어요",
     "player.captureCopy.failed": "정지 화면을 복사하지 못했어요. 대신 저장해 보세요.",
+    "player.preview.use": "Use as preview image", // TODO i18n:
+    "player.preview.oneCamera": "Use one camera as preview", // TODO i18n:
+    "player.preview.useCamera": "Use {camera} as preview image", // TODO i18n:
+    "player.preview.saved": "Preview image saved", // TODO i18n:
+    "player.preview.failed": "Couldn't save the preview image. Try again.", // TODO i18n:
     "player.loop.off": "주행 반복",
     "player.loop.on": "반복 켜짐",
     "player.loop.advance": "모든 주행 재생",

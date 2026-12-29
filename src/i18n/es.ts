@@ -459,6 +459,11 @@ export const esDict = {
     "player.captureMenu.oneCamera": "Guardar una cámara",
     "player.captureCopy.done": "Fotograma copiado",
     "player.captureCopy.failed": "No se pudo copiar el fotograma. Prueba a guardarlo.",
+    "player.preview.use": "Use as preview image", // TODO i18n:
+    "player.preview.oneCamera": "Use one camera as preview", // TODO i18n:
+    "player.preview.useCamera": "Use {camera} as preview image", // TODO i18n:
+    "player.preview.saved": "Preview image saved", // TODO i18n:
+    "player.preview.failed": "Couldn't save the preview image. Try again.", // TODO i18n:
     "player.loop.off": "Repetir trayecto",
     "player.loop.on": "Repetición activada",
     "player.loop.advance": "Reproducir todos los trayectos",

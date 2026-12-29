@@ -73,6 +73,9 @@ export interface CaptureClock {
 }
 
 const JPEG_QUALITY = 0.92;
+/** Library posters stay 640px wide, matching the ingest JPEG. */
+const POSTER_WIDTH = 640;
+const POSTER_JPEG_QUALITY = 0.86;
 const READY_WAIT_MS = 1500;
 const FRAME_CALLBACK_WAIT_MS = 250;
 const SEEK_SETTLE_WAIT_MS = 1500;
@@ -116,6 +119,49 @@ export function captureStill(content: StillContent, delivery: StillDelivery, clo
         downloadBlob(still.blob, still.filename);
         log.info("capture saved", { filename: still.filename, bytes: still.blob.size, content: content.kind });
     });
+}
+
+/**
+ * JPEG of one camera's current picture, scaled to the library poster width.
+ * Resolves null when that camera has no drawable frame.
+ */
+export async function captureCameraJpeg(channel: Channel): Promise<Blob | null> {
+    const settled = await settleCurrentFrame(channel, () => true);
+    if (!settled) return null;
+    const snapshot = await snapshotFrame(channel, settled, {
+        getTripStartUtcSec: () => null,
+        getTripCurrentSec: () => 0,
+        getFrameContentSec: () => 0,
+    });
+    if (!snapshot) return null;
+    try {
+        const canvas = scalePosterCanvas(snapshot.pixels);
+        const blob = await new Promise<Blob | null>((resolve) =>
+            canvas.toBlob(resolve, "image/jpeg", POSTER_JPEG_QUALITY),
+        );
+        if (canvas !== snapshot.pixels) {
+            canvas.width = 0;
+            canvas.height = 0;
+        }
+        return blob;
+    } catch (err) {
+        log.error("poster capture failed: drawing threw", err);
+        return null;
+    } finally {
+        snapshot.pixels.width = 0;
+        snapshot.pixels.height = 0;
+    }
+}
+
+function scalePosterCanvas(source: HTMLCanvasElement): HTMLCanvasElement {
+    if (source.width <= POSTER_WIDTH) return source;
+    const canvas = document.createElement("canvas");
+    canvas.width = POSTER_WIDTH;
+    canvas.height = Math.max(2, Math.round((source.height * POSTER_WIDTH) / source.width / 2) * 2);
+    const ctx = canvas.getContext("2d", { alpha: false });
+    if (!ctx) return source;
+    ctx.drawImage(source, 0, 0, canvas.width, canvas.height);
+    return canvas;
 }
 
 /** True when this browser can put an image on the clipboard. Plain-http
