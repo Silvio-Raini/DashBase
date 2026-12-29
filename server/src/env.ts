@@ -23,6 +23,8 @@ export interface Env {
 }
 
 const DEV_SECRET = "dev-only-change-me-dashbase-cookie-secret";
+/** Documented compose development cookie secret; production refuses it. */
+const COMPOSE_DEV_SECRET = "dev-only-change-me-dashbase-cookie-secret-32";
 
 export function loadEnv(source: NodeJS.ProcessEnv = process.env): Env {
     const nodeEnv = source.NODE_ENV ?? "development";
@@ -37,9 +39,9 @@ export function loadEnv(source: NodeJS.ProcessEnv = process.env): Env {
     else if (cookieSecret.length < 32) {
         throw missingEnvError(["DASHBASE_COOKIE_SECRET is shorter than 32 characters"], hints);
     }
-    if (nodeEnv === "production" && cookieSecret === DEV_SECRET) {
+    if (nodeEnv === "production" && (cookieSecret === DEV_SECRET || cookieSecret === COMPOSE_DEV_SECRET)) {
         throw missingEnvError(
-            ["DASHBASE_COOKIE_SECRET must not be the documented development value in production"],
+            ["DASHBASE_COOKIE_SECRET must not be a documented development value in production"],
             hints,
         );
     }
@@ -104,3 +106,4 @@ function numberEnv(value: string | undefined, fallback: number): number {
 }
 
 export const DEV_COOKIE_SECRET = DEV_SECRET;
+export const COMPOSE_DEV_COOKIE_SECRET = COMPOSE_DEV_SECRET;

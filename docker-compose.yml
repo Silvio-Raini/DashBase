@@ -2,7 +2,15 @@
 # Object bytes persist under /app/data (bind or named volume).
 # Default installs use on-disk storage (DASHBASE_DATA_DIR) — no MinIO.
 #
-#   docker compose up -d --build
+# Server:
+#   Set DASHBASE_PUBLIC_ORIGIN to the public HTTPS origin and
+#   DASHBASE_COOKIE_SECRET to a unique value of at least 32 characters,
+#   then: docker compose up -d --build
+#   This file starts with DASHBASE_COOKIE_SECURE=1 and DASHBASE_TRUST_PROXY=1
+#   and does not fall back to local development values.
+#
+# Local: add docker-compose.dev.yml, which supplies those development defaults
+# and publishes ports on the host.
 #
 # Rule: never `ports:` here — only `expose`. A host that already runs Postgres
 # or HTTP fails on host binds. Publish for localhost only via
@@ -39,11 +47,11 @@ services:
     environment:
       PORT: "8080"
       DATABASE_URL: postgres://dashbase:dashbase@postgres:5432/dashbase
-      DASHBASE_PUBLIC_ORIGIN: ${DASHBASE_PUBLIC_ORIGIN:-http://localhost:8080}
-      APP_URL: ${APP_URL:-http://localhost:8080}
-      DASHBASE_COOKIE_SECRET: ${DASHBASE_COOKIE_SECRET:-dev-only-change-me-dashbase-cookie-secret-32}
-      DASHBASE_COOKIE_SECURE: ${DASHBASE_COOKIE_SECURE:-0}
-      DASHBASE_TRUST_PROXY: ${DASHBASE_TRUST_PROXY:-0}
+      DASHBASE_PUBLIC_ORIGIN: ${DASHBASE_PUBLIC_ORIGIN:-${APP_URL:-}}
+      APP_URL: ${APP_URL:-${DASHBASE_PUBLIC_ORIGIN:-}}
+      DASHBASE_COOKIE_SECRET: ${DASHBASE_COOKIE_SECRET:-}
+      DASHBASE_COOKIE_SECURE: "1"
+      DASHBASE_TRUST_PROXY: "1"
       DASHBASE_STATIC_DIR: /app/web
       DASHBASE_DATA_DIR: /app/data
       DASHBASE_WORKER: "1"
