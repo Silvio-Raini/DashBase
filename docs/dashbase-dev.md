@@ -67,8 +67,9 @@ Passkeys work on `http://localhost:5173`, not on an IP address.
 
 ## What the worker does
 
-After a multipart upload completes, a Postgres-backed job checks the object
-size, hashes the bytes and marks the asset ready. When `ffprobe` and `ffmpeg`
+After a multipart upload completes, the API hashes the object and keeps one
+original per SHA-256 in that account. A Postgres-backed job checks the object
+size, hashes the bytes again and marks the asset ready. When `ffprobe` and `ffmpeg`
 are on `PATH`, the job also stores duration, frame size and one JPEG poster.
 It then reads the GPS data from the recording or its sidecar files with the
 editor's extractors, stores the full track, and queues the lighter playback

@@ -83,3 +83,12 @@ describe("dashboard copy", () => {
         expect(ct("failedRecordings")).toBe("Fehlgeschlagen");
     });
 });
+
+describe("upload copy", () => {
+    it("tells the user a repeated video is already in the library", () => {
+        stubCloudLang("en");
+        expect(ct("uploadDuplicate")).toBe("This video is already in your library.");
+        stubCloudLang("de");
+        expect(ct("uploadDuplicate")).toBe("Dieses Video ist schon in deiner Mediathek.");
+    });
+});
