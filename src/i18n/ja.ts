@@ -33,6 +33,8 @@ export const jaDict = {
     "noscript.continue": "DashBase を開く",
 
     "topbar.trips": "走行一覧",
+    "topbar.details": "詳細を編集",
+    "topbar.pending": "確認待ち",
     "topbar.langMenu.label": "表示言語",
     "topbar.langMenu.title": "表示言語",
     "topbar.more": "その他",

@@ -11,6 +11,8 @@
 // via a FLIP, teaching where the list now lives. See syncBrowseState.
 // The pending queue uses the same full-screen list until a ready clip opens.
 
+import { t } from "../i18n/index.js";
+import type { I18nKey } from "../i18n/keys.js";
 import { createSubscribers } from "../subscribers.js";
 import { isEditorSurfaceActive } from "./editor-surface.js";
 import { dom } from "./dom.js";
@@ -23,6 +25,15 @@ import { state } from "./state.js";
 
 const COLLAPSE_MS = 380;
 const COLLAPSE_EASE = "cubic-bezier(0.22, 1, 0.36, 1)"; // ease-out-quint
+
+/** Names the burger after the drawer it opens: trips, details, or the review list. */
+export function syncTopbarDrawerLabel(key: I18nKey = "topbar.trips"): void {
+    const label = t(key);
+    const burger = dom.topbarBurger;
+    burger.setAttribute("aria-label", label);
+    burger.setAttribute("title", label);
+    burger.dataset.i18nAttr = `aria-label:${key},title:${key}`;
+}
 
 const placementListeners = createSubscribers<[]>("trip-list-placement");
 

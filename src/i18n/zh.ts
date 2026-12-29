@@ -22,6 +22,8 @@ export const zhDict = {
     "noscript.continue": "前往 DashBase",
 
     "topbar.trips": "行程列表",
+    "topbar.details": "编辑详情",
+    "topbar.pending": "待审核",
     "topbar.langMenu.label": "界面语言",
     "topbar.langMenu.title": "界面语言",
     "topbar.more": "更多",

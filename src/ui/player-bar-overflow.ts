@@ -88,7 +88,9 @@ export function initPlayerBarOverflow() {
         layout.style.setProperty("--transport-left-space", `${Math.max(0, left - row.gap)}px`);
     };
     const syncStacked = (): void => {
-        layout.dataset.transportStacked = String(isMobileLayout());
+        // Short landscape phones are wider than 767px, so the transport can
+        // share the control row. Stacking is for narrow portrait bars.
+        layout.dataset.transportStacked = String(isMobileLayout() && window.matchMedia("(max-width: 767px)").matches);
     };
     syncStacked();
 
@@ -258,6 +260,19 @@ export function initPlayerBarOverflow() {
         });
     }
 
+    const primaryFallback = document.getElementById("player-primary-fallback") as HTMLButtonElement | null;
+    const syncPrimaryFallback = (): void => {
+        if (!primaryFallback || !exportBtn) return;
+        const show = isMobileLayout() && !exportBtn.hidden && exportBtn.dataset.overflowHidden === "true";
+        primaryFallback.hidden = !show;
+        primaryFallback.disabled = exportBtn.disabled;
+        if (!show) return;
+        const label = exportButtonLabel();
+        primaryFallback.textContent = label;
+        primaryFallback.setAttribute("aria-label", label);
+    };
+    primaryFallback?.addEventListener("click", () => exportBtn?.click());
+
     initPlayerPopoverPosition(playerBar, menu);
     const handle = initOverflowBar({
         container: bar,
@@ -266,17 +281,27 @@ export function initPlayerBarOverflow() {
         overflowMenu: menu,
         items,
         fits: fitsRow,
-        onMeasured: placeTransport,
+        onMeasured: () => {
+            placeTransport();
+            syncPrimaryFallback();
+        },
     });
     // The video's center moves with the map and the sidebar, and labels can
     // change width (time, language) inside fixed grid columns.
-    const sizeObserver = new ResizeObserver(() => handle.remeasure());
+    const sizeObserver = new ResizeObserver(() => {
+        syncStacked();
+        handle.remeasure();
+    });
     for (const target of [playerBar, transport, ...info.children, ...bar.children]) {
         if (!target.classList.contains("player-spacer")) sizeObserver.observe(target);
     }
     if (video) sizeObserver.observe(video);
     mobileLayout.addEventListener("change", () => {
         syncControlGroups();
+        syncStacked();
+        handle.remeasure({ immediate: true });
+    });
+    window.matchMedia("(max-width: 767px)").addEventListener("change", () => {
         syncStacked();
         handle.remeasure({ immediate: true });
     });

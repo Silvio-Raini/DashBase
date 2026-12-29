@@ -21,6 +21,8 @@ export const deDict = {
     "noscript.continue": "Weiter zu DashBase",
 
     "topbar.trips": "Fahrten",
+    "topbar.details": "Angaben bearbeiten",
+    "topbar.pending": "Ausstehend",
     "topbar.langMenu.label": "Sprache",
     "topbar.langMenu.title": "Sprache",
     "topbar.more": "Mehr",
