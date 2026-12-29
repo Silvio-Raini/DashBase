@@ -24,8 +24,7 @@ for (const [name, width, height] of [
             await openSettings();
             const modal = page.locator("#settings-modal");
             const jump = modal.locator("#settings-jump");
-            if (name === "desktop") await modal.getByRole("link", { name: "Карта", exact: true }).click();
-            else await jump.selectOption({ label: "Карта" });
+            await modal.getByRole("link", { name: "Карта", exact: true }).click();
             await expect(modal.getByRole("heading", { name: "Карта", exact: true })).toBeFocused();
             const miami = modal.getByRole("radio", { name: "Майами 86" });
             await miami.check();
