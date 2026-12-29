@@ -1,6 +1,7 @@
 import "./product.css";
 import "./public-landing.css";
 import { createLogger } from "../log.js";
+import { isForeignPageOverlay } from "../ui/inert-background.js";
 import { discardLanding } from "../ui/landing-removal.js";
 import { initLandingTopbar } from "../ui/landing-topbar.js";
 import { api } from "./api.js";
@@ -326,9 +327,19 @@ function showPlatform(): void {
         if (!(child instanceof HTMLElement)) continue;
         if (child === node || child.id === "dc-loader" || child.id === "dashbase-public") continue;
         if (child.id === "dashbase-upload-tray" || child.id === "capability-gate") continue;
+        // Toasts and the bell drawer live on document.body so they can sit above
+        // every surface. Leaving them inert lets clicks fall through onto the
+        // topbar or the page, so "Clear all" never receives the press.
+        if (child.id === "toast-container" || child.id === "notif-drawer") continue;
         if (child.classList.contains("topbar") || child.classList.contains("modal-overlay")) continue;
         // Storage path / migrate dialogs are body-level overlays above the shell.
         if (child.classList.contains("dashbase-storage-path-overlay")) continue;
+        // Extension and browser popups are extra body nodes. Inert would leave
+        // them visible while clicks fall through onto the topbar or the page.
+        if (isForeignPageOverlay(child)) {
+            child.removeAttribute("inert");
+            continue;
+        }
         child.setAttribute("inert", "");
     }
 }

@@ -23,13 +23,15 @@ export function initSettingsNavigation(modal: HTMLElement): () => void {
     });
 
     let selected: HTMLElement | undefined;
-    function select(section: HTMLElement): void {
+    function select(section: HTMLElement, revealLink = false): void {
         if (selected === section) return;
         selected = section;
         jump.value = section.id;
         for (const item of items) {
-            if (item.section === section) item.link.setAttribute("aria-current", "location");
-            else item.link.removeAttribute("aria-current");
+            if (item.section === section) {
+                item.link.setAttribute("aria-current", "location");
+                if (revealLink) item.link.scrollIntoView({ inline: "nearest", block: "nearest" });
+            } else item.link.removeAttribute("aria-current");
         }
     }
 
@@ -39,7 +41,7 @@ export function initSettingsNavigation(modal: HTMLElement): () => void {
     function navigate(section: HTMLElement, heading: HTMLElement): void {
         content.scrollTop = section.offsetTop;
         destinationTop = content.scrollTop;
-        select(section);
+        select(section, true);
         heading.focus({ preventScroll: true });
     }
     jump.addEventListener("change", () => {
@@ -63,6 +65,6 @@ export function initSettingsNavigation(modal: HTMLElement): () => void {
     return () => {
         content.scrollTop = 0;
         destinationTop = 0;
-        if (items[0]) select(items[0].section);
+        if (items[0]) select(items[0].section, true);
     };
 }

@@ -114,13 +114,11 @@ export type CloudKey =
     | "uploadTrayCollapse"
     | "uploadTrayExpand"
     | "uploadTrayRetry"
-    | "waitingForUploads"
     | "partUploadFailed"
     | "channelFront"
     | "channelRear"
     | "channelInterior"
     | "channelSide"
-    | "emptyPending"
     | "emptyEditorPendingTitle"
     | "emptyEditorPendingHint"
     | "emptyEditorPickTitle"
@@ -179,7 +177,12 @@ export type CloudKey =
     | "publicSignIn"
     | "publicBack"
     | "publicOpenPlaylist"
-    | "publicNotFound";
+    | "publicNotFound"
+    | "publicPlay"
+    | "publicPause"
+    | "publicFullscreen"
+    | "publicExitFullscreen"
+    | "publicSeek";
 
 const en: Record<CloudKey, string> = {
     product: "DashBase",
@@ -223,13 +226,11 @@ const en: Record<CloudKey, string> = {
     uploadTrayCollapse: "Collapse uploads",
     uploadTrayExpand: "Expand uploads",
     uploadTrayRetry: "Retry",
-    waitingForUploads: "Waiting for uploads to finish…",
     partUploadFailed: "Upload interrupted. Retry to continue from the last part.",
     channelFront: "Front",
     channelRear: "Rear",
     channelInterior: "Interior",
     channelSide: "Side",
-    emptyPending: "Nothing is waiting for review.",
     emptyEditorFailedTitle: "Processing failed",
     emptyEditorFailedHint:
         "Select a failed recording on the left, then try again. Check storage path if files were moved.",
@@ -300,6 +301,11 @@ const en: Record<CloudKey, string> = {
     publicBack: "Back",
     publicOpenPlaylist: "Open playlist",
     publicNotFound: "This recording is not available.",
+    publicPlay: "Play",
+    publicPause: "Pause",
+    publicFullscreen: "Full screen",
+    publicExitFullscreen: "Exit full screen",
+    publicSeek: "Playback position",
     uploading: "Uploading",
     processing: "Processing",
     ready: "Ready",
@@ -417,13 +423,11 @@ const de: Record<CloudKey, string> = {
     uploadTrayCollapse: "Uploads einklappen",
     uploadTrayExpand: "Uploads ausklappen",
     uploadTrayRetry: "Erneut versuchen",
-    waitingForUploads: "Warte, bis die Uploads fertig sind…",
     partUploadFailed: "Upload unterbrochen. Erneut versuchen setzt am letzten Teil fort.",
     channelFront: "Vorderansicht",
     channelRear: "Heckansicht",
     channelInterior: "Innenansicht",
     channelSide: "Seitenansicht",
-    emptyPending: "Nichts wartet auf Freigabe.",
     emptyEditorFailedTitle: "Verarbeitung fehlgeschlagen",
     emptyEditorFailedHint:
         "Links eine fehlgeschlagene Aufnahme wählen und erneut versuchen. Nach einem Ordnerwechsel den Speicherpfad prüfen.",
@@ -494,6 +498,11 @@ const de: Record<CloudKey, string> = {
     publicBack: "Zurück",
     publicOpenPlaylist: "Playlist öffnen",
     publicNotFound: "Diese Aufnahme ist nicht verfügbar.",
+    publicPlay: "Abspielen",
+    publicPause: "Pause",
+    publicFullscreen: "Vollbild",
+    publicExitFullscreen: "Vollbild verlassen",
+    publicSeek: "Wiedergabeposition",
     uploading: "Wird hochgeladen",
     processing: "Wird verarbeitet",
     ready: "Bereit",
