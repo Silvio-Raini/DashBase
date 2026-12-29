@@ -4,7 +4,7 @@ import { formatDayHeading } from "../ui/format.js";
 import { createAccountPanel } from "./account-panel.js";
 import { ApiError, api } from "./api.js";
 import { type Asset, formatDuration, formatRecordedAt, libraryTitle, recordingDate } from "./asset-display.js";
-import { visibleDurationSec } from "./visible-cut.js";
+import { libraryRouteTracks, visibleDurationSec } from "./visible-cut.js";
 import { channelLabel, cloudLang, countLabel, ct, formatBytes } from "./copy.js";
 import { button, buttonLink, el, ICONS, iconAction, lucide, text } from "./elements.js";
 import { closeRouteMap, openRouteMap } from "./route-map.js";
@@ -740,10 +740,14 @@ async function renderShare(token: string): Promise<void> {
 
 async function mapPage(): Promise<HTMLElement> {
     const page = el("section", "page map-page");
-    const data = await api<{ tracks: { assetId: string; filename: string; points: { lat: number; lon: number }[] }[] }>(
-        "/api/tracks",
-    );
-    if (data.tracks.length === 0) {
+    const [data, library] = await Promise.all([
+        api<{ tracks: { assetId: string; filename: string; points: { lat: number; lon: number; t?: number }[] }[] }>(
+            "/api/tracks",
+        ),
+        api<{ assets: Asset[] }>("/api/assets?surface=library"),
+    ]);
+    const tracks = libraryRouteTracks(data.tracks, library.assets).filter((track) => track.points.length > 1);
+    if (tracks.length === 0) {
         // Full-bleed map pages drop main padding; the empty state keeps the
         // same inset and title as Übersicht and Mediathek.
         const empty = el("section", "page");
@@ -761,7 +765,7 @@ async function mapPage(): Promise<HTMLElement> {
     page.append(host);
     window.setTimeout(() => {
         if (!host.isConnected) return;
-        openRouteMap(host, data.tracks);
+        openRouteMap(host, tracks);
     }, 0);
     return page;
 }

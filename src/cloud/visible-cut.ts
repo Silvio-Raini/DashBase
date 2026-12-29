@@ -33,6 +33,31 @@ export function visibleDurationSec(asset: { durationSec?: number | null; overlay
     return asset.durationSec ?? null;
 }
 
+/** Track points whose file time sits inside the stored cut. */
+export function pointsForVisibleCut<T extends { t?: number }>(points: readonly T[], cut: VisibleCut | null): T[] {
+    if (!cut) return [...points];
+    return points.filter(
+        (point) =>
+            typeof point.t === "number" &&
+            Number.isFinite(point.t) &&
+            point.t >= cut.startSec - EDGE_EPSILON_SEC &&
+            point.t <= cut.endSec + EDGE_EPSILON_SEC,
+    );
+}
+
+/** Overview routes follow the saved cut of each library recording. */
+export function libraryRouteTracks<T extends { assetId: string; points: { t?: number }[] }>(
+    tracks: readonly T[],
+    assets: readonly { id: string; durationSec?: number | null; overlay?: CutOverlay | null }[],
+): T[] {
+    const byId = new Map(assets.map((asset) => [asset.id, asset]));
+    return tracks.map((track) => {
+        const asset = byId.get(track.assetId);
+        const cut = asset ? storedCut(asset.durationSec, asset.overlay) : null;
+        return { ...track, points: pointsForVisibleCut(track.points, cut) };
+    });
+}
+
 /** GPS fixes inside the cut, shifted so the cut starts at the trip clock. */
 export function recordsForVisibleCut(records: readonly GpsRecord[], startUtc: number, cut: VisibleCut): GpsRecord[] {
     const from = startUtc + cut.startSec;

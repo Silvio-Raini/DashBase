@@ -1,6 +1,12 @@
 import { describe, expect, it } from "vitest";
 import type { GpsRecord } from "../parsers/types.js";
-import { recordsForVisibleCut, storedCut, visibleDurationSec } from "./visible-cut.js";
+import {
+    libraryRouteTracks,
+    pointsForVisibleCut,
+    recordsForVisibleCut,
+    storedCut,
+    visibleDurationSec,
+} from "./visible-cut.js";
 
 function record(unixSeconds: number): GpsRecord {
     return {
@@ -55,5 +61,43 @@ describe("recordsForVisibleCut", () => {
     it("drops fixes outside the stored range", () => {
         const records = [record(1_000.2), record(1_002.8)];
         expect(recordsForVisibleCut(records, 1_000, { startSec: 1, endSec: 2 })).toEqual([]);
+    });
+});
+
+describe("pointsForVisibleCut", () => {
+    it("keeps the stored range of an overview track", () => {
+        const points = [
+            { lat: 52, lon: 13, t: 0 },
+            { lat: 52.1, lon: 13.1, t: 1 },
+            { lat: 52.2, lon: 13.2, t: 2 },
+            { lat: 52.3, lon: 13.3, t: 3 },
+        ];
+        expect(pointsForVisibleCut(points, { startSec: 1, endSec: 2 }).map((point) => point.t)).toEqual([1, 2]);
+    });
+
+    it("leaves the track unchanged when no cut is stored", () => {
+        const points = [
+            { lat: 52, lon: 13, t: 0 },
+            { lat: 52.1, lon: 13.1, t: 3 },
+        ];
+        expect(pointsForVisibleCut(points, null)).toEqual(points);
+    });
+});
+
+describe("libraryRouteTracks", () => {
+    it("clips each overview route to its asset cut", () => {
+        const tracks = [
+            {
+                assetId: "clip",
+                points: [
+                    { lat: 52, lon: 13, t: 0 },
+                    { lat: 52.1, lon: 13.1, t: 1 },
+                    { lat: 52.2, lon: 13.2, t: 2 },
+                    { lat: 52.3, lon: 13.3, t: 3 },
+                ],
+            },
+        ];
+        const assets = [{ id: "clip", durationSec: 3, overlay: { trimStartSec: 1, trimEndSec: 2 } }];
+        expect(libraryRouteTracks(tracks, assets)[0]?.points.map((point) => point.t)).toEqual([1, 2]);
     });
 });

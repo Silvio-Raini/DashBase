@@ -85,7 +85,12 @@ export async function mockApi(
             case "/api/storage-path":
                 return json({ path: "/data", configured: true });
             case "/api/tracks":
-                return json({ tracks: [] });
+                return json({
+                    tracks:
+                        hasClip && (options.gpsPoints?.length ?? 0) > 0
+                            ? [{ assetId: ASSET_ID, filename: asset.filename, points: options.gpsPoints }]
+                            : [],
+                });
             default:
                 return json({});
         }

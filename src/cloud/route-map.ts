@@ -55,6 +55,7 @@ export function openRouteMap(host: HTMLElement, tracks: RouteTrack[]): void {
         }))
         .filter((route) => route.line.length > 1);
     const lines = routes.map((route) => route.line);
+    (host as HTMLElement & { drawnRoutes?: [number, number][][] }).drawnRoutes = lines;
     const onResize = (): void => {
         map?.resize();
     };
