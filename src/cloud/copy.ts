@@ -1,3 +1,5 @@
+import { formatDuration } from "./asset-display.js";
+
 export type CloudKey =
     | "product"
     | "login"
@@ -55,6 +57,14 @@ export type CloudKey =
     | "sessions"
     | "save"
     | "storageUsed"
+    | "uploadedVideos"
+    | "averageLength"
+    | "totalRecordingTime"
+    | "approvedVideos"
+    | "withGps"
+    | "distanceDriven"
+    | "inProcessing"
+    | "failedRecordings"
     | "activity"
     | "backToLibrary"
     | "projects"
@@ -321,6 +331,14 @@ const en: Record<CloudKey, string> = {
     sessions: "Sessions",
     save: "Save",
     storageUsed: "Storage used",
+    uploadedVideos: "Uploaded videos",
+    averageLength: "Average length",
+    totalRecordingTime: "Total duration",
+    approvedVideos: "Approved videos",
+    withGps: "With GPS",
+    distanceDriven: "Distance",
+    inProcessing: "Processing",
+    failedRecordings: "Failed",
     activity: "Activity",
     backToLibrary: "Back to library",
     projects: "Projects",
@@ -507,6 +525,14 @@ const de: Record<CloudKey, string> = {
     sessions: "Sitzungen",
     save: "Speichern",
     storageUsed: "Belegter Speicher",
+    uploadedVideos: "Hochgeladene Videos",
+    averageLength: "Durchschnittliche Länge",
+    totalRecordingTime: "Gesamte Aufnahmezeit",
+    approvedVideos: "Freigegebene Videos",
+    withGps: "Mit GPS",
+    distanceDriven: "Gefahrene Strecke",
+    inProcessing: "In Verarbeitung",
+    failedRecordings: "Fehlgeschlagen",
     activity: "Aktivität",
     backToLibrary: "Zur Mediathek",
     projects: "Projekte",
@@ -592,4 +618,45 @@ export function formatBytes(bytes: number): string {
         unit += 1;
     }
     return `${value.toFixed(value >= 10 ? 0 : 1)} ${units[unit] ?? "TB"}`;
+}
+
+const GIBIBYTE = 1024 ** 3;
+const MISSING_METRIC = "–";
+
+function cloudNumberLocale(): string {
+    return cloudLang() === "de" ? "de-DE" : "en-GB";
+}
+
+function formatCloudNumber(value: number, maximumFractionDigits: number, minimumFractionDigits = 0): string {
+    return new Intl.NumberFormat(cloudNumberLocale(), {
+        minimumFractionDigits,
+        maximumFractionDigits,
+    }).format(value);
+}
+
+/** Keep small libraries readable in gigabytes instead of rounding them to zero. */
+function gigabyteFractionDigits(gb: number): number {
+    if (!(gb > 0) || gb >= 1) return gb >= 1 ? 1 : 0;
+    let digits = 3;
+    while (digits < 12 && Number(gb.toFixed(digits)) === 0) digits += 1;
+    return digits;
+}
+
+/** Dashboard storage: always gigabytes with 1024³, localized, without a quota. */
+export function formatGigabytes(bytes: number): string {
+    if (!Number.isFinite(bytes) || bytes < 0) return MISSING_METRIC;
+    const gb = bytes / GIBIBYTE;
+    return `${formatCloudNumber(gb, gigabyteFractionDigits(gb))} GB`;
+}
+
+/** Dashboard duration through the cloud clock formatter; missing length shows a dash. */
+export function formatDashboardDuration(seconds: number | null | undefined): string {
+    if (seconds == null || !Number.isFinite(seconds) || seconds < 0) return MISSING_METRIC;
+    return formatDuration(seconds);
+}
+
+/** Dashboard distance in kilometres with one decimal; missing GPS distance shows a dash. */
+export function formatDistanceKm(meters: number | null | undefined): string {
+    if (meters == null || !Number.isFinite(meters) || meters < 0) return MISSING_METRIC;
+    return `${formatCloudNumber(meters / 1000, 1, 1)} km`;
 }
