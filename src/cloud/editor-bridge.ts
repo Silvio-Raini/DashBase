@@ -438,26 +438,54 @@ function splitKeywords(value: string): string[] {
         .filter(Boolean);
 }
 
+function approveField(labelText: string, control: HTMLElement, id: string): HTMLElement {
+    const wrap = document.createElement("div");
+    wrap.className = "dashbase-approve-field";
+    const label = document.createElement("label");
+    label.className = "dashbase-approve-label";
+    label.htmlFor = id;
+    label.textContent = labelText;
+    control.id = id;
+    wrap.append(label, control);
+    return wrap;
+}
+
 function renderApproveForm(
     asset: AssetMeta,
     host: HTMLElement,
     fields: { description?: HTMLTextAreaElement; keywords?: HTMLInputElement; playlists?: Set<string> },
 ): void {
     const form = document.createElement("div");
-    form.className = "dashbase-describe-form";
+    form.className = "dashbase-describe-form dashbase-approve-form";
     const description = document.createElement("textarea");
-    description.rows = 4;
+    description.rows = 5;
     description.maxLength = 4000;
     description.placeholder = ct("description");
     description.value = asset.description ?? "";
     const keywords = document.createElement("input");
+    keywords.type = "text";
     keywords.placeholder = ct("keywordsHint");
+    keywords.autocomplete = "off";
+    const playlistField = document.createElement("div");
+    playlistField.className = "dashbase-approve-field";
+    playlistField.hidden = true;
+    const playlistLabel = document.createElement("span");
+    playlistLabel.className = "dashbase-approve-label";
+    playlistLabel.id = "dashbase-approve-playlists-label";
+    playlistLabel.textContent = ct("addToPlaylist");
     const playlists = document.createElement("div");
     playlists.className = "dashbase-library-detail-playlists";
+    playlists.setAttribute("role", "group");
+    playlists.setAttribute("aria-labelledby", "dashbase-approve-playlists-label");
+    playlistField.append(playlistLabel, playlists);
     fields.description = description;
     fields.keywords = keywords;
     fields.playlists = new Set<string>();
-    form.append(description, keywords, playlists);
+    form.append(
+        approveField(ct("description"), description, "dashbase-approve-description"),
+        approveField(ct("keywords"), keywords, "dashbase-approve-keywords"),
+        playlistField,
+    );
     host.append(form);
     void api<{ asset: AssetMeta & { tags?: string[] } }>(`/api/assets/${asset.id}`)
         .then((loaded) => {
@@ -466,27 +494,26 @@ function renderApproveForm(
         })
         .catch(() => undefined);
     void listPlaylists()
-        .then((listed) => paintApprovePlaylists(playlists, listed, fields.playlists ?? new Set()))
+        .then((listed) => paintApprovePlaylists(playlistField, playlists, listed, fields.playlists ?? new Set()))
         .catch(() => undefined);
 }
 
-function paintApprovePlaylists(host: HTMLElement, listed: Playlist[], selected: Set<string>): void {
+function paintApprovePlaylists(field: HTMLElement, host: HTMLElement, listed: Playlist[], selected: Set<string>): void {
     host.replaceChildren();
+    field.hidden = listed.length === 0;
     if (listed.length === 0) return;
-    const label = document.createElement("p");
-    label.className = "export-panel__note";
-    label.textContent = ct("addToPlaylist");
-    host.append(label);
     for (const playlist of listed) {
         const row = document.createElement("label");
-        row.className = "export-panel__checkbox";
+        row.className = "dashbase-library-detail-playlist";
         const box = document.createElement("input");
         box.type = "checkbox";
         box.addEventListener("change", () => {
             if (box.checked) selected.add(playlist.id);
             else selected.delete(playlist.id);
         });
-        row.append(box, document.createTextNode(playlist.name));
+        const name = document.createElement("span");
+        name.textContent = playlist.name;
+        row.append(box, name);
         host.append(row);
     }
 }
