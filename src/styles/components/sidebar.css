@@ -1714,7 +1714,8 @@ body.export-mode .sidebar-toggle,
        burger is hidden (topbar.css), so the only thing on screen is the list.
        On the first pick body.browsing is dropped and the list slides/collapses
        back to the off-canvas drawer (the FLIP in mobile-drawer.ts). */
-    body.browsing:not(.preparing-trip) .sidebar {
+    body.browsing:not(.preparing-trip) .sidebar,
+    body.dashbase-pending-queue .sidebar {
         width: 100%;
         transform: none;
         box-shadow: none;

@@ -578,7 +578,8 @@ test("the mobile trips toggle shows only on the editor surface", async ({ page }
         location.hash = "/pending";
     });
     await expect(page.locator("#dashbase-pending-list")).toBeAttached();
-    await expect(page.locator("#topbar-burger")).toBeVisible();
+    await expect(page.locator(".dashbase-pending-empty")).toBeVisible();
+    await expect(page.locator("#topbar-burger")).toBeHidden();
 });
 
 test("notes backup works before and after the editor loads", async ({ page }) => {

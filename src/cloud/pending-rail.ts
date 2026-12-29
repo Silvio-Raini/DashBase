@@ -1,4 +1,5 @@
 import { syncEmptyState } from "../ui/empty-state.js";
+import { syncDrawerA11y } from "../ui/mobile-drawer.js";
 import { ApiError, api } from "./api.js";
 import { ct, formatBytes } from "./copy.js";
 
@@ -23,9 +24,10 @@ let listed: PendingAsset[] = [];
 let currentId: string | null = null;
 
 export function hidePendingRail(): void {
-    document.body.classList.remove("dashbase-pending");
+    document.body.classList.remove("dashbase-pending", "dashbase-pending-queue");
     document.getElementById("dashbase-pending-list")?.remove();
     currentId = null;
+    syncDrawerA11y();
 }
 
 /** Shows recordings waiting for review and returns the one to open. */
@@ -72,11 +74,14 @@ function paint(): void {
     const title = document.createElement("h2");
     title.textContent = ct("pending");
     list.append(title);
+    const reviewingReady = listed.some((asset) => asset.id === currentId && asset.status === "ready");
+    // On a phone the review list is the page until a ready clip opens.
+    document.body.classList.toggle("dashbase-pending-queue", !reviewingReady);
+    list.classList.toggle("is-empty", listed.length === 0);
     if (listed.length === 0) {
-        const empty = document.createElement("p");
-        empty.textContent = ct("emptyPending");
-        list.append(empty);
+        list.append(emptyCard());
         syncEmptyState();
+        syncDrawerA11y();
         return;
     }
     const rows = document.createElement("ul");
@@ -85,6 +90,24 @@ function paint(): void {
     }
     list.append(rows);
     syncEmptyState();
+    syncDrawerA11y();
+}
+
+function emptyCard(): HTMLElement {
+    const card = document.createElement("div");
+    card.className = "dashbase-pending-empty";
+    const heading = document.createElement("p");
+    heading.className = "dashbase-pending-empty-title";
+    heading.textContent = ct("emptyEditorPendingTitle");
+    const hint = document.createElement("p");
+    hint.className = "dashbase-pending-empty-hint";
+    hint.textContent = ct("emptyEditorPendingHint");
+    const action = document.createElement("a");
+    action.className = "dc-btn dc-btn--primary";
+    action.href = "#/library";
+    action.textContent = ct("library");
+    card.append(heading, hint, action);
+    return card;
 }
 
 function row(asset: PendingAsset): HTMLLIElement {

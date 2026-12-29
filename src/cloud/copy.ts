@@ -119,7 +119,6 @@ export type CloudKey =
     | "channelRear"
     | "channelInterior"
     | "channelSide"
-    | "emptyPending"
     | "emptyEditorPendingTitle"
     | "emptyEditorPendingHint"
     | "emptyEditorPickTitle"
@@ -227,7 +226,6 @@ const en: Record<CloudKey, string> = {
     channelRear: "Rear",
     channelInterior: "Interior",
     channelSide: "Side",
-    emptyPending: "Nothing is waiting for review.",
     emptyEditorFailedTitle: "Processing failed",
     emptyEditorFailedHint:
         "Select a failed recording on the left, then try again. Check storage path if files were moved.",
@@ -420,7 +418,6 @@ const de: Record<CloudKey, string> = {
     channelRear: "Heckansicht",
     channelInterior: "Innenansicht",
     channelSide: "Seitenansicht",
-    emptyPending: "Nichts wartet auf Freigabe.",
     emptyEditorFailedTitle: "Verarbeitung fehlgeschlagen",
     emptyEditorFailedHint:
         "Links eine fehlgeschlagene Aufnahme wählen und erneut versuchen. Nach einem Ordnerwechsel den Speicherpfad prüfen.",
