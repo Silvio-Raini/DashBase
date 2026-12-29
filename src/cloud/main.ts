@@ -5,7 +5,15 @@ import { createAccountPanel } from "./account-panel.js";
 import { ApiError, api } from "./api.js";
 import { type Asset, formatDuration, formatRecordedAt, libraryTitle, recordingDate } from "./asset-display.js";
 import { libraryRouteTracks, visibleDurationSec } from "./visible-cut.js";
-import { channelLabel, cloudLang, countLabel, ct, formatBytes } from "./copy.js";
+import {
+    channelLabel,
+    cloudLang,
+    ct,
+    formatBytes,
+    formatDashboardDuration,
+    formatDistanceKm,
+    formatGigabytes,
+} from "./copy.js";
 import { button, buttonLink, el, ICONS, iconAction, lucide, text } from "./elements.js";
 import { closeRouteMap, openRouteMap } from "./route-map.js";
 import {
@@ -163,14 +171,32 @@ async function pageBody(page: string, params: URLSearchParams): Promise<HTMLElem
     return dashboardPage();
 }
 
+interface DashboardSummary {
+    videos: number;
+    bytes: number;
+    trips: number;
+    favorites: number;
+    recent: Asset[];
+    uploaded: number;
+    pending: number;
+    processing: number;
+    failed: number;
+    durationSec: number;
+    averageDurationSec: number | null;
+    distanceM: number | null;
+    withGps: number;
+    playlists: number;
+}
+
+interface StatTile {
+    key: string;
+    label: string;
+    value: string;
+    href?: string;
+}
+
 async function dashboardPage(): Promise<HTMLElement> {
-    const summary = await api<{
-        videos: number;
-        bytes: number;
-        trips: number;
-        favorites: number;
-        recent: Asset[];
-    }>("/api/me/summary");
+    const summary = await api<DashboardSummary>("/api/me/summary");
     const notifications = await api<{
         notifications: {
             id: string;
@@ -179,12 +205,52 @@ async function dashboardPage(): Promise<HTMLElement> {
             createdAt: string;
         }[];
     }>("/api/notifications");
-    const page = el("section", "page");
+    const page = el("section", "page dashboard-page");
+    const head = el("div", "workspace-head");
+    const copy = el("div", "");
+    copy.append(text("h1", ct("dashboard")));
+    head.append(copy);
     page.append(
-        workspaceHead(
-            ct("dashboard"),
-            `${countLabel(summary.videos, "videos")} · ${formatBytes(summary.bytes)} · ${countLabel(summary.trips, "tripCount")}`,
-        ),
+        head,
+        statGrid("primary", [
+            { key: "uploaded", label: ct("uploadedVideos"), value: formatDashboardCount(summary.uploaded) },
+            {
+                key: "average-length",
+                label: ct("averageLength"),
+                value: formatDashboardDuration(summary.averageDurationSec),
+            },
+            { key: "storage", label: ct("storageUsed"), value: formatGigabytes(summary.bytes) },
+            {
+                key: "total-duration",
+                label: ct("totalRecordingTime"),
+                value: formatDashboardDuration(summary.durationSec),
+            },
+        ]),
+        statGrid("secondary", [
+            {
+                key: "approved",
+                label: ct("approvedVideos"),
+                value: formatDashboardCount(summary.videos),
+                href: "#/library",
+            },
+            { key: "pending", label: ct("pending"), value: formatDashboardCount(summary.pending), href: "#/pending" },
+            { key: "with-gps", label: ct("withGps"), value: formatDashboardCount(summary.withGps), href: "#/map" },
+            { key: "distance", label: ct("distanceDriven"), value: formatDistanceKm(summary.distanceM) },
+            {
+                key: "playlists",
+                label: ct("collections"),
+                value: formatDashboardCount(summary.playlists),
+                href: "#/playlists",
+            },
+            { key: "processing", label: ct("inProcessing"), value: formatDashboardCount(summary.processing) },
+            {
+                key: "failed",
+                label: ct("failedRecordings"),
+                value: formatDashboardCount(summary.failed),
+                href: "#/pending",
+            },
+        ]),
+        text("h2", ct("recent")),
     );
     if (summary.recent.length > 0) page.append(assetList(summary.recent));
     else page.append(emptyLibrary(buttonLink("#/library", ct("library"), "primary")));
@@ -199,6 +265,36 @@ async function dashboardPage(): Promise<HTMLElement> {
         page.append(list);
     }
     return page;
+}
+
+function formatDashboardCount(count: number): string {
+    return new Intl.NumberFormat(cloudLang() === "de" ? "de-DE" : "en-GB").format(count);
+}
+
+function statGrid(kind: "primary" | "secondary", tiles: StatTile[]): HTMLElement {
+    const grid = el("div", `stat-grid stat-grid--${kind}`);
+    for (const tile of tiles) grid.append(statTile(tile));
+    return grid;
+}
+
+function statTile(tile: StatTile): HTMLElement {
+    const node = tile.href ? el("a", "stat-tile stat-tile--link") : el("div", "stat-tile");
+    node.dataset.stat = tile.key;
+    if (tile.href && node instanceof HTMLAnchorElement) node.href = tile.href;
+    node.append(el("span", "stat-label", tile.label), statValue(tile.value));
+    return node;
+}
+
+/** Splits a trailing unit so GB and km can sit beside the figure in the muted color. */
+function statValue(formatted: string): HTMLElement {
+    const value = el("span", "stat-value");
+    const match = /^(.*) (GB|km)$/.exec(formatted);
+    if (!match) {
+        value.textContent = formatted;
+        return value;
+    }
+    value.append(document.createTextNode(match[1] ?? ""), el("span", "stat-unit", ` ${match[2]}`));
+    return value;
 }
 
 function emptyLibrary(action: HTMLElement): HTMLElement {
@@ -866,14 +962,6 @@ function label(caption: string, field: HTMLInputElement): HTMLLabelElement {
     const node = document.createElement("label");
     node.append(text("span", caption), field);
     return node;
-}
-
-function workspaceHead(title: string, detail: string): HTMLElement {
-    const head = el("div", "workspace-head");
-    const copy = el("div", "");
-    copy.append(text("h1", title), text("p", detail));
-    head.append(copy);
-    return head;
 }
 
 function must<T>(value: T | null): T {
