@@ -424,6 +424,11 @@ a.stat-tile--link:focus-visible {
     color: var(--accent-ink);
 }
 
+.dashbase-upload-tray-row[data-status="duplicate"] .dashbase-upload-tray-meta {
+    grid-column: 1 / -1;
+    color: var(--fg);
+}
+
 .dashbase-upload-tray-bar {
     grid-column: 1 / -1;
     height: 4px;
