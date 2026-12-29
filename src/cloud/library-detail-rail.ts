@@ -32,9 +32,11 @@ interface DetailAsset {
 
 let currentId: string | null = null;
 let paintToken = 0;
+let releasePlaylistFit: (() => void) | null = null;
 
 export function hideLibraryDetailRail(): void {
     paintToken += 1;
+    stopPlaylistFit();
     document.getElementById("dashbase-library-detail")?.remove();
     currentId = null;
     syncDrawerA11y();
@@ -43,6 +45,7 @@ export function hideLibraryDetailRail(): void {
 /** Fills the editor sidebar with title, keywords and playlist membership. */
 export async function showLibraryDetailRail(assetId: string): Promise<void> {
     const token = ++paintToken;
+    stopPlaylistFit();
     currentId = assetId;
     document.body.classList.remove("sidebar-collapsed");
     // The stacked phone layout puts this panel under the player, not in the trip drawer.
@@ -337,6 +340,8 @@ export async function showLibraryDetailRail(assetId: string): Promise<void> {
 
     scroll.append(details, sharing, playlistsSection);
     panel.append(scroll, actions);
+    stopPlaylistFit();
+    releasePlaylistFit = bindPlaylistRowFit(scroll, playlistList, createPlaylistBtn);
 
     save.addEventListener("click", () => {
         if (token !== paintToken || currentId !== assetId) return;
@@ -383,6 +388,90 @@ function ensurePanel(): HTMLElement {
         sidebar.append(panel);
     }
     return panel;
+}
+
+function stopPlaylistFit(): void {
+    releasePlaylistFit?.();
+    releasePlaylistFit = null;
+}
+
+/** Keeps playlist rows whole: either fully in the panel scrollport, or scrolled inside the list. */
+function bindPlaylistRowFit(scroll: HTMLElement, list: HTMLElement, extra: HTMLElement): () => void {
+    const fit = (): void => fitPlaylistRows(scroll, list, extra);
+    const observer = new ResizeObserver(fit);
+    observer.observe(scroll);
+    observer.observe(list);
+    const mutations = new MutationObserver(fit);
+    mutations.observe(list, { childList: true });
+    scroll.addEventListener("scroll", fit, { passive: true });
+    window.addEventListener("resize", fit);
+    requestAnimationFrame(fit);
+    return () => {
+        observer.disconnect();
+        mutations.disconnect();
+        scroll.removeEventListener("scroll", fit);
+        window.removeEventListener("resize", fit);
+    };
+}
+
+function fitPlaylistRows(scroll: HTMLElement, list: HTMLElement, extra: HTMLElement): void {
+    const clearList = (): void => {
+        if (list.style.maxHeight) list.style.maxHeight = "";
+        if (list.style.overflowY) list.style.overflowY = "";
+    };
+    const overflowY = getComputedStyle(scroll).overflowY;
+    if (overflowY !== "auto" && overflowY !== "scroll") {
+        clearList();
+        if (scroll.style.maxHeight) scroll.style.maxHeight = "";
+        return;
+    }
+    const rows = [...list.querySelectorAll<HTMLElement>(":scope > .dashbase-library-detail-playlist")];
+    clearList();
+    const fitRows = (): void => {
+        if (rows.length === 0) return;
+        const port = scroll.getBoundingClientRect();
+        const listRect = list.getBoundingClientRect();
+        const start = Math.max(listRect.top, port.top);
+        const available = port.bottom - start;
+        let count = 0;
+        for (let n = 1; n <= rows.length; n += 1) {
+            if (playlistRowsHeight(rows, n) <= available + 0.5) count = n;
+            else break;
+        }
+        const total = playlistRowsHeight(rows, rows.length);
+        if (count === rows.length && total <= available + 0.5) return;
+        const height = count > 0 ? playlistRowsHeight(rows, count) : 0;
+        list.style.maxHeight = `${height}px`;
+        list.style.overflowY = count > 0 && count < rows.length ? "auto" : "hidden";
+    };
+    fitRows();
+    const clipPartialButton = (): boolean => {
+        const port = scroll.getBoundingClientRect();
+        const button = extra.getBoundingClientRect();
+        const visible = Math.min(button.bottom, port.bottom) - Math.max(button.top, port.top);
+        if (!(visible > 0.5 && visible + 0.5 < button.height)) return false;
+        // End the scrollport on the last whole playlist row so the next control is not a sliver.
+        scroll.style.maxHeight = `${Math.max(0, list.getBoundingClientRect().bottom - port.top)}px`;
+        return true;
+    };
+    if (clipPartialButton()) {
+        fitRows();
+        return;
+    }
+    if (!scroll.style.maxHeight) return;
+    const button = extra.getBoundingClientRect();
+    const port = scroll.getBoundingClientRect();
+    const fullyVisible = button.top >= port.top - 0.5 && button.bottom <= port.bottom + 0.5;
+    if (!fullyVisible) return;
+    scroll.style.maxHeight = "";
+    fitRows();
+    clipPartialButton();
+}
+
+function playlistRowsHeight(rows: HTMLElement[], count: number): number {
+    const first = rows[0]!;
+    const last = rows[count - 1]!;
+    return last.offsetTop + last.offsetHeight - first.offsetTop;
 }
 
 function field(labelText: string, control: HTMLElement): HTMLElement {

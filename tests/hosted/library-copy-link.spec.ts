@@ -88,3 +88,68 @@ test("a phone shows library details under the player", async ({ page }) => {
     expect(player.y).toBeLessThan(box.y);
     expect(player.height).toBeGreaterThan(120);
 });
+
+test("a missing project list does not put a script error in the header", async ({ page }) => {
+    await mockApi(page, true, true);
+    await page.route("**/api/projects", async (route) => {
+        if (route.request().method() !== "GET") return route.fallback();
+        return route.fulfill({ json: {} });
+    });
+    await page.goto(`/en/#/library?assets=${ASSET_ID}`);
+    await waitForView(page);
+    await expect.poll(() => page.evaluate(() => window.__everydashcam.state.active !== null)).toBe(true);
+    await expect(page.locator(".dashbase-topnav-status")).toHaveText("");
+    await expect(page.locator(".dashbase-topnav")).toBeVisible();
+});
+
+test("desktop playlist rows stay whole above the pinned actions", async ({ page }) => {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await mockApi(page, true, true);
+    await page.route("**/api/collections", async (route) => {
+        if (route.request().method() !== "GET") return route.fallback();
+        return route.fulfill({
+            json: {
+                collections: [
+                    { id: "alpen", name: "Alpen", visibility: "private", createdAt: "2026-01-01T00:00:00.000Z" },
+                    {
+                        id: "stadt",
+                        name: "Stadt mit sehr langem Namen",
+                        visibility: "private",
+                        createdAt: "2026-01-02T00:00:00.000Z",
+                    },
+                ],
+            },
+        });
+    });
+    await page.goto(`/en/#/library?assets=${ASSET_ID}`);
+    await waitForView(page);
+    const detail = page.locator("#dashbase-library-detail");
+    await expect(detail.locator(".dashbase-library-detail-playlist")).toHaveCount(2);
+
+    const clipped = await detail.evaluate((panel) => {
+        const scroll = panel.querySelector(".dashbase-library-detail-scroll");
+        const actions = panel.querySelector(".dashbase-library-detail-actions");
+        const list = panel.querySelector(".dashbase-library-detail-playlists");
+        if (!(scroll instanceof HTMLElement) || !(actions instanceof HTMLElement) || !(list instanceof HTMLElement)) {
+            return ["missing panel parts"];
+        }
+        const port = scroll.getBoundingClientRect();
+        const pin = actions.getBoundingClientRect();
+        const listBox = list.getBoundingClientRect();
+        const clippedRows = [...list.querySelectorAll(".dashbase-library-detail-playlist")].flatMap((row) => {
+            const box = row.getBoundingClientRect();
+            const visibleTop = Math.max(box.top, port.top, listBox.top);
+            const visibleBottom = Math.min(box.bottom, port.bottom, pin.top, listBox.bottom);
+            const visible = visibleBottom - visibleTop;
+            if (visible <= 0.5) return [];
+            return visible + 0.5 < box.height ? [row.textContent?.trim() ?? "row"] : [];
+        });
+        const extra = panel.querySelector(".dashbase-library-detail-playlist-new");
+        if (!(extra instanceof HTMLElement)) return [...clippedRows, "missing new playlist"];
+        const extraBox = extra.getBoundingClientRect();
+        const extraVisible = Math.min(extraBox.bottom, port.bottom, pin.top) - Math.max(extraBox.top, port.top);
+        if (extraVisible > 0.5 && extraVisible + 0.5 < extraBox.height) clippedRows.push("new playlist");
+        return clippedRows;
+    });
+    expect(clipped).toEqual([]);
+});

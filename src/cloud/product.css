@@ -216,6 +216,8 @@ body.dashbase-library-detail .dashbase-library-detail-rail {
 .dashbase-library-detail-playlists {
     display: grid;
     gap: var(--dc-space-2);
+    scroll-snap-type: y mandatory;
+    overscroll-behavior: contain;
 }
 
 .dashbase-library-detail-playlist {
@@ -229,6 +231,8 @@ body.dashbase-library-detail .dashbase-library-detail-rail {
     border-radius: var(--dc-radius-sm);
     cursor: pointer;
     font-size: var(--dc-text-sm);
+    scroll-snap-align: start;
+    scroll-snap-stop: always;
 }
 
 .dashbase-library-detail-playlist:hover {
