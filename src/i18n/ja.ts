@@ -469,6 +469,11 @@ export const jaDict = {
     "player.captureMenu.oneCamera": "1台のカメラだけを保存",
     "player.captureCopy.done": "静止画をコピーしました",
     "player.captureCopy.failed": "静止画をコピーできませんでした。保存をお試しください。",
+    "player.preview.use": "Use as preview image", // TODO i18n:
+    "player.preview.oneCamera": "Use one camera as preview", // TODO i18n:
+    "player.preview.useCamera": "Use {camera} as preview image", // TODO i18n:
+    "player.preview.saved": "Preview image saved", // TODO i18n:
+    "player.preview.failed": "Couldn't save the preview image. Try again.", // TODO i18n:
     "player.loop.off": "走行をループ",
     "player.loop.on": "ループ中",
     "player.loop.advance": "すべての走行を再生",

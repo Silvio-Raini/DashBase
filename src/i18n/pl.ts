@@ -459,6 +459,11 @@ export const plDict = {
     "player.captureMenu.oneCamera": "Zapisz jedną kamerę",
     "player.captureCopy.done": "Skopiowano klatkę",
     "player.captureCopy.failed": "Nie udało się skopiować klatki. Spróbuj ją zapisać.",
+    "player.preview.use": "Use as preview image", // TODO i18n:
+    "player.preview.oneCamera": "Use one camera as preview", // TODO i18n:
+    "player.preview.useCamera": "Use {camera} as preview image", // TODO i18n:
+    "player.preview.saved": "Preview image saved", // TODO i18n:
+    "player.preview.failed": "Couldn't save the preview image. Try again.", // TODO i18n:
     "player.loop.off": "Zapętl przejazd",
     "player.loop.on": "Pętla włączona",
     "player.loop.advance": "Odtwarzaj wszystkie przejazdy",

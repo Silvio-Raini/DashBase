@@ -1,3 +1,6 @@
+import { t } from "../i18n/index.js";
+import { saveCloudPosterAsset } from "../ui/cloud-poster.js";
+import { notify } from "../ui/notifications.js";
 import { api } from "./api.js";
 import { channelLabel, ct, formatBytes } from "./copy.js";
 import {
@@ -307,7 +310,28 @@ export async function showLibraryDetailRail(assetId: string): Promise<void> {
         });
         actions.append(clear);
     }
-    actions.append(save, back);
+    const preview = document.createElement("button");
+    preview.type = "button";
+    preview.className = "dc-btn dc-btn--secondary";
+    preview.id = "dashbase-library-preview";
+    preview.textContent = t("player.preview.use");
+    preview.addEventListener("click", () => {
+        if (token !== paintToken || currentId !== assetId) return;
+        preview.disabled = true;
+        void saveCloudPosterAsset(assetId).then(
+            () => {
+                if (currentId !== assetId) return;
+                preview.disabled = false;
+                notify({ severity: "info", messageKey: "player.preview.saved" });
+            },
+            () => {
+                if (currentId !== assetId) return;
+                preview.disabled = false;
+                notify({ severity: "error", messageKey: "player.preview.failed" });
+            },
+        );
+    });
+    actions.append(preview, save, back);
 
     panel.append(
         meta,
