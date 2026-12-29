@@ -35,8 +35,10 @@ Naming `app` starts only DashBase and PostgreSQL.
 2. **HTTPS:** point your reverse proxy at that port.
 3. **Configuration:** set the [variables](#configuration), including the public
    address of your installation.
-4. **Storage:** mount a persistent volume at `/app/data` and back it up together
-   with the database.
+4. **Storage:** mount a persistent volume at `/app/data`. Back up PostgreSQL
+   together with the object files at the same moment, including the folder
+   saved in Settings when that path lies outside `/app/data`. Follow
+   [backup and restore](#backup-and-restore).
 5. **Health:** `GET /health` or `GET /api/health` returns `200`.
 
 Database migrations run automatically on every container start. The app image is
@@ -108,7 +110,9 @@ Without the build argument the image still builds and runs, but those URLs name
   and stores that path in Postgres so uploads work immediately. Change it anytime
   in the web panel (Settings).
 - Mount `/app/data` as a persistent volume so library bytes survive
-  redeploys. Logs go to stdout/stderr only.
+  redeploys. Logs go to stdout/stderr only. A backup of that volume is not
+  enough when Settings points at a folder outside `/app/data`; see
+  [backup and restore](#backup-and-restore).
 - For a NAS or another disk, mount it on the API host (or into the container),
   then enter that folder path in Settings. Files are stored under
   `<path>/objects/`.
@@ -120,6 +124,134 @@ Without the build argument the image still builds and runs, but those URLs name
   rather than the same fragile share.
 
 To run the API without a container, see [DashBase local development](dashbase-dev.md).
+
+## Backup and restore
+
+PostgreSQL stores library metadata, including the storage path from Settings.
+The recording bytes live on disk under that path (`<path>/objects/` and any
+unfinished uploads in `<path>/.multipart/`). Restore both from the same moment.
+A database dump without the matching files, or files without the matching dump,
+leaves recordings that will not open.
+
+The default folder is under `/app/data`. If Settings points somewhere else, for
+example `/mnt/nas/dashbase-objects`, copy that folder as well. The `/app/data`
+volume alone does not contain those bytes.
+
+DashBase has no read-only mode. The worker writes posters, GPS tracks and
+playback copies even when nobody is uploading. Stop the app before the backup so
+the database and the files stay a matching pair. Keep PostgreSQL running for the
+dump. A reverse proxy that only hides the site from visitors is not enough while
+the app process is still running.
+
+Practice the restore on a copy of the installation while the live library stays
+untouched.
+
+### Take a backup
+
+1. Note the storage path in Settings while the app is still running, or read
+   it from the database:
+
+```sh
+docker compose exec -T postgres psql -U dashbase -d dashbase -Atc \
+  "SELECT value FROM instance_settings WHERE key = 'object_storage_path';"
+```
+
+2. Stop the app and dump the database. These examples write under
+   `/var/backups/dashbase` on the host:
+
+```sh
+docker compose stop app
+mkdir -p /var/backups/dashbase
+docker compose exec -T postgres pg_dump -U dashbase -d dashbase --format=custom \
+  --file=/tmp/dashbase.dump
+docker compose cp postgres:/tmp/dashbase.dump /var/backups/dashbase/dashbase.dump
+docker compose exec -T postgres rm -f /tmp/dashbase.dump
+```
+
+3. Copy the object files from the same stopped moment. Always archive
+   `/app/data`. `docker compose run` mounts that volume the same way the app
+   service does. `-T` keeps the archive on standard output:
+
+```sh
+docker compose run --rm --no-deps -T --entrypoint tar app \
+  -C /app/data -czf - . > /var/backups/dashbase/app-data.tgz
+```
+
+   When the path lies outside `/app/data`, also archive that folder. Use the
+   path the API sees, which may be a bind mount inside the container:
+
+```sh
+tar -C /mnt/nas -czf /var/backups/dashbase/dashbase-objects.tgz dashbase-objects
+```
+
+4. Start the app again with `docker compose start app`.
+
+On a host-run API, stop the API process, dump the database named in
+`DATABASE_URL`, and copy the Settings folder. Do not put connection strings or
+passwords into backup scripts that you commit.
+
+### Restore onto a copy
+
+Restore into empty volumes or a second installation. Leave the live library
+untouched until the copy has been checked.
+
+1. Start PostgreSQL for the copy and do not start the app yet, so migrations
+   do not run on an empty database before the dump is loaded:
+
+```sh
+docker compose -p dashbase-copy up -d --wait postgres
+```
+
+   Use the same Compose files as the live stack. The project name keeps the
+   copy on its own volumes. `--wait` returns after the Postgres health check
+   (`pg_isready`) succeeds.
+
+2. Restore the dump, then the files, into that copy. Place the object files at
+   the path stored in the dump. If the copy uses a different mount, the restored
+   path must still resolve, or recordings will not open.
+
+```sh
+docker compose -p dashbase-copy cp /var/backups/dashbase/dashbase.dump \
+  postgres:/tmp/dashbase.dump
+docker compose -p dashbase-copy exec -T postgres \
+  pg_restore -U dashbase -d dashbase --no-owner --clean --if-exists \
+  /tmp/dashbase.dump
+docker compose -p dashbase-copy exec -T postgres rm -f /tmp/dashbase.dump
+docker compose -p dashbase-copy run --rm --no-deps -T --entrypoint tar app \
+  -C /app/data -xzf - < /var/backups/dashbase/app-data.tgz
+```
+
+   If the backup included a folder outside `/app/data`, extract that folder to
+   the same path on the copy as well:
+
+```sh
+tar -C /mnt/nas -xzf /var/backups/dashbase/dashbase-objects.tgz
+```
+
+3. Start the app. Database migrations run automatically on every container
+   start and only run forward. An older code revision must match the schema in
+   the dump; it cannot roll the schema back. To return to earlier code after a
+   later migration, restore a dump taken with that schema, or keep a code
+   revision that works with the current schema.
+
+```sh
+docker compose -p dashbase-copy up -d --build --wait app
+```
+
+4. Check the copy. Server Compose publishes no host ports, so ask the app
+   container:
+
+```sh
+docker compose -p dashbase-copy exec app wget -qO- http://127.0.0.1:8080/health
+```
+
+   A healthy app prints `{"ok":true,"service":"dashbase"}`. Then sign in with
+   the restored account, open a recording from the library and confirm that
+   playback starts.
+
+The copy is a separate Compose project, so it uses its own volumes. Reach the
+browser the same way you reach any DashBase server, and keep the live site on
+its own volumes until those checks pass.
 
 ## Enable Yandex Maps
 
