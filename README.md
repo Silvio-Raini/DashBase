@@ -11,7 +11,7 @@ and sharing live in `server/`. The source is in this
 [GitHub repository](https://github.com/Silvio-Raini/DashBase). Developers start
 with the [architecture](docs/dashbase-architecture.md) and
 [local development](docs/dashbase-dev.md). The license is AGPL-3.0-only
-(`LICENSE`, `NOTICE`). Upstream branding remains on the inherited marketing pages.
+(`LICENSE`, `NOTICE`).
 
 ## Getting started
 
@@ -32,21 +32,36 @@ Then open [localhost:8080](http://localhost:8080) and create your account.
 The [self-hosting guide](docs/self-hosting.md) covers Docker, configuration,
 storage on a NAS and HTTPS.
 
+## What the hosted library does
+
+Upload recordings, approve them, keep them in the library, group them into
+playlists, see their GPS tracks on the map, open them in the editor, and share
+them.
+
+- **Upload:** drop files or a folder in the library. The server keeps the
+  original and later streams a lighter copy for playback.
+- **Approval:** finished uploads wait under Pending. Open a clip, set the
+  visible range if needed, then approve it into the library.
+- **Library:** search approved recordings, group them by day, add a title,
+  description and keywords, and open a clip.
+- **Playlists:** group recordings. Keep a playlist private, list it on the
+  public page, or share it by link only.
+- **Map:** approved recordings with GPS data appear as routes. Click a route
+  to open its video.
+- **Editor:** play a library recording with the route and speed chart, then
+  re-cut an approved clip or download the original or a custom copy.
+- **Sharing:** publish recordings and playlists in the gallery, keep them
+  unlisted and send the link, or create a share link with an optional
+  password. Public pages show no GPS data.
+
 ## Library
 
 Upload recordings in the library. Search them, group them by day, and open a
-clip in the editor. The server keeps the original and streams a lighter copy.
+clip in the editor.
 
 <p align="center">
   <img src="docs/screenshots/readme-library.webp" alt="The DashBase library with approved dashcam recordings grouped by day">
 </p>
-
-- **Upload and review:** new recordings wait for approval before they reach the
-  library. Choose the visible range when you approve them.
-- **Organize:** search, tags, playlists, and a map of recorded routes.
-- **Share:** publish recordings and playlists in the gallery, or keep them
-  unlisted and send the link. Public pages show no GPS data.
-- **Playback:** the server keeps the original and streams a lighter copy.
 
 ## Pending review
 
@@ -54,16 +69,16 @@ Finished uploads wait under Pending. Open a clip, trim the visible range if
 needed, then approve it into the library.
 
 <p align="center">
-  <img src="docs/screenshots/readme-pending.webp" alt="Pending review of a dashcam clip, with the route on the map, playback controls and Approve">
+  <img src="docs/screenshots/readme-pending.webp" alt="Pending review of a dashcam clip, with playback controls and Approve">
 </p>
 
 ## Playlists
 
-Group recordings into playlists. Keep a playlist private, or publish it in
-the gallery.
+Group recordings into playlists. Keep a playlist private, publish it in the
+gallery, or share it by link only.
 
 <p align="center">
-  <img src="docs/screenshots/readme-playlists.webp" alt="A DashBase playlist named Forest roads, with three recordings">
+  <img src="docs/screenshots/readme-playlists.webp" alt="A DashBase playlist named Archive, with three recordings">
 </p>
 
 ## Map
@@ -78,32 +93,20 @@ its video.
 ## Editor and export
 
 Open a library recording to play it with the route, speed chart and clip
-details. Trim a range and save the result. On an approved clip the editor
-opens Re-cut.
+details. On an approved clip the editor opens Re-cut, so you can change the
+visible range and save it. Download keeps the original cut, or a custom copy
+when you need another quality.
 
 <p align="center">
-  <img src="docs/screenshots/readme-editor.webp" alt="A library recording in the editor, with the deer crossing, speed chart, route map and clip details">
+  <img src="docs/screenshots/readme-editor.webp" alt="A library recording in the editor, with the speed chart, route map and clip details">
 </p>
 
 <p align="center">
   <img src="docs/screenshots/readme-export.webp" alt="Re-cut of an approved library clip, with trim handles and Save">
 </p>
 
-- **Trips and cameras:** groups clips into trips with a shared timeline and
-  synchronized front, rear and cabin views. Supports favorites, notes, markers
-  and search.
-- **Map and charts:** routes are colored by speed, with an all-trips map to
-  filter by location. Hover over the route or chart to jump to that moment.
-- **Events:** detects hard braking and impacts from G-force data alongside
-  dashcam-flagged events, and marks them on the chart and map.
-- **Export:** trim without re-encoding, or combine cameras, make time-lapses
-  and add speed, map and G-force overlays. Keep GPS data in the MP4 or save it
-  as GPX.
-- **Blur:** mark faces and license plates manually, or use detection and
-  tracking in the browser.
-
-Automatic detection, tracking and parts of the export do not work yet on
-recordings streamed from the library; see the
+Local export encoding, automatic blur detection and Follow tracking stay off
+on recordings streamed from the library; see the
 [current limits](docs/dashbase-architecture.md#not-finished). Feature limits by
 browser and operating system are in [browser support](docs/browser-support.md).
 
