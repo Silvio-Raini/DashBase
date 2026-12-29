@@ -3311,7 +3311,7 @@ async function onSaveClick(): Promise<void> {
     }
     const offered = cloudDownload();
     if (purpose === "download" && cloudDownloadMode() === "original") {
-        if (offered?.cut) await offered.saveCut(request);
+        await offered?.saveCut(request);
         offered?.original();
         return;
     }

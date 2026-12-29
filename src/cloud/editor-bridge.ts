@@ -1,8 +1,19 @@
 import { applyRegroup } from "../ui/apply-regroup.js";
-import { type CloudApproveRequest, setCloudApprove, setCloudDownload } from "../ui/cloud-approve.js";
+import {
+    type CloudApproveRequest,
+    setCloudApprove,
+    setCloudDownload,
+    setCloudPlaybackWindow,
+} from "../ui/cloud-approve.js";
 import { openCloudTrip } from "../ui/cloud-trip-open.js";
-import { dom } from "../ui/dom.js";
-import { exportPanelState, notifyExportStateChanged, openExportMode } from "../ui/export-state.js";
+import { activePlayer, dom, forEachVideoSlot } from "../ui/dom.js";
+import {
+    exportPanelState,
+    notifyExportStateChanged,
+    openExportMode,
+    subscribeExportState,
+} from "../ui/export-state.js";
+import { updatePlayerProgressUi } from "../ui/player-scrubber.js";
 import { ingestFiles } from "../ui/ingest.js";
 import { pausePlayback } from "../ui/playback-pause.js";
 import { activeTrip, state } from "../ui/state.js";
@@ -25,6 +36,7 @@ import { hidePendingRail, showPendingRail as paintPendingRail } from "./pending-
 import { ensureProductNav, productNavStatus, removeProductNav } from "./product-nav.js";
 import { hasActiveUploads } from "./upload-tray.js";
 import { uploadFile } from "./upload.js";
+import { storedCut } from "./visible-cut.js";
 
 interface AssetMeta {
     id: string;
@@ -311,14 +323,14 @@ function finishCloudChrome(asset: AssetMeta): void {
 }
 
 function bindDownload(asset: AssetMeta): void {
-    const cut = storedCut(asset);
+    const cut = assetCut(asset);
     setCloudDownload(
         {
             original: () => {
                 location.href = `/api/assets/${asset.id}/content?download=1`;
             },
             cut,
-            saveCut: (request) => saveCut(asset.id, request),
+            saveCut: (request) => saveCut(asset, request),
         },
         downloadModeRequested(),
     );
@@ -333,27 +345,28 @@ function downloadModeRequested(): "original" | "custom" {
     return new URLSearchParams(location.hash.split("?")[1] ?? "").get("mode") === "custom" ? "custom" : "original";
 }
 
-function storedCut(asset: AssetMeta): CloudApproveRequest | null {
-    const start = asset.overlay?.trimStartSec ?? 0;
-    const end = asset.overlay?.trimEndSec;
-    if (end == null || end - start < 0.2) return null;
-    const duration = asset.durationSec;
-    if (duration != null && start <= 0.05 && end >= duration - 0.05) return null;
-    return { startSec: start, endSec: end };
+function assetCut(asset: AssetMeta): CloudApproveRequest | null {
+    return storedCut(asset.durationSec, asset.overlay);
 }
 
 function rememberCut(asset: AssetMeta): void {
-    const cut = storedCut(asset);
+    const cut = assetCut(asset);
     if (!cut || !exportPanelState.range) return;
     exportPanelState.range.startTripSec = cut.startSec;
     exportPanelState.range.endTripSec = cut.endSec ?? exportPanelState.range.endTripSec;
 }
 
-async function saveCut(assetId: string, request: CloudApproveRequest): Promise<void> {
-    await api(`/api/assets/${assetId}/trim`, {
+async function saveCut(asset: AssetMeta, request: CloudApproveRequest): Promise<void> {
+    const duration = asset.durationSec;
+    const endSec = request.endSec;
+    const full = endSec == null || (duration != null && request.startSec <= 0.05 && endSec >= duration - 0.05);
+    await api(`/api/assets/${asset.id}/trim`, {
         method: "POST",
-        body: JSON.stringify({ startSec: request.startSec, endSec: request.endSec }),
+        body: JSON.stringify(full ? { clear: true } : { startSec: request.startSec, endSec }),
     });
+    const live = await api<{ asset: AssetMeta }>(`/api/assets/${asset.id}`);
+    bindDownload(live.asset);
+    bindPlaybackWindow(live.asset);
 }
 
 function splitKeywords(value: string): string[] {
@@ -417,35 +430,70 @@ function paintApprovePlaylists(host: HTMLElement, listed: Playlist[], selected: 
 }
 
 let playbackWindow: { start: number; end: number } | null = null;
-let playbackListener: (() => void) | null = null;
+let playbackListener: ((event: Event) => void) | null = null;
+let exportWindowWatchStarted = false;
+const PLAYBACK_WINDOW_EVENTS = ["timeupdate", "seeked", "loadedmetadata", "durationchange", "canplay", "play"] as const;
 
 function bindPlaybackWindow(asset: AssetMeta): void {
     clearPlaybackWindow();
-    const cut = storedCut(asset);
-    if (!cut || cut.endSec == null) return;
-    playbackWindow = { start: cut.startSec, end: cut.endSec };
-    const video = dom.player;
-    const clamp = (): void => {
-        const window = playbackWindow;
-        if (!window || state.exportModeOpen) return;
-        if (video.currentTime < window.start - 0.05) video.currentTime = window.start;
-        if (video.currentTime > window.end) {
-            video.currentTime = window.end;
-            video.pause();
+    const cut = assetCut(asset);
+    if (!cut || cut.endSec == null) {
+        refreshPlaybackChrome();
+        return;
+    }
+    playbackWindow = { start: cut.startSec, end: cut.endSec ?? cut.startSec };
+    setCloudPlaybackWindow({ startSec: cut.startSec, endSec: cut.endSec });
+    playbackListener = applyPlaybackWindow;
+    forEachVideoSlot((video) => {
+        for (const eventName of PLAYBACK_WINDOW_EVENTS) {
+            video.addEventListener(eventName, playbackListener!);
         }
-    };
-    playbackListener = clamp;
-    video.addEventListener("timeupdate", clamp);
-    video.addEventListener("seeked", clamp);
+    });
+    if (!exportWindowWatchStarted) {
+        exportWindowWatchStarted = true;
+        subscribeExportState(() => {
+            applyPlaybackWindow();
+            refreshPlaybackChrome();
+        });
+    }
+    applyPlaybackWindow();
+    refreshPlaybackChrome();
+}
+
+function applyPlaybackWindow(event?: Event): void {
+    const bounds = playbackWindow;
+    if (!bounds || state.exportModeOpen) return;
+    const fromEvent = event?.currentTarget;
+    const video = fromEvent instanceof HTMLVideoElement ? fromEvent : activePlayer();
+    if (!video.currentSrc && !video.getAttribute("src")) return;
+    if (video.readyState < HTMLMediaElement.HAVE_METADATA) return;
+    // A seek issued before the file is seekable can stick with currentTime at 0.
+    if (video.seeking) return;
+    const seekableEnd = video.seekable.length > 0 ? video.seekable.end(video.seekable.length - 1) : 0;
+    if (seekableEnd <= 0) return;
+    if (video.currentTime < bounds.start - 0.05) video.currentTime = bounds.start;
+    if (video.currentTime > bounds.end) {
+        video.currentTime = bounds.end;
+        video.pause();
+    }
+}
+
+function refreshPlaybackChrome(): void {
+    if (!state.active) return;
+    updatePlayerProgressUi();
 }
 
 function clearPlaybackWindow(): void {
     if (playbackListener) {
-        dom.player.removeEventListener("timeupdate", playbackListener);
-        dom.player.removeEventListener("seeked", playbackListener);
+        forEachVideoSlot((video) => {
+            for (const eventName of PLAYBACK_WINDOW_EVENTS) {
+                video.removeEventListener(eventName, playbackListener!);
+            }
+        });
     }
     playbackListener = null;
     playbackWindow = null;
+    setCloudPlaybackWindow(null);
 }
 
 /**

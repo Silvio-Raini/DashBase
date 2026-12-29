@@ -91,6 +91,8 @@ import { initFrameStep } from "./player-frame-step.js";
 import { initSeekButtons } from "./player-seek-buttons.js";
 import { channelPresentedFrame, initPlayerFrameTimes, subscribePlayerFrames } from "./player-frame-time.js";
 import { initPlayerHotkeys } from "./player-hotkeys.js";
+import { cloudPlaybackWindow } from "./cloud-approve.js";
+import { playbackDisplay } from "../cloud/visible-cut.js";
 import { initPlayerScrubber, type SeekPrecision, updatePlayerProgressUi } from "./player-scrubber.js";
 import { syncCropPreviews } from "./player-crop.js";
 import { initPlayerTileInput } from "./player-tile-input.js";
@@ -206,7 +208,9 @@ export function reconcileActiveTripAfterRegroup(): void {
     const trip = state.trips[state.active.trip];
     if (!trip) return;
 
-    dom.playerBar.total.textContent = formatTime(trip.timeline.contentDurationSec);
+    dom.playerBar.total.textContent = formatTime(
+        playbackDisplay(0, trip.timeline.contentDurationSec, cloudPlaybackWindow(), state.exportModeOpen).durationSec,
+    );
     rebuildChartFromTrip(trip);
     refreshMap(trip);
     syncTopPanel();
@@ -802,7 +806,10 @@ export function playFrame(
         resetFollowInteractionPause();
         refreshMap(trip);
         // On trip change, update the total duration and rebuild the chart for the new track.
-        dom.playerBar.total.textContent = formatTime(trip.timeline.contentDurationSec);
+        dom.playerBar.total.textContent = formatTime(
+            playbackDisplay(0, trip.timeline.contentDurationSec, cloudPlaybackWindow(), state.exportModeOpen)
+                .durationSec,
+        );
         rebuildChartFromTrip(trip);
         // The sidebar is not rebuilt on a trip switch; the three things the
         // old full renderTrips did for an activation happen directly: the

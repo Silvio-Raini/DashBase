@@ -1,14 +1,25 @@
-import { statSync } from "node:fs";
+import { readFileSync, statSync } from "node:fs";
 import path from "node:path";
-import { expect, type Page } from "@playwright/test";
+import { expect, type Page, type Route } from "@playwright/test";
 
 import { SAMPLE_NOGPS } from "../e2e/_fixtures.js";
 
 export const ASSET_ID = "0f8fad5b-d9cb-469f-a165-70867728950e";
 export const CLIP = path.join(SAMPLE_NOGPS, "clip-no-gps.mp4");
 
+export interface MockClipOptions {
+    durationSec?: number;
+    overlay?: { trimStartSec?: number; trimEndSec?: number | null };
+}
+
 /** Answers the API with an empty account, or with one ready clip. */
-export async function mockApi(page: Page, isSignedIn: boolean, hasClip = false, clip = CLIP): Promise<void> {
+export async function mockApi(
+    page: Page,
+    isSignedIn: boolean,
+    hasClip = false,
+    clip = CLIP,
+    options: MockClipOptions = {},
+): Promise<void> {
     await page.route("**/api/**", async (route) => {
         const path = new URL(route.request().url()).pathname;
         const json = (body: unknown, status = 200) =>
@@ -25,11 +36,12 @@ export async function mockApi(page: Page, isSignedIn: boolean, hasClip = false, 
             reviewStatus: "approved",
             hasPoster: false,
             hasGps: false,
-            durationSec: 10,
+            durationSec: options.durationSec ?? 10,
             recordedAt: "2026-01-01T10:00:00.000Z",
             channel: null,
             tripId: null,
             error: null,
+            overlay: options.overlay ?? {},
         };
         switch (path) {
             case "/api/me":
@@ -57,7 +69,7 @@ export async function mockApi(page: Page, isSignedIn: boolean, hasClip = false, 
             case `/api/assets/${ASSET_ID}/channels`:
                 return json({ assets: [{ id: ASSET_ID }] });
             case `/api/assets/${ASSET_ID}/content`:
-                return route.fulfill({ path: clip, contentType: "video/mp4" });
+                return fulfillVideo(route, clip);
             case "/api/projects":
                 return json({ projects: [] });
             case "/api/collections":
@@ -74,4 +86,48 @@ export async function mockApi(page: Page, isSignedIn: boolean, hasClip = false, 
 
 export async function waitForView(page: Page): Promise<void> {
     await expect(page.locator("html")).not.toHaveClass(/is-loading/);
+}
+
+/** Serves the clip with Range support, matching the API so the player can seek. */
+async function fulfillVideo(route: Route, clip: string): Promise<void> {
+    const size = statSync(clip).size;
+    const headers = {
+        "content-type": "video/mp4",
+        "accept-ranges": "bytes",
+        "cache-control": "private, no-store",
+    };
+    const rangeHeader = route.request().headers().range;
+    if (!rangeHeader) {
+        await route.fulfill({ status: 200, headers: { ...headers, "content-length": String(size) }, path: clip });
+        return;
+    }
+    const match = /^bytes=(\d*)-(\d*)$/.exec(rangeHeader.trim());
+    if (!match) {
+        await route.fulfill({ status: 416, headers: { ...headers, "content-range": `bytes */${size}` } });
+        return;
+    }
+    const startRaw = match[1] ?? "";
+    const endRaw = match[2] ?? "";
+    let start = 0;
+    let end = size - 1;
+    if (!startRaw && endRaw) {
+        start = Math.max(0, size - Number(endRaw));
+    } else if (startRaw) {
+        start = Number(startRaw);
+        if (endRaw) end = Math.min(Number(endRaw), size - 1);
+    }
+    if (!Number.isInteger(start) || !Number.isInteger(end) || start < 0 || start >= size || end < start) {
+        await route.fulfill({ status: 416, headers: { ...headers, "content-range": `bytes */${size}` } });
+        return;
+    }
+    const body = readFileSync(clip).subarray(start, end + 1);
+    await route.fulfill({
+        status: 206,
+        headers: {
+            ...headers,
+            "content-length": String(body.length),
+            "content-range": `bytes ${start}-${end}/${size}`,
+        },
+        body,
+    });
 }

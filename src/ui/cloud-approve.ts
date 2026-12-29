@@ -18,10 +18,17 @@ export interface CloudDownload {
 
 export type CloudDownloadMode = "original" | "custom";
 
+/** Visible range of an approved cloud recording, in original-file seconds. */
+export interface CloudPlaybackWindow {
+    startSec: number;
+    endSec: number;
+}
+
 let current: CloudApprove | null = null;
 let approveForm: ((host: HTMLElement) => void) | null = null;
 let download: CloudDownload | null = null;
 let downloadMode: CloudDownloadMode = "original";
+let playbackWindow: CloudPlaybackWindow | null = null;
 
 /** Pending recordings: the panel shows `renderForm` instead of export options. */
 export function setCloudApprove(
@@ -55,4 +62,12 @@ export function cloudDownloadMode(): CloudDownloadMode {
 
 export function setCloudDownloadMode(mode: CloudDownloadMode): void {
     downloadMode = mode;
+}
+
+export function setCloudPlaybackWindow(next: CloudPlaybackWindow | null): void {
+    playbackWindow = next;
+}
+
+export function cloudPlaybackWindow(): CloudPlaybackWindow | null {
+    return playbackWindow;
 }

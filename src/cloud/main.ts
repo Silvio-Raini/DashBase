@@ -4,6 +4,7 @@ import { formatDayHeading } from "../ui/format.js";
 import { createAccountPanel } from "./account-panel.js";
 import { ApiError, api } from "./api.js";
 import { type Asset, formatDuration, formatRecordedAt, libraryTitle, recordingDate } from "./asset-display.js";
+import { visibleDurationSec } from "./visible-cut.js";
 import { channelLabel, cloudLang, countLabel, ct, formatBytes } from "./copy.js";
 import { button, buttonLink, el, ICONS, iconAction, lucide, text } from "./elements.js";
 import { closeRouteMap, openRouteMap } from "./route-map.js";
@@ -447,8 +448,9 @@ function mediaCard(asset: Asset, view: "grid" | "list", onRemove?: () => void): 
     const chips = el("div", "media-chips");
     if (asset.status !== "ready") chips.append(chip(statusLabel(asset.status)));
     if (asset.hasGps) chips.append(chip("GPS"));
-    if (asset.durationSec != null && asset.durationSec > 0) {
-        const duration = chip(formatDuration(asset.durationSec));
+    const shownDuration = visibleDurationSec(asset);
+    if (shownDuration != null && shownDuration > 0) {
+        const duration = chip(formatDuration(shownDuration));
         duration.classList.add("media-duration");
         chips.append(duration);
     }
