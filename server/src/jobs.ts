@@ -4,6 +4,8 @@ import { discardDuplicateAsset, storedOriginalForHash } from "./duplicate-upload
 import { extractStoredTelemetry, type StoredEvent } from "./gps-file.js";
 import { clipTrackFromParent, maxMeasuredSpeedMps, parseGpsText, trackDistanceM } from "./gps-text.js";
 import { enqueuePlayback, PLAYBACK_JOB, playbackJob } from "./playback.js";
+import { backfillPlates, enqueuePlates, platesJob } from "./plates/job.js";
+import { PLATES_JOB } from "./plates/types.js";
 import { posterJpeg, probeMedia } from "./probe.js";
 import { channelFromFilename, recordingTimeFromFilename } from "./recorded-at.js";
 import { readRenderPayload } from "./render.js";
@@ -24,15 +26,17 @@ export async function runDueJobs(deps: Deps, limit = 2): Promise<number> {
         try {
             if (job.kind === "render") await renderJob(deps, job);
             else if (job.kind === PLAYBACK_JOB) await playbackJob(deps, job);
+            else if (job.kind === PLATES_JOB) await platesJob(deps, job);
             else await processJob(deps, job.assetId);
             await deps.store.finishJob(job.id, deps.now().toISOString());
         } catch (err) {
-            const message = err instanceof Error ? err.message : "processing failed";
+            const raw = err instanceof Error ? err.message : "processing failed";
+            const message = job.kind === PLATES_JOB ? "plate read failed" : raw;
             const delayMs = Math.min(15 * 60 * 1000, 2000 * 2 ** Math.max(0, job.attempts - 1));
             const retryAt = new Date(deps.now().getTime() + delayMs).toISOString();
             await deps.store.failJob(job.id, message.slice(0, 500), deps.now().toISOString(), retryAt);
-            // Without a playback copy the original still streams.
-            if (job.attempts >= job.maxAttempts && job.kind !== PLAYBACK_JOB) {
+            // Playback and plate reads leave a ready original in place.
+            if (job.attempts >= job.maxAttempts && job.kind !== PLAYBACK_JOB && job.kind !== PLATES_JOB) {
                 await deps.store.updateAsset(
                     job.assetId,
                     { status: "failed", error: message.slice(0, 500) },
@@ -112,7 +116,10 @@ async function processJob(deps: Deps, assetId: string): Promise<void> {
         console.error("gps extraction failed", asset.id, err instanceof Error ? err.message : "error");
     }
     const ready = await deps.store.getAssetById(asset.id);
-    if (ready) await enqueuePlayback(deps, ready);
+    if (ready) {
+        await enqueuePlates(deps, ready);
+        await enqueuePlayback(deps, ready);
+    }
 }
 
 /** Cuts an approved clip from its original on the worker, blurring boxes when given. */
@@ -154,7 +161,10 @@ async function renderJob(deps: Deps, job: JobRow): Promise<void> {
         createdAt: deps.now().toISOString(),
     });
     const ready = await deps.store.getAssetById(target.id);
-    if (ready) await enqueuePlayback(deps, ready);
+    if (ready) {
+        await enqueuePlates(deps, ready);
+        await enqueuePlayback(deps, ready);
+    }
     if ((await deps.store.gpsPoints(target.id)).length > 0) return;
     try {
         await storeGpsFromParent(deps, { ...target, status: "ready" });
@@ -167,6 +177,8 @@ const SIDECAR_LIMIT = 20 * 1024 * 1024;
 
 /** Bump when the worker stores more per point, so older tracks are read again. */
 const TELEMETRY_VERSION = 1;
+
+export { backfillPlates };
 
 /** Fills tracks that were never read or predate the current telemetry. */
 export async function backfillGps(deps: Deps): Promise<void> {

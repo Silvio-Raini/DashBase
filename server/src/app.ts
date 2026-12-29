@@ -5,6 +5,7 @@ import { readCookie, sameOrigin } from "./http.js";
 import { registerAccount } from "./routes/account.js";
 import { registerAuth } from "./routes/auth.js";
 import { registerLibrary } from "./routes/library.js";
+import { registerPlates } from "./routes/plates.js";
 import { registerPublicGallery } from "./routes/public-gallery.js";
 import { registerOwnerShares, registerPublicShares } from "./routes/shares.js";
 
@@ -62,6 +63,7 @@ export function createApp(deps: Deps): Hono {
     });
     registerAccount(app, deps);
     registerLibrary(app, deps);
+    registerPlates(app, deps);
     registerOwnerShares(app, deps);
     return app;
 }

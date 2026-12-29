@@ -1,10 +1,14 @@
 import postgres from "postgres";
+import { assignCorrectionMatches } from "../plates/merge.js";
 import { buildSummary } from "../summary.js";
 import type {
     AssetListQuery,
     AssetRow,
+    AutomaticPlateReading,
     CollectionRow,
     JobRow,
+    PlateCorrection,
+    PlateReadingRow,
     PasskeyChallengeRow,
     PasskeyRow,
     Store,
@@ -998,7 +1002,7 @@ class PostgresStore implements Store {
             WHERE id = (
                 SELECT id FROM processing_jobs
                 WHERE status = 'queued' AND run_after <= ${now}
-                ORDER BY (kind = 'playback'), run_after
+                ORDER BY (kind = 'plates'), (kind = 'playback'), run_after
                 FOR UPDATE SKIP LOCKED
                 LIMIT 1
             )
@@ -1086,6 +1090,108 @@ class PostgresStore implements Store {
     async gpsPoints(assetId: string) {
         const rows = await this.sql<{ points: unknown }[]>`SELECT points FROM gps_tracks WHERE asset_id = ${assetId}`;
         return asPoints(rows[0]?.points);
+    }
+
+    async listPlateReadings(userId: string, assetId: string) {
+        const rows = await this.sql<Record<string, unknown>[]>`
+            SELECT ${this.sql.unsafe(PLATE)} FROM plate_readings r
+            JOIN media_assets a ON a.id = r.asset_id
+            WHERE r.user_id = ${userId} AND r.asset_id = ${assetId} AND a.deleted_at IS NULL
+            ORDER BY r.start_sec, r.number`;
+        return rows.map(plateOf);
+    }
+
+    async listOwnerPlateReadings(userId: string) {
+        const rows = await this.sql<Record<string, unknown>[]>`
+            SELECT ${this.sql.unsafe(PLATE)} FROM plate_readings r
+            JOIN media_assets a ON a.id = r.asset_id
+            WHERE r.user_id = ${userId} AND a.deleted_at IS NULL
+            ORDER BY r.number, r.start_sec`;
+        return rows.map(plateOf);
+    }
+
+    async replaceAutomaticPlateReadings(
+        userId: string,
+        assetId: string,
+        readings: AutomaticPlateReading[],
+        version: number,
+        at: string,
+    ) {
+        const kept = await this.sql<Record<string, unknown>[]>`
+            SELECT ${this.sql.unsafe(PLATE)} FROM plate_readings r
+            WHERE r.user_id = ${userId} AND r.asset_id = ${assetId} AND r.corrected = true`;
+        const corrected = kept.map(plateOf);
+        await this.sql`
+            DELETE FROM plate_readings
+            WHERE user_id = ${userId} AND asset_id = ${assetId} AND corrected = false`;
+        const matches = assignCorrectionMatches(corrected, readings);
+        for (let index = 0; index < readings.length; index += 1) {
+            const reading = readings[index]!;
+            const match = matches[index];
+            if (match) {
+                await this.sql`
+                    UPDATE plate_readings SET
+                        auto_number = ${reading.number},
+                        auto_country = ${reading.country},
+                        auto_city = ${reading.city},
+                        auto_confidence = ${reading.confidence},
+                        updated_at = ${at}
+                    WHERE id = ${match.id} AND user_id = ${userId}`;
+                continue;
+            }
+            await this.sql`
+                INSERT INTO plate_readings (
+                    id, user_id, asset_id, number, country, city, confidence,
+                    start_sec, end_sec, box_x, box_y, box_w, box_h,
+                    auto_number, auto_country, auto_city, auto_confidence, corrected, created_at, updated_at
+                ) VALUES (
+                    ${crypto.randomUUID()}, ${userId}, ${assetId}, ${reading.number}, ${reading.country}, ${reading.city},
+                    ${reading.confidence}, ${reading.startSec}, ${reading.endSec}, ${reading.boxX}, ${reading.boxY},
+                    ${reading.boxW}, ${reading.boxH}, ${reading.number}, ${reading.country}, ${reading.city},
+                    ${reading.confidence}, false, ${at}, ${at}
+                )`;
+        }
+        await this.sql`
+            UPDATE media_assets SET plates_version = ${version}, updated_at = ${at}
+            WHERE id = ${assetId} AND user_id = ${userId}`;
+    }
+
+    async correctPlateReading(userId: string, readingId: string, patch: PlateCorrection, at: string) {
+        const current = await this.sql<Record<string, unknown>[]>`
+            SELECT ${this.sql.unsafe(PLATE)} FROM plate_readings r
+            JOIN media_assets a ON a.id = r.asset_id
+            WHERE r.id = ${readingId} AND r.user_id = ${userId} AND a.deleted_at IS NULL`;
+        const row = current[0] ? plateOf(current[0]) : null;
+        if (!row) return null;
+        if (patch.corrected === false) {
+            await this.sql`
+                UPDATE plate_readings SET
+                    number = auto_number, country = auto_country, city = auto_city, confidence = auto_confidence,
+                    corrected = false, updated_at = ${at}
+                WHERE id = ${readingId} AND user_id = ${userId}`;
+        } else {
+            await this.sql`
+                UPDATE plate_readings SET
+                    number = ${patch.number ?? row.number},
+                    country = ${patch.country === undefined ? row.country : patch.country},
+                    city = ${patch.city === undefined ? row.city : patch.city},
+                    confidence = ${patch.confidence ?? row.confidence},
+                    corrected = true,
+                    updated_at = ${at}
+                WHERE id = ${readingId} AND user_id = ${userId}`;
+        }
+        const updated = await this.sql<Record<string, unknown>[]>`
+            SELECT ${this.sql.unsafe(PLATE)} FROM plate_readings r WHERE r.id = ${readingId} AND r.user_id = ${userId}`;
+        return updated[0] ? plateOf(updated[0]) : null;
+    }
+
+    async listVideosNeedingPlates(platesVersion: number) {
+        const rows = await this.sql<Record<string, unknown>[]>`
+            SELECT ${this.sql.unsafe(ASSET)} FROM media_assets a
+            WHERE a.deleted_at IS NULL AND a.status = 'ready' AND a.content_type LIKE 'video/%'
+              AND a.kind IN ('original', 'export') AND a.plates_version < ${platesVersion}
+            ORDER BY a.created_at`;
+        return rows.map(assetOf);
     }
 
     async listApprovedTracks(userId: string) {
@@ -1351,6 +1457,54 @@ function asPoints(value: unknown): import("./types.js").GpsPoint[] {
         points.push(point);
     }
     return points;
+}
+
+const PLATE = `
+    r.id,
+    r.user_id AS "userId",
+    r.asset_id AS "assetId",
+    r.number,
+    r.country,
+    r.city,
+    r.confidence,
+    r.start_sec AS "startSec",
+    r.end_sec AS "endSec",
+    r.box_x AS "boxX",
+    r.box_y AS "boxY",
+    r.box_w AS "boxW",
+    r.box_h AS "boxH",
+    r.auto_number AS "autoNumber",
+    r.auto_country AS "autoCountry",
+    r.auto_city AS "autoCity",
+    r.auto_confidence AS "autoConfidence",
+    r.corrected,
+    r.created_at AS "createdAt",
+    r.updated_at AS "updatedAt"
+`;
+
+function plateOf(row: Record<string, unknown>): PlateReadingRow {
+    return {
+        id: String(row.id),
+        userId: String(row.userId),
+        assetId: String(row.assetId),
+        number: String(row.number),
+        country: (row.country as string | null) ?? null,
+        city: (row.city as string | null) ?? null,
+        confidence: num(row.confidence) ?? 0,
+        startSec: num(row.startSec) ?? 0,
+        endSec: num(row.endSec) ?? 0,
+        boxX: num(row.boxX) ?? 0,
+        boxY: num(row.boxY) ?? 0,
+        boxW: num(row.boxW) ?? 0,
+        boxH: num(row.boxH) ?? 0,
+        autoNumber: String(row.autoNumber),
+        autoCountry: (row.autoCountry as string | null) ?? null,
+        autoCity: (row.autoCity as string | null) ?? null,
+        autoConfidence: num(row.autoConfidence) ?? 0,
+        corrected: Boolean(row.corrected),
+        createdAt: iso(row.createdAt as Date) ?? "",
+        updatedAt: iso(row.updatedAt as Date) ?? "",
+    };
 }
 
 function asDocument(value: unknown): Record<string, string> {

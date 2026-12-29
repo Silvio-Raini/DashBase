@@ -1,0 +1,10 @@
+eng.traineddata
+
+Tesseract LSTM English language data, Apache License 2.0.
+
+Source: tessdata_fast
+https://github.com/tesseract-ocr/tessdata_fast
+File: eng.traineddata
+
+The DashBase server loads this file from disk. Recognition does not download
+language data or call a third-party OCR service.

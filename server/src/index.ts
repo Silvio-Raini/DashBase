@@ -3,7 +3,14 @@ import path from "node:path";
 import { createApp } from "./app.js";
 import { ConfigError } from "./config-error.js";
 import { loadEnv } from "./env.js";
-import { backfillChannel, backfillGps, backfillPosters, backfillRecordedAt, runDueJobs } from "./jobs.js";
+import {
+    backfillChannel,
+    backfillGps,
+    backfillPlates,
+    backfillPosters,
+    backfillRecordedAt,
+    runDueJobs,
+} from "./jobs.js";
 import { backfillPlayback } from "./playback.js";
 import { createPostgresStore } from "./store/postgres.js";
 import { createFsStorage } from "./storage/fs.js";
@@ -73,6 +80,9 @@ async function main(): Promise<void> {
         });
         void backfillPlayback(deps).catch((err: unknown) => {
             console.error("playback backfill failed", err instanceof Error ? err.message : "error");
+        });
+        void backfillPlates(deps).catch((err: unknown) => {
+            console.error("plate backfill failed", err instanceof Error ? err.message : "error");
         });
         // One tick at a time: overlapping ticks would stack ffmpeg encodes on the host.
         let working = false;
