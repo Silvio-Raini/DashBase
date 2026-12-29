@@ -1,4 +1,5 @@
 import { type Asset, formatDuration, formatRecordedAt, libraryTitle, recordingDate } from "./asset-display.js";
+import { visibleDurationSec } from "./visible-cut.js";
 import { api } from "./api.js";
 import { channelLabel, countLabel, ct, formatBytes } from "./copy.js";
 import { button, buttonLink, el, ICONS, iconAction, lucide, text } from "./elements.js";
@@ -213,7 +214,7 @@ function playlistHead(
 ): HTMLElement {
     const head = el("header", "playlist-head");
     const facts = [countLabel(assets.length, "videos")];
-    const seconds = assets.reduce((sum, asset) => sum + (asset.durationSec ?? 0), 0);
+    const seconds = assets.reduce((sum, asset) => sum + (visibleDurationSec(asset) ?? 0), 0);
     if (seconds > 0) facts.push(`${formatDuration(seconds)} ${ct("totalDuration")}`);
 
     const name = el("h2", "playlist-name", playlist.name);
@@ -380,9 +381,10 @@ function videoRow(asset: Asset, onRemove: () => void): HTMLElement {
 
     const facts = el("div", "playlist-row-facts");
     const recorded = recordingDate(asset);
+    const shownDuration = visibleDurationSec(asset);
     facts.append(
         text("span", recorded ? formatRecordedAt(recorded.toISOString()) : ""),
-        text("span", asset.durationSec ? formatDuration(asset.durationSec) : ""),
+        text("span", shownDuration ? formatDuration(shownDuration) : ""),
         text("span", formatBytes(asset.byteSize)),
     );
 

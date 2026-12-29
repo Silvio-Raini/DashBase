@@ -18,6 +18,7 @@ export interface Asset {
     description?: string;
     reviewStatus?: "pending" | "approved";
     kind?: string;
+    overlay?: { trimStartSec?: number; trimEndSec?: number | null } | null;
 }
 
 /** Library day groups use the recording clock, never the upload time. */

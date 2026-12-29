@@ -41,7 +41,11 @@ export function clearCloudMarkerSync(): void {
 }
 
 /** Replaces trip pins with the overlay stored on the cloud asset. */
-export function applyCloudMarkers(overlay: unknown, trip: Trip | null = activeTrip()): void {
+export function applyCloudMarkers(
+    overlay: unknown,
+    trip: Trip | null = activeTrip(),
+    timeline: "cut" | "original" = "cut",
+): void {
     if (!trip) return;
     const markers = asOverlay(overlay).markers ?? [];
     applyingRemote = true;
@@ -49,12 +53,14 @@ export function applyCloudMarkers(overlay: unknown, trip: Trip | null = activeTr
         for (const existing of markersForTrip(trip)) {
             deleteMarker(existing.id, false);
         }
-        const trim = typeof overlayTrimStart(overlay) === "number" ? overlayTrimStart(overlay)! : 0;
+        const trim =
+            timeline === "cut" && typeof overlayTrimStart(overlay) === "number" ? overlayTrimStart(overlay)! : 0;
         for (const marker of markers) {
             if (!marker.text || marker.offsetSec == null || !Number.isFinite(marker.offsetSec)) continue;
             const relative = marker.offsetSec - trim;
             if (relative < 0) continue;
-            addMarker(trip, trip.startUtc + relative * 1000, marker.text);
+            if (trip.timeline.contentDurationSec > 0 && relative > trip.timeline.contentDurationSec + 0.05) continue;
+            addMarker(trip, (trip.startUtc + relative) * 1000, marker.text);
         }
     } finally {
         applyingRemote = false;
@@ -63,7 +69,7 @@ export function applyCloudMarkers(overlay: unknown, trip: Trip | null = activeTr
 
 export function serializeTripMarkers(trip: Trip): CloudOverlayMarker[] {
     return markersForTrip(trip).map((marker) => ({
-        offsetSec: marker.anchor?.offsetSec ?? (marker.utc - trip.startUtc) / 1000,
+        offsetSec: marker.anchor?.offsetSec ?? marker.utc / 1000 - trip.startUtc,
         text: marker.text,
     }));
 }
