@@ -155,6 +155,32 @@ describe("buildSummary", () => {
         expect(summary.withGps).toBe(1);
     });
 
+    it("counts a pending front and rear capture as one group", () => {
+        const summary = buildSummary({
+            assets: [
+                asset({
+                    id: "pend-f",
+                    filename: "2026_0601_120000_F.MP4",
+                    channel: "front",
+                    status: "ready",
+                }),
+                asset({
+                    id: "pend-r",
+                    filename: "2026_0601_120000_R.MP4",
+                    channel: "rear",
+                    status: "ready",
+                }),
+            ],
+            tracks: new Map(),
+            trips: 0,
+            favorites: 0,
+            playlists: 0,
+        });
+        expect(summary.pending).toBe(1);
+        expect(summary.uploaded).toBe(1);
+        expect(summary.videos).toBe(0);
+    });
+
     it("counts pending, processing, failed and playlists without double-counting cameras", () => {
         const summary = buildSummary({
             assets: [
@@ -194,6 +220,8 @@ describe("buildSummary", () => {
             favorites: 3,
             playlists: 4,
         });
+        // Failed originals stay on the pending surface, so pending is the
+        // collapsed ready pair plus the failed file.
         expect(summary.uploaded).toBe(3);
         expect(summary.processing).toBe(1);
         expect(summary.pending).toBe(2);
