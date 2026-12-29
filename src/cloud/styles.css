@@ -919,6 +919,39 @@ a.stat-tile--link:focus-visible {
     inset: 0;
 }
 
+.route-map-preview {
+    position: absolute;
+    z-index: 2;
+    width: 160px;
+    overflow: hidden;
+    pointer-events: none;
+    border: 1px solid var(--border);
+    border-radius: var(--dc-radius-sm);
+    background: var(--bg-elev);
+    box-shadow: 0 8px 24px color-mix(in srgb, var(--fg) 18%, transparent);
+}
+
+.route-map-preview[hidden] {
+    display: none;
+}
+
+.route-map-preview img,
+.route-map-preview .poster-fallback {
+    width: 100%;
+    aspect-ratio: 16 / 9;
+    object-fit: cover;
+    background: var(--bg);
+}
+
+.route-map-preview img {
+    display: block;
+}
+
+.route-map-preview .poster-fallback {
+    display: grid;
+    place-items: center;
+}
+
 #dashbase-platform .map-control-btn {
     color: var(--fg);
 }
