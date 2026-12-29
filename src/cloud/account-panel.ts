@@ -20,7 +20,8 @@ interface PasskeyList {
     passkeys: { id: string; name: string; createdAt: string; lastUsedAt: string | null }[];
 }
 
-const SUBMIT_CLASS = "dc-btn dc-btn--secondary";
+const SUBMIT_CLASS = "dc-btn dc-btn--primary";
+const SECONDARY_CLASS = "dc-btn dc-btn--secondary";
 
 /** Profile, password and passkeys of the signed-in account. `onChange` reloads the settings section. */
 export function createAccountPanel(me: Account, onChange: () => void): HTMLElement {
@@ -180,7 +181,7 @@ function passkeyRow(passkey: PasskeyList["passkeys"][number], onRemove: () => vo
     text.append(name, detail);
     const remove = document.createElement("button");
     remove.type = "button";
-    remove.className = SUBMIT_CLASS;
+    remove.className = SECONDARY_CLASS;
     remove.textContent = t("account.passkeys.remove");
     remove.addEventListener("click", onRemove);
     row.append(text, remove);
