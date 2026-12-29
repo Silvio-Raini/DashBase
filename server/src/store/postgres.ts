@@ -704,6 +704,11 @@ class PostgresStore implements Store {
         return rows[0] ? collectionOf(rows[0]) : null;
     }
 
+    async deleteCollection(userId: string, id: string) {
+        const rows = await this.sql`DELETE FROM collections WHERE id = ${id} AND user_id = ${userId} RETURNING id`;
+        return rows.length > 0;
+    }
+
     async listCollectionIdsForAsset(userId: string, assetId: string) {
         const rows = await this.sql<{ collectionId: string }[]>`
             SELECT ca.collection_id AS "collectionId"

@@ -267,13 +267,19 @@ test("a first playlist is offered in the empty state only", async ({ page }) => 
 interface PlaylistServer {
     names: Record<string, string>;
     removed: string[];
+    deleted: string[];
     deletedRecordings: number;
 }
 
 /** Two playlists; the first holds the clip until it is taken out. */
 async function mockPlaylists(page: Page): Promise<PlaylistServer> {
     await mockApi(page, true, true);
-    const server: PlaylistServer = { names: { alps: "Alps", trip: "Trip" }, removed: [], deletedRecordings: 0 };
+    const server: PlaylistServer = {
+        names: { alps: "Alps", trip: "Trip" },
+        removed: [],
+        deleted: [],
+        deletedRecordings: 0,
+    };
     await page.route("**/api/collections", (route) =>
         route.fulfill({
             json: {
@@ -283,6 +289,11 @@ async function mockPlaylists(page: Page): Promise<PlaylistServer> {
     );
     await page.route("**/api/collections/*", (route) => {
         const id = new URL(route.request().url()).pathname.split("/").pop()!;
+        if (route.request().method() === "DELETE") {
+            delete server.names[id];
+            server.deleted.push(id);
+            return route.fulfill({ json: { ok: true } });
+        }
         server.names[id] = (route.request().postDataJSON() as { name: string }).name;
         return route.fulfill({ json: { collection: { id, name: server.names[id], visibility: "private" } } });
     });
@@ -340,6 +351,37 @@ for (const mode of ["List", "Grid"]) {
         expect(server.deletedRecordings).toBe(0);
     });
 }
+
+test("deleting a playlist asks first and then shows another playlist or the empty state", async ({ page }) => {
+    const server = await mockPlaylists(page);
+    await page.goto("/en/#/playlists?id=alps");
+    await waitForView(page);
+    const view = page.locator("#dashbase-platform .playlists-page");
+    const remove = view.getByRole("button", { name: "Delete" });
+    const dialog = page.getByRole("dialog", { name: "Delete Alps?" });
+    await remove.click();
+    await expect(dialog).toBeVisible();
+    await expect(dialog.getByText("The videos stay in the library. The share link stops working.")).toBeVisible();
+    await dialog.getByRole("button", { name: "Close" }).click();
+    await expect(dialog).toHaveCount(0);
+    await expect(view.getByRole("heading", { level: 2 })).toHaveText("Alps");
+    expect(server.deleted).toEqual([]);
+
+    await remove.click();
+    await dialog.getByRole("button", { name: "Delete" }).click();
+    await expect(view.getByRole("heading", { level: 2 })).toHaveText("Trip");
+    await expect(view.getByRole("link", { name: "Alps" })).toHaveCount(0);
+    await expect(view.getByRole("link", { name: "Trip" })).toBeVisible();
+    expect(server.deleted).toEqual(["alps"]);
+    expect(server.deletedRecordings).toBe(0);
+
+    await view.getByRole("button", { name: "Delete" }).click();
+    await page.getByRole("dialog", { name: "Delete Trip?" }).getByRole("button", { name: "Delete" }).click();
+    await expect(view.getByText("No playlists yet")).toBeVisible();
+    await expect(view.getByRole("button", { name: "New playlist" })).toHaveCount(1);
+    expect(server.deleted).toEqual(["alps", "trip"]);
+    expect(server.deletedRecordings).toBe(0);
+});
 
 test("a playlist is renamed in a dialog that gives focus back", async ({ page }) => {
     await mockPlaylists(page);

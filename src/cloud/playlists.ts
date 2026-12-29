@@ -1,6 +1,6 @@
 import { activateModal, deactivateModal } from "../ui/modal-helper.js";
 import { api } from "./api.js";
-import { cloudLang, ct } from "./copy.js";
+import { cloudLang, ct, ctName } from "./copy.js";
 
 export type PlaylistVisibility = "private" | "unlisted" | "public";
 
@@ -31,6 +31,10 @@ export async function updatePlaylist(
     await api(`/api/collections/${playlistId}`, { method: "PATCH", body: JSON.stringify(change) });
 }
 
+export async function deletePlaylist(playlistId: string): Promise<void> {
+    await api(`/api/collections/${playlistId}`, { method: "DELETE" });
+}
+
 export async function addAssetToPlaylist(playlistId: string, assetId: string): Promise<void> {
     await api(`/api/collections/${playlistId}/assets`, {
         method: "POST",
@@ -47,14 +51,14 @@ export function sortPlaylists(items: Playlist[]): Playlist[] {
     return [...items].sort((a, b) => a.name.localeCompare(b.name, locale));
 }
 
-let closeNameDialog: (() => void) | null = null;
+let closeOpenDialog: (() => void) | null = null;
 
 /** Small name dialog for a new or existing playlist. Returns null when cancelled. */
 export function askPlaylistName(
     { title, value }: { title: string; value: string } = { title: ct("newCollection"), value: "" },
 ): Promise<string | null> {
     return new Promise((resolve) => {
-        closeNameDialog?.();
+        closeOpenDialog?.();
         const overlay = document.createElement("div");
         overlay.className = "dashbase-storage-path-overlay";
         const panel = document.createElement("form");
@@ -76,7 +80,7 @@ export function askPlaylistName(
         const actions = document.createElement("div");
         actions.className = "dashbase-storage-path-actions";
         const finish = (name: string | null): void => {
-            closeNameDialog = null;
+            closeOpenDialog = null;
             window.removeEventListener("hashchange", cancelNaming);
             deactivateModal(overlay);
             overlay.remove();
@@ -104,10 +108,59 @@ export function askPlaylistName(
         });
         // The dialog lives outside the page, which Back would replace beneath it.
         window.addEventListener("hashchange", cancelNaming);
-        closeNameDialog = cancelNaming;
+        closeOpenDialog = cancelNaming;
         document.body.append(overlay);
         activateModal(overlay, { onClose: cancelNaming, initialFocus: field });
         field.select();
+    });
+}
+
+/** Confirms deleting a playlist. Returns false when cancelled. */
+export function askDeletePlaylist(name: string): Promise<boolean> {
+    return new Promise((resolve) => {
+        closeOpenDialog?.();
+        const overlay = document.createElement("div");
+        overlay.className = "dashbase-storage-path-overlay";
+        const panel = document.createElement("div");
+        panel.className = "dashbase-storage-path-panel";
+        panel.setAttribute("role", "dialog");
+        panel.setAttribute("aria-modal", "true");
+        panel.setAttribute("aria-labelledby", "dashbase-playlist-delete-title");
+        const heading = document.createElement("h2");
+        heading.id = "dashbase-playlist-delete-title";
+        heading.textContent = ctName("deletePlaylistTitle", name);
+        const hint = document.createElement("p");
+        hint.textContent = ct("deletePlaylistHint");
+        const actions = document.createElement("div");
+        actions.className = "dashbase-storage-path-actions";
+        const finish = (confirmed: boolean): void => {
+            closeOpenDialog = null;
+            window.removeEventListener("hashchange", cancelDelete);
+            deactivateModal(overlay);
+            overlay.remove();
+            resolve(confirmed);
+        };
+        const cancelDelete = (): void => finish(false);
+        const cancel = document.createElement("button");
+        cancel.type = "button";
+        cancel.className = "dc-btn dc-btn--secondary";
+        cancel.textContent = ct("close");
+        cancel.addEventListener("click", cancelDelete);
+        const confirm = document.createElement("button");
+        confirm.type = "button";
+        confirm.className = "dc-btn dc-btn--primary";
+        confirm.textContent = ct("deletePlaylist");
+        confirm.addEventListener("click", () => finish(true));
+        actions.append(cancel, confirm);
+        panel.append(heading, hint, actions);
+        overlay.append(panel);
+        overlay.addEventListener("click", (event) => {
+            if (event.target === overlay) cancelDelete();
+        });
+        window.addEventListener("hashchange", cancelDelete);
+        closeOpenDialog = cancelDelete;
+        document.body.append(overlay);
+        activateModal(overlay, { onClose: cancelDelete, initialFocus: cancel });
     });
 }
 

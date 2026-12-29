@@ -427,6 +427,13 @@ export function createMemoryStore(): Store {
             if (patch.visibility !== undefined) row.visibility = patch.visibility;
             return row;
         },
+        async deleteCollection(userId, id) {
+            const index = collections.findIndex((row) => row.id === id && row.userId === userId);
+            if (index < 0) return false;
+            collections.splice(index, 1);
+            removeWhere(collectionAssets, (item) => item.collectionId === id);
+            return true;
+        },
         async listCollectionIdsForAsset(userId, assetId) {
             if (!visibleAsset(userId, assetId)) return [];
             const owned = new Set(collections.filter((row) => row.userId === userId).map((row) => row.id));

@@ -84,6 +84,9 @@ export type CloudKey =
     | "playlistMissingTitle"
     | "playlistMissingHint"
     | "renamePlaylist"
+    | "deletePlaylist"
+    | "deletePlaylistTitle"
+    | "deletePlaylistHint"
     | "totalDuration"
     | "viewLabel"
     | "pending"
@@ -347,6 +350,9 @@ const en: Record<CloudKey, string> = {
     playlistMissingTitle: "Playlist not found",
     playlistMissingHint: "It may have been removed. Choose another one from the list.",
     renamePlaylist: "Rename playlist",
+    deletePlaylist: "Delete",
+    deletePlaylistTitle: "Delete {name}?",
+    deletePlaylistHint: "The videos stay in the library. The share link stops working.",
     totalDuration: "total",
     viewLabel: "View",
 };
@@ -530,6 +536,9 @@ const de: Record<CloudKey, string> = {
     playlistMissingTitle: "Playlist nicht gefunden",
     playlistMissingHint: "Vielleicht wurde sie entfernt. Wähle eine andere aus der Liste.",
     renamePlaylist: "Playlist umbenennen",
+    deletePlaylist: "Löschen",
+    deletePlaylistTitle: "{name} löschen?",
+    deletePlaylistHint: "Die Videos bleiben in der Mediathek. Der Freigabelink funktioniert danach nicht mehr.",
     totalDuration: "gesamt",
     viewLabel: "Ansicht",
 };
@@ -545,6 +554,11 @@ export function cloudLang(): "de" | "en" {
 
 export function ct(key: CloudKey): string {
     return (cloudLang() === "de" ? de : en)[key];
+}
+
+/** Fills `{name}` in a cloud string, such as a playlist confirmation. */
+export function ctName(key: CloudKey, name: string): string {
+    return ct(key).replaceAll("{name}", name);
 }
 
 /** A count with its noun, such as "1 Video" or "3 Videos". */
