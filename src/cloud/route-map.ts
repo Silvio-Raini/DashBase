@@ -2,6 +2,7 @@
 // editor's map of all trips. It only draws approved routes.
 
 import { channelLabel, ct } from "./copy.js";
+import { navigate } from "./navigation.js";
 import { t } from "../i18n/index.js";
 import { getUnits, subscribeUnitsChange } from "../units-pref.js";
 import { MapAttributionControl } from "../ui/map-attribution-control.js";
@@ -162,7 +163,7 @@ export function openRouteMap(host: HTMLElement, tracks: RouteTrack[]): void {
             const hit = nearestRoute(created, event.point, routes);
             if (!hit) return;
             const editorTime = editorTimeFromRouteHit(hit.fileTimeSec, hit.route.cutStartSec);
-            location.hash = libraryRouteOpenHash(hit.route.assetId, editorTime);
+            navigate(libraryRouteOpenHash(hit.route.assetId, editorTime));
         });
         unregister = registerViewerMap({
             map: created,

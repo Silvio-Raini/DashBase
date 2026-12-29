@@ -32,7 +32,7 @@ const CUT = {
 
 test("the library shows and plays only the saved cut", async ({ page }) => {
     await mockApi(page, true, true, CLIP, CUT);
-    await page.goto("/en/#/library");
+    await page.goto("/en/library");
     await waitForView(page);
 
     const card = page.locator("#dashbase-platform .media-thumb");
@@ -115,7 +115,7 @@ test("the library shows and plays only the saved cut", async ({ page }) => {
 
 test("export and re-trim restore the original timeline", async ({ page }) => {
     await mockApi(page, true, true, CLIP, CUT);
-    await page.goto("/en/#/library");
+    await page.goto("/en/library");
     await waitForView(page);
     await page.locator("#dashbase-platform .media-thumb").click();
     await expect(page.locator("#player-total")).toHaveText("0:01");

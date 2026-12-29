@@ -80,7 +80,7 @@ test.describe("ingest", () => {
                 return isConfigSupported(config);
             };
         });
-        // beforeEach already opened #/local; reload so the codec probe sees this navigation.
+        // beforeEach already opened /local; reload so the codec probe sees this navigation.
         await reloadApp(page);
         await page.waitForFunction(() => !document.documentElement.classList.contains("is-loading"));
         await loadTrip(page, SAMPLE_70MAI);

@@ -25,8 +25,10 @@ import {
     storagePathsDiffer,
 } from "./storage-path.js";
 import { pageEmpty } from "./page-empty.js";
+import { appHref, installNavigation, navigate } from "./navigation.js";
 import { playlistsPage } from "./playlists-page.js";
 import { createPublicPlayer } from "./public-player.js";
+import { readRoute } from "./routes.js";
 import { createSignInForm } from "./sign-in.js";
 import { enqueueUploads } from "./upload-tray.js";
 import "./styles.css";
@@ -65,7 +67,7 @@ export interface CloudRoute {
 }
 
 export function readCloudRoute(): CloudRoute {
-    return parseHash();
+    return readRoute();
 }
 
 export function startCloudApp(host: HTMLElement, options?: { standalone?: boolean }): void {
@@ -78,7 +80,7 @@ export function startCloudApp(host: HTMLElement, options?: { standalone?: boolea
     // The hosted router in host.ts drives embedded renders.
     if (standalone && !listening) {
         listening = true;
-        window.addEventListener("hashchange", () => {
+        installNavigation(() => {
             void render();
         });
         void render();
@@ -117,9 +119,9 @@ function render(): Promise<void> {
 }
 
 async function renderRoute(): Promise<void> {
-    const { path, params } = parseHash();
+    const { path, params } = readRoute();
     if (path === "" || path === "/editor" || path === "/pending") return;
-    // The host opens the editor for this hash; the grid stays under plain #/library.
+    // The host opens the editor for this path; the grid stays under plain /library.
     if (path === "/library" && (params.get("assets") ?? "").trim()) return;
     const token = ++renderToken;
     if (path.startsWith("/s/")) {
@@ -232,29 +234,39 @@ async function dashboardPage(): Promise<HTMLElement> {
                 key: "approved",
                 label: ct("approvedVideos"),
                 value: formatDashboardCount(summary.videos),
-                href: "#/library",
+                href: appHref("/library"),
             },
-            { key: "pending", label: ct("pending"), value: formatDashboardCount(summary.pending), href: "#/pending" },
-            { key: "with-gps", label: ct("withGps"), value: formatDashboardCount(summary.withGps), href: "#/map" },
+            {
+                key: "pending",
+                label: ct("pending"),
+                value: formatDashboardCount(summary.pending),
+                href: appHref("/pending"),
+            },
+            {
+                key: "with-gps",
+                label: ct("withGps"),
+                value: formatDashboardCount(summary.withGps),
+                href: appHref("/map"),
+            },
             { key: "distance", label: ct("distanceDriven"), value: formatDistanceKm(summary.distanceM) },
             {
                 key: "playlists",
                 label: ct("collections"),
                 value: formatDashboardCount(summary.playlists),
-                href: "#/playlists",
+                href: appHref("/playlists"),
             },
             { key: "processing", label: ct("inProcessing"), value: formatDashboardCount(summary.processing) },
             {
                 key: "failed",
                 label: ct("failedRecordings"),
                 value: formatDashboardCount(summary.failed),
-                href: "#/pending",
+                href: appHref("/pending"),
             },
         ]),
         text("h2", ct("recent")),
     );
     if (summary.recent.length > 0) page.append(assetList(summary.recent));
-    else page.append(emptyLibrary(buttonLink("#/library", ct("library"), "primary")));
+    else page.append(emptyLibrary(buttonLink(appHref("/library"), ct("library"), "primary")));
     if (notifications.notifications.length > 0) {
         page.append(text("h2", ct("activity")));
         const list = el("ul", "activity");
@@ -382,7 +394,7 @@ async function libraryPage(): Promise<HTMLElement> {
     if (data.assets.length > 0) page.append(groupedAssetList(data.assets, view));
     else if (search.value.trim())
         page.append(pageEmpty({ title: ct("emptySearchTitle"), hint: ct("emptySearchHint") }));
-    else page.append(emptyLibrary(buttonLink("#/pending", ct("pending"))));
+    else page.append(emptyLibrary(buttonLink(appHref("/pending"), ct("pending"))));
     if (data.assets.some((asset) => asset.status === "processing")) scheduleLibraryRefresh();
     return page;
 }
@@ -393,7 +405,7 @@ let libraryRefreshTimer = 0;
 function scheduleLibraryRefresh(): void {
     window.clearTimeout(libraryRefreshTimer);
     libraryRefreshTimer = window.setTimeout(() => {
-        const { path, params } = parseHash();
+        const { path, params } = readRoute();
         if (path === "/library" && !(params.get("assets") ?? "").trim()) void render();
     }, 5000);
 }
@@ -571,10 +583,10 @@ function mediaCard(asset: Asset, view: "grid" | "list", onRemove?: () => void): 
     if (asset.status === "ready") {
         actions.append(
             iconAction(ct("openEditor"), ICONS.play, () => {
-                location.hash = `/library?assets=${encodeURIComponent(asset.id)}`;
+                navigate(`/library?assets=${encodeURIComponent(asset.id)}`);
             }),
             iconAction(ct("download"), ICONS.download, () => {
-                location.hash = `/library?assets=${encodeURIComponent(asset.id)}&download=1`;
+                navigate(`/library?assets=${encodeURIComponent(asset.id)}&download=1`);
             }),
             iconAction(ct("editDetails"), ICONS.pencil, () => {
                 void editDetails(card, asset);
@@ -599,7 +611,7 @@ function mediaCard(asset: Asset, view: "grid" | "list", onRemove?: () => void): 
         thumb.setAttribute("role", "button");
         thumb.setAttribute("aria-label", `${ct("openEditor")}: ${title}`);
         const open = (): void => {
-            location.hash = `/library?assets=${encodeURIComponent(asset.id)}`;
+            navigate(`/library?assets=${encodeURIComponent(asset.id)}`);
         };
         thumb.addEventListener("click", (event) => {
             if ((event.target as HTMLElement | null)?.closest(".media-actions")) return;
@@ -716,7 +728,7 @@ function fillAccountSettings(host: HTMLElement): void {
 }
 
 function openDashboard(): void {
-    location.hash = "/dashboard";
+    navigate("/dashboard");
 }
 
 /** Failure line of the share form, hidden until there is one. */
@@ -861,7 +873,7 @@ async function mapPage(): Promise<HTMLElement> {
             pageEmpty({
                 title: ct("emptyMapTitle"),
                 hint: ct("emptyMapHint"),
-                action: buttonLink("#/library", ct("library"), "primary"),
+                action: buttonLink(appHref("/library"), ct("library"), "primary"),
             }),
         );
         return empty;
@@ -910,11 +922,11 @@ async function saveDetails(id: string, description: string, keywords: string): P
 async function logout(): Promise<void> {
     await api("/api/auth/logout", { method: "POST", body: "{}" });
     closeSettingsModal();
-    location.hash = "/login";
+    navigate("/login");
 }
 
 function settingsLoginLink(): HTMLAnchorElement {
-    const node = link("#/login", ct("login"));
+    const node = link(appHref("/login"), ct("login"));
     node.addEventListener("click", closeSettingsModal);
     return node;
 }
@@ -929,20 +941,6 @@ function statusLabel(status: Asset["status"]): string {
     if (status === "processing") return ct("processing");
     if (status === "failed") return ct("failed");
     return ct("ready");
-}
-
-function parseHash(): CloudRoute {
-    const raw = location.hash.replace(/^#/, "");
-    if (!raw)
-        return {
-            path: standalone ? "/dashboard" : "",
-            params: new URLSearchParams(),
-        };
-    const [path, query] = raw.split("?");
-    return {
-        path: path || "/dashboard",
-        params: new URLSearchParams(query ?? ""),
-    };
 }
 
 const embeddedRoot = document.querySelector<HTMLElement>("#app");

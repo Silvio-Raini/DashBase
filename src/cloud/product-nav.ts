@@ -1,11 +1,13 @@
 import { ct } from "./copy.js";
+import { appHref } from "./navigation.js";
+import { routePath } from "./routes.js";
 
-const NAV: { hash: string; key: "dashboard" | "library" | "collections" | "pending" | "map" }[] = [
-    { hash: "#/dashboard", key: "dashboard" },
-    { hash: "#/library", key: "library" },
-    { hash: "#/playlists", key: "collections" },
-    { hash: "#/pending", key: "pending" },
-    { hash: "#/map", key: "map" },
+const NAV: { path: string; key: "dashboard" | "library" | "collections" | "pending" | "map" }[] = [
+    { path: "/dashboard", key: "dashboard" },
+    { path: "/library", key: "library" },
+    { path: "/playlists", key: "collections" },
+    { path: "/pending", key: "pending" },
+    { path: "/map", key: "map" },
 ];
 
 let bar: HTMLElement | null = null;
@@ -19,7 +21,7 @@ export function ensureProductNav(): HTMLElement {
     node.setAttribute("aria-label", "DashBase");
     for (const item of NAV) {
         const link = document.createElement("a");
-        link.href = item.hash;
+        link.href = appHref(item.path);
         link.textContent = ct(item.key);
         node.append(link);
     }
@@ -46,7 +48,7 @@ export function syncProductNav(activePath: string): void {
     if (current !== "/pending" && current !== "/library") status.textContent = "";
     if (!bar) return;
     for (const link of bar.querySelectorAll("a")) {
-        const path = (link.getAttribute("href") ?? "").replace(/^#/, "").split("?")[0] ?? "";
+        const path = routePath(link.getAttribute("href") ?? "");
         if (path === current) {
             link.setAttribute("aria-current", "page");
             // Keep the open page visible when the links scroll on narrow screens.

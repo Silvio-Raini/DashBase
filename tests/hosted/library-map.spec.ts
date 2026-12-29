@@ -20,7 +20,7 @@ test("the overview map draws only the saved cut", async ({ page }) => {
         overlay: { trimStartSec: 1, trimEndSec: 2 },
         gpsPoints: POINTS,
     });
-    await page.goto("/en/#/map");
+    await page.goto("/en/map");
     await waitForView(page);
     await expect(page.locator(".route-map-canvas")).toBeVisible();
 
@@ -58,7 +58,7 @@ test("hover shows the library poster and a click opens the cut time", async ({ p
         gpsPoints: POINTS,
         hasPoster: true,
     });
-    await page.goto("/en/#/map");
+    await page.goto("/en/map");
     await waitForView(page);
     const canvas = page.locator(".route-map-canvas");
     await expect(canvas).toBeVisible();
@@ -79,9 +79,9 @@ test("hover shows the library poster and a click opens the cut time", async ({ p
     await expect(preview.locator("img")).toHaveAttribute("src", `/api/assets/${ASSET_ID}/poster`);
 
     await page.mouse.click(box!.x + box!.width / 2, box!.y + box!.height / 2);
-    await expect(page).toHaveURL(new RegExp(`/library\\?assets=${ASSET_ID}&t=`));
+    await expect(page).toHaveURL(new RegExp(`/en/library\\?assets=${ASSET_ID}&t=`));
     const opened = new URL(page.url());
-    const editorTime = Number(new URLSearchParams(opened.hash.split("?")[1] ?? "").get("t"));
+    const editorTime = Number(opened.searchParams.get("t"));
     expect(editorTime).toBeGreaterThan(0.2);
     expect(editorTime).toBeLessThan(0.8);
     // The cut starts at file second 1, and the clock floors half seconds to 0:00.
@@ -98,7 +98,7 @@ test("hover without a poster shows the library placeholder", async ({ page }) =>
         gpsPoints: POINTS,
         hasPoster: false,
     });
-    await page.goto("/en/#/map");
+    await page.goto("/en/map");
     await waitForView(page);
     const canvas = page.locator(".route-map-canvas");
     await expect(canvas).toBeVisible();
@@ -130,7 +130,7 @@ test.describe("phone map", () => {
             gpsPoints: POINTS,
             hasPoster: true,
         });
-        await page.goto("/en/#/map");
+        await page.goto("/en/map");
         await waitForView(page);
         const canvas = page.locator(".route-map-canvas");
         await expect(canvas).toBeVisible();
@@ -149,6 +149,9 @@ test.describe("phone map", () => {
         expect(box).not.toBeNull();
         await page.touchscreen.tap(box!.x + box!.width / 2, box!.y + box!.height / 2);
         await expect(page.locator(".route-map-preview")).toBeHidden();
-        await expect(page).toHaveURL(new RegExp(`/library\\?assets=${ASSET_ID}&t=`));
+        await expect(page).toHaveURL(new RegExp(`/en/library\\?assets=${ASSET_ID}&t=`));
+        const editorTime = Number(new URL(page.url()).searchParams.get("t"));
+        expect(editorTime).toBeGreaterThan(0.2);
+        expect(editorTime).toBeLessThan(0.8);
     });
 });

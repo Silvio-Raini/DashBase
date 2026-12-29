@@ -31,7 +31,7 @@ export function editorTimeFromRouteHit(fileTimeSec: number | null, cutStartSec: 
     return Math.max(0, fileTimeSec - start);
 }
 
-/** Library detail hash. A missing time keeps the editor at the start. */
+/** Library detail path. A missing time keeps the editor at the start. */
 export function libraryRouteOpenHash(assetId: string, editorTimeSec: number | null): string {
     const params = new URLSearchParams();
     params.set("assets", assetId);
@@ -41,7 +41,7 @@ export function libraryRouteOpenHash(assetId: string, editorTimeSec: number | nu
     return `/library?${params.toString()}`;
 }
 
-/** Seconds from the library hash, or null when the value is missing or unusable. */
+/** Seconds from the library address, or null when the value is missing or unusable. */
 export function parseLibraryRouteTime(raw: string | null): number | null {
     if (raw == null || raw.trim() === "") return null;
     const value = Number(raw);
