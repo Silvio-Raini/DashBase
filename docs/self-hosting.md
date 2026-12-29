@@ -58,9 +58,14 @@ docker compose up -d --build
 | `PORT` | `8080` |
 | `DASHBASE_PUBLIC_ORIGIN` or `APP_URL` | `https://your-domain` (no trailing slash) |
 | `DATABASE_URL` | Postgres URL |
-| `DASHBASE_COOKIE_SECRET` | ≥ 32 random characters |
+| `DASHBASE_COOKIE_SECRET` | ≥ 32 random characters, not a documented development value |
 | `DASHBASE_TRUST_PROXY` | `1` behind a reverse proxy |
 | `DASHBASE_COOKIE_SECURE` | `1` with HTTPS |
+
+`docker-compose.yml` starts only with that public HTTPS origin and its own
+cookie secret. It sets `DASHBASE_COOKIE_SECURE=1` and `DASHBASE_TRUST_PROXY=1`
+and does not fall back to local development values. Local defaults stay in
+`docker-compose.dev.yml`.
 
 If a required variable is missing or invalid, the container exits immediately and
 prints a bilingual checklist in its log.
