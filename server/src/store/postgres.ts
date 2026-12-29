@@ -443,6 +443,17 @@ class PostgresStore implements Store {
         return rows[0] ? assetOf(rows[0]) : null;
     }
 
+    async findOriginalBySha256(userId: string, sha256: string, exceptAssetId: string) {
+        const rows = await this.sql<Record<string, unknown>[]>`
+            SELECT ${this.sql.unsafe(ASSET)} FROM media_assets
+            WHERE user_id = ${userId} AND id <> ${exceptAssetId} AND deleted_at IS NULL
+              AND kind = 'original' AND sha256 = ${sha256}
+              AND status IN ('processing', 'ready')
+            ORDER BY created_at ASC
+            LIMIT 1`;
+        return rows[0] ? assetOf(rows[0]) : null;
+    }
+
     async updateAsset(id: string, patch: Partial<AssetRow>, at: string) {
         await this.sql`
             UPDATE media_assets SET

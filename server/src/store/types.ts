@@ -328,6 +328,11 @@ export interface Store {
     listAssets(userId: string, query: AssetListQuery): Promise<AssetRow[]>;
     getAsset(userId: string, id: string): Promise<AssetRow | null>;
     getAssetById(id: string): Promise<AssetRow | null>;
+    /**
+     * Another original of this user with the same stored hash. Processing and
+     * ready copies count; a still-uploading row has no hash yet.
+     */
+    findOriginalBySha256(userId: string, sha256: string, exceptAssetId: string): Promise<AssetRow | null>;
     updateAsset(id: string, patch: Partial<AssetRow>, at: string): Promise<void>;
     softDeleteAsset(userId: string, id: string, at: string): Promise<AssetRow | null>;
     usageBytes(userId: string): Promise<number>;

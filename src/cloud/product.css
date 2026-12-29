@@ -130,7 +130,7 @@ body.dashbase-library-detail .dashbase-library-detail-rail {
     display: flex;
     flex-direction: column;
     gap: var(--dc-space-2);
-    padding: var(--dc-space-4) var(--dc-space-3) var(--dc-space-2);
+    padding: var(--dc-space-4) var(--dc-space-3) max(var(--dc-space-2), env(safe-area-inset-bottom, 0px));
     min-height: 0;
     overflow: hidden;
 }
@@ -375,6 +375,7 @@ body.dashbase-pending .sidebar {
     flex-direction: column;
     gap: var(--dc-space-3);
     min-height: 0;
+    padding-bottom: max(8px, env(safe-area-inset-bottom, 0px));
 }
 
 .dashbase-pending-list ul {

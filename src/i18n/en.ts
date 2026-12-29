@@ -21,6 +21,8 @@ export const enDict = {
     "noscript.continue": "Continue to DashBase",
 
     "topbar.trips": "Trips",
+    "topbar.details": "Edit details",
+    "topbar.pending": "Pending",
     "topbar.langMenu.label": "Interface language",
     "topbar.langMenu.title": "Interface language",
     "topbar.more": "More",
