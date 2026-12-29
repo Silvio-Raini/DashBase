@@ -290,7 +290,8 @@ body.dashbase-library-detail .dashbase-library-detail-rail textarea {
     font-size: var(--dc-text-base);
 }
 
-.dashbase-library-detail-actions .dc-btn {
+.dashbase-library-detail-actions .dc-btn,
+#dashbase-library-preview {
     min-height: 40px;
     width: 100%;
     padding: 0 14px;

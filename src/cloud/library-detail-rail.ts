@@ -361,9 +361,11 @@ export async function showLibraryDetailRail(assetId: string): Promise<void> {
         );
     });
     secondary.append(back);
-    actions.append(save, preview, secondary);
+    actions.append(save, secondary);
 
-    scroll.append(details, sharing, playlistsSection);
+    // The preview action stays with the form. Pinning it would hide the second
+    // playlist row on a 900px desktop.
+    scroll.append(details, sharing, playlistsSection, preview);
     panel.append(scroll, actions);
     stopPlaylistFit();
     releasePlaylistFit = bindPlaylistRowFit(scroll, playlistList, createPlaylistBtn);
@@ -476,8 +478,20 @@ function fitPlaylistRows(scroll: HTMLElement, list: HTMLElement, extra: HTMLElem
         return visible > 0.5 && visible + 0.5 < box.height;
     };
 
+    const preview = scroll.querySelector<HTMLElement>("#dashbase-library-preview");
+    const clipPreviewSliver = (): void => {
+        if (!preview) return;
+        const port = portOf();
+        if (!isPartial(preview, port)) return;
+        const edge = Math.max(0, preview.getBoundingClientRect().top - port.top);
+        if (edge > 0.5) scroll.style.maxHeight = `${edge}px`;
+    };
+
     const port = portOf();
-    if (rows.every((row) => !rowPartial(row, port)) && !isPartial(extra, port)) return;
+    if (rows.every((row) => !rowPartial(row, port)) && !isPartial(extra, port)) {
+        clipPreviewSliver();
+        return;
+    }
 
     const available = port.bottom - Math.max(list.getBoundingClientRect().top, port.top);
     let count = 0;
@@ -496,12 +510,17 @@ function fitPlaylistRows(scroll: HTMLElement, list: HTMLElement, extra: HTMLElem
         count -= 1;
         capList(count);
     }
-    if (count >= 1 && isFullyVisible(extra, portOf()) && rows.every((row) => !rowPartial(row, portOf()))) return;
+    if (count >= 1 && isFullyVisible(extra, portOf()) && rows.every((row) => !rowPartial(row, portOf()))) {
+        clipPreviewSliver();
+        return;
+    }
 
     // Keep playlist rows in the scroll content. End the port above a leftover sliver
     // so the pinned actions never cover half a row or half the button.
     const after = portOf();
-    const sliver = rows.find((row) => rowPartial(row, after)) ?? (isPartial(extra, after) ? extra : null);
+    const sliver =
+        rows.find((row) => rowPartial(row, after)) ??
+        (isPartial(extra, after) ? extra : preview && isPartial(preview, after) ? preview : null);
     if (!sliver) return;
     const edge = Math.max(0, sliver.getBoundingClientRect().top - after.top);
     if (edge > 0.5) scroll.style.maxHeight = `${edge}px`;
