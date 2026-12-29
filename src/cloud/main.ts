@@ -26,6 +26,7 @@ import {
 } from "./storage-path.js";
 import { pageEmpty } from "./page-empty.js";
 import { playlistsPage } from "./playlists-page.js";
+import { createPublicPlayer } from "./public-player.js";
 import { createSignInForm } from "./sign-in.js";
 import { enqueueUploads } from "./upload-tray.js";
 import "./styles.css";
@@ -785,6 +786,7 @@ async function renderShare(token: string): Promise<void> {
                     id: string;
                     filename: string;
                     contentType: string;
+                    durationSec?: number | null;
                     trimStartSec?: number | null;
                     trimEndSec?: number | null;
                 }[];
@@ -796,25 +798,15 @@ async function renderShare(token: string): Promise<void> {
             page.append(text("p", ct("downloadNotProtection")));
             for (const asset of data.share?.assets ?? []) {
                 if (asset.contentType.startsWith("video/")) {
-                    const video = document.createElement("video");
-                    video.controls = true;
-                    video.playsInline = true;
-                    video.src = `/api/public/shares/${encodeURIComponent(token)}/assets/${asset.id}`;
-                    const start = asset.trimStartSec;
-                    const end = asset.trimEndSec;
-                    if (start != null && end != null && end - start >= 0.2) {
-                        const clamp = (): void => {
-                            if (video.currentTime < start - 0.05) video.currentTime = start;
-                            if (video.currentTime > end) {
-                                video.currentTime = end;
-                                video.pause();
-                            }
-                        };
-                        video.addEventListener("loadedmetadata", clamp);
-                        video.addEventListener("timeupdate", clamp);
-                        video.addEventListener("seeked", clamp);
-                    }
-                    page.append(el("h2", "shared-name", asset.filename), video);
+                    page.append(
+                        el("h2", "shared-name", asset.filename),
+                        createPublicPlayer({
+                            src: `/api/public/shares/${encodeURIComponent(token)}/assets/${asset.id}`,
+                            durationSec: asset.durationSec,
+                            trimStartSec: asset.trimStartSec,
+                            trimEndSec: asset.trimEndSec,
+                        }),
+                    );
                 } else {
                     page.append(text("p", asset.filename));
                 }

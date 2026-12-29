@@ -153,7 +153,7 @@ export async function waitForView(page: Page): Promise<void> {
 }
 
 /** Serves the clip with Range support, matching the API so the player can seek. */
-async function fulfillVideo(route: Route, clip: string): Promise<void> {
+export async function fulfillVideo(route: Route, clip: string): Promise<void> {
     const size = statSync(clip).size;
     const headers = {
         "content-type": "video/mp4",
