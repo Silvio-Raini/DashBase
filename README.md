@@ -1,18 +1,45 @@
 # DashBase
 
-DashBase is a cloud library and editor for dashcam recordings. You upload
-recordings to your own server, review and organize them, and edit them in the
-browser. It is built on the everydashcam editor; accounts, uploads and sharing
-live in `server/`. The source is in this
-[GitHub repository](https://github.com/Silvio-Raini/DashBase). To run it, see
-[self-hosting](#self-hosting). Developers start with the
-[architecture](docs/dashbase-architecture.md) and
+<p align="center">
+  <img src="docs/screenshots/readme-hero.webp" alt="DashBase library on a desktop in the dark theme, with a phone in the light theme showing the same recordings">
+</p>
+
+DashBase is a self-hosted cloud library and editor for dashcam recordings.
+You upload recordings to your own server, review and organize them, and edit
+them in the browser. It is built on the everydashcam editor; accounts, uploads
+and sharing live in `server/`. The source is in this
+[GitHub repository](https://github.com/Silvio-Raini/DashBase). Developers start
+with the [architecture](docs/dashbase-architecture.md) and
 [local development](docs/dashbase-dev.md). The license is AGPL-3.0-only
 (`LICENSE`, `NOTICE`). Upstream branding remains on the inherited marketing pages.
 
-## Features
+## Getting started
 
-### Library
+DashBase runs on a host you control. Start it, open the address, and create
+the first account. Until that account exists, every page shows only this form.
+
+<p align="center">
+  <img src="docs/screenshots/readme-setup.webp" alt="The first-account form on a new DashBase installation">
+</p>
+
+To try it on your own computer with Docker:
+
+```sh
+docker compose -f docker-compose.yml -f docker-compose.s3.yml -f docker-compose.dev.yml up -d --build app
+```
+
+Then open [localhost:8080](http://localhost:8080) and create your account.
+The [self-hosting guide](docs/self-hosting.md) covers Docker, configuration,
+storage on a NAS and HTTPS.
+
+## Library
+
+Upload recordings in the library. Search them, group them by day, and open a
+clip in the editor. The server keeps the original and streams a lighter copy.
+
+<p align="center">
+  <img src="docs/screenshots/readme-library.webp" alt="The DashBase library with approved dashcam recordings grouped by day">
+</p>
 
 - **Upload and review:** new recordings wait for approval before they reach the
   library. Choose the visible range when you approve them.
@@ -21,7 +48,46 @@ live in `server/`. The source is in this
   unlisted and send the link. Public pages show no GPS data.
 - **Playback:** the server keeps the original and streams a lighter copy.
 
-### Editor
+## Pending review
+
+Finished uploads wait under Pending. Open a clip, trim the visible range if
+needed, then approve it into the library.
+
+<p align="center">
+  <img src="docs/screenshots/readme-pending.webp" alt="Pending review of a dashcam clip, with the route on the map, playback controls and Approve">
+</p>
+
+## Playlists
+
+Group recordings into playlists. Keep a playlist private, or publish it in
+the gallery.
+
+<p align="center">
+  <img src="docs/screenshots/readme-playlists.webp" alt="A DashBase playlist named Forest roads, with three recordings">
+</p>
+
+## Map
+
+Approved recordings with GPS data appear as routes. Click a route to open
+its video.
+
+<p align="center">
+  <img src="docs/screenshots/readme-map.webp" alt="The DashBase map with recorded routes drawn on the basemap">
+</p>
+
+## Editor and export
+
+Open a library recording to play it with the route, speed chart and clip
+details. Trim a range and save the result. On an approved clip the editor
+opens Re-cut.
+
+<p align="center">
+  <img src="docs/screenshots/readme-editor.webp" alt="A library recording in the editor, with the deer crossing, speed chart, route map and clip details">
+</p>
+
+<p align="center">
+  <img src="docs/screenshots/readme-export.webp" alt="Re-cut of an approved library clip, with trim handles and Save">
+</p>
 
 - **Trips and cameras:** groups clips into trips with a shared timeline and
   synchronized front, rear and cabin views. Supports favorites, notes, markers
