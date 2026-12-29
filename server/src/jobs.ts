@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import type { Deps } from "./deps.js";
+import { discardDuplicateAsset, storedOriginalForHash } from "./duplicate-upload.js";
 import { extractStoredTelemetry, type StoredEvent } from "./gps-file.js";
 import { clipTrackFromParent, maxMeasuredSpeedMps, parseGpsText, trackDistanceM } from "./gps-text.js";
 import { enqueuePlayback, PLAYBACK_JOB, playbackJob } from "./playback.js";
@@ -58,6 +59,11 @@ async function processJob(deps: Deps, assetId: string): Promise<void> {
     if (!head) throw new Error("object missing");
     if (head.size !== asset.byteSize) throw new Error("stored size does not match the upload");
     const sha256 = await deps.storage.sha256(asset.storageKey);
+    const duplicate = await storedOriginalForHash(deps, asset, sha256);
+    if (duplicate) {
+        await discardDuplicateAsset(deps, asset);
+        return;
+    }
     let durationSec: number | null = null;
     let width: number | null = null;
     let height: number | null = null;
