@@ -770,8 +770,13 @@
 }
 
 .auth:has(video) {
-    width: min(860px, calc(100% - 32px));
+    width: min(860px, calc(100% - max(32px, env(safe-area-inset-left, 0px) + env(safe-area-inset-right, 0px))));
     margin-block: 32px;
+    padding-bottom: max(24px, env(safe-area-inset-bottom, 0px));
+}
+
+.auth:has(video) .public-player-shell {
+    width: 100%;
 }
 
 .auth-form {
@@ -896,6 +901,27 @@
 @media (max-width: 767px), (max-height: 500px) and (orientation: landscape) {
     #dashbase-platform {
         top: var(--dc-topbar-h-mobile);
+    }
+}
+
+@media (max-height: 500px) and (orientation: landscape) {
+    #dashbase-platform:has(.public-player-shell) {
+        overflow: auto;
+    }
+
+    .auth:has(video) {
+        margin-block: 8px;
+        padding: 12px max(12px, env(safe-area-inset-right, 0px)) max(12px, env(safe-area-inset-bottom, 0px))
+            max(12px, env(safe-area-inset-left, 0px));
+        gap: 8px;
+    }
+
+    .auth:has(video) > p {
+        display: -webkit-box;
+        overflow: hidden;
+        -webkit-box-orient: vertical;
+        -webkit-line-clamp: 2;
+        line-clamp: 2;
     }
 }
 
