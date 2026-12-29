@@ -29,18 +29,20 @@ process can run the same binary later; the job claim is safe across processes.
 The website starts as DashBase and loads the editor only for a route that needs
 it.
 
-1. The inline bootstrap in `index.html` sets `data-product` from the hash before the first paint, which keeps the editor markup hidden. The splash stays until `dashbase:ready`. `dc:ready` only reports that the editor is ready. A watchdog in the bootstrap removes the splash if the app never reports.
+1. The inline bootstrap in `index.html` sets `data-product` from the path before the first paint, which keeps the editor markup hidden. The splash stays until `dashbase:ready`. `dc:ready` only reports that the editor is ready. A watchdog in the bootstrap removes the splash if the app never reports.
 2. `src/dashbase-entry.ts` wires the shared shell (`src/app-shell.ts`): top bar, theme, language and settings. It then starts the router in `src/cloud/host.ts`.
 3. The router shows the view and fires `dashbase:ready` once it stands. An unknown hash opens the public gallery. A route that needs a session opens the login instead when `/api/me` fails. Until the first visitor has created the account, every route shows the setup form (`src/cloud/setup.ts`).
 4. Editor routes import `src/app.ts` and `src/cloud/editor-bridge.ts` on first use. The build fails when editor modules reach the start bundle (`vite-plugins/lazy-boundaries.ts`).
 
 | Route | View | Session | Editor |
 | --- | --- | --- | --- |
-| no hash, `#/v/<id>`, `#/p/<id>` | Public gallery | no | no |
-| `#/login`, `#/s/<token>` | Login, share page | no | no |
-| `#/dashboard`, `#/library`, `#/playlists`, `#/map` | CMS | yes | no |
-| `#/library?assets=<id>` | Library detail | yes | yes |
-| `#/pending` (`#/editor` redirects here) | Review before approval | yes | yes |
+| `/<lang>/`, `/<lang>/v/<id>`, `/<lang>/p/<id>` | Public gallery | no | no |
+| `/<lang>/login`, `/<lang>/s/<token>` | Login, share page | no | no |
+| `/<lang>/dashboard`, `/<lang>/library`, `/<lang>/playlists`, `/<lang>/map` | CMS | yes | no |
+| `/<lang>/library?assets=<id>` | Library detail | yes | yes |
+| `/<lang>/pending` (`/<lang>/editor` redirects here) | Review before approval | yes | yes |
+
+Old hash addresses such as `/<lang>/#/library` still open the matching page and rewrite to the path form.
 
 The hosted app keeps no copy of itself in the browser:
 
@@ -51,7 +53,7 @@ The hosted app keeps no copy of itself in the browser:
 
 ## Request path
 
-1. The signed-in product lives in `index.html`; its hash routes are areas of that page. `cloud.html` only redirects to the matching hash. The page talks only to `/api` on the same origin.
+1. The signed-in product lives in `index.html`; its path routes are areas of that page. `cloud.html` only redirects to the matching path. The server, nginx and the Vite preview serve the locale shell for those paths. The page talks only to `/api` on the same origin.
 2. Mutating requests must send `Origin` equal to `DASHBASE_PUBLIC_ORIGIN`.
 3. Session middleware loads the user and every library query includes that user id.
 4. The browser sends the parts to the API, which writes them to the storage path, then asks it to complete the multipart upload. `DASHBASE_MAX_UPLOAD_BYTES` caps a single file; an account has no storage limit.

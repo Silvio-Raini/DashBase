@@ -1,4 +1,5 @@
 import { ct, formatBytes } from "./copy.js";
+import { navigate } from "./navigation.js";
 import { ensureStoragePathForUpload, storagePathMessage } from "./storage-path.js";
 import { ApiError } from "./api.js";
 import { uploadFile } from "./upload.js";
@@ -236,7 +237,7 @@ function paintNow(): void {
         openPending.addEventListener("click", () => {
             items = items.filter((row) => row.status === "failed");
             paintNow();
-            location.hash = "/pending";
+            navigate("/pending");
         });
         foot.append(openPending);
     }

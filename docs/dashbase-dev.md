@@ -35,11 +35,11 @@ Start the web app in a second terminal:
 npm run dev
 ```
 
-Open `http://localhost:5173/#/dashboard`. The dev server redirects `/` to a locale path and keeps the hash, so the address becomes `/de/#/dashboard` or `/en/#/dashboard`. `cloud.html` forwards to the same hash.
+Open `/dashboard` on the Vite origin. The dev server redirects `/` to a locale path, so the address becomes `/de/dashboard` or `/en/dashboard`. `cloud.html` forwards to the matching path.
 
-- Without a hash the page opens the public gallery.
+- The locale home `/de/` or `/en/` opens the public gallery.
 - The CMS and the editor for cloud recordings need the API. The editor opens
-  from `#/pending` or a recording in the library.
+  from `/pending` or a recording in the library.
 - API: `http://127.0.0.1:8787` (Vite proxies `/api`)
 - Postgres: `127.0.0.1:5432` via `docker-compose.dev.yml` (`docker-compose.yml`
   alone does not publish :5432 on the host), database `dashbase`, user and password `dashbase`

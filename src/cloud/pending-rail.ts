@@ -1,6 +1,7 @@
 import { syncEmptyState } from "../ui/empty-state.js";
 import { ApiError, api } from "./api.js";
 import { ct, formatBytes } from "./copy.js";
+import { navigate } from "./navigation.js";
 
 export interface PendingAsset {
     id: string;
@@ -116,7 +117,7 @@ function row(asset: PendingAsset): HTMLLIElement {
     open.append(copy);
     open.addEventListener("click", () => {
         if (asset.id === currentId && asset.status === "ready") return;
-        location.hash = `/pending?assets=${encodeURIComponent(asset.id)}`;
+        navigate(`/pending?assets=${encodeURIComponent(asset.id)}`);
     });
     const actions = document.createElement("div");
     actions.className = "dashbase-pending-actions";
@@ -164,7 +165,7 @@ async function retryAsset(id: string, button: HTMLButtonElement): Promise<void> 
         if (next) {
             listed = listed.map((asset) => (asset.id === id ? { ...asset, ...next } : asset));
             paint();
-            if (next.status === "ready") location.hash = `/pending?assets=${encodeURIComponent(id)}`;
+            if (next.status === "ready") navigate(`/pending?assets=${encodeURIComponent(id)}`);
         }
     } catch (err) {
         button.disabled = false;
@@ -186,7 +187,7 @@ async function removeAsset(id: string, button: HTMLButtonElement): Promise<void>
     paint();
     hooks?.onRemoved(id);
     if (wasCurrent) {
-        location.hash = currentId ? `/pending?assets=${encodeURIComponent(currentId)}` : "/pending";
+        navigate(currentId ? `/pending?assets=${encodeURIComponent(currentId)}` : "/pending");
     }
     try {
         await api(`/api/assets/${id}`, { method: "DELETE" });

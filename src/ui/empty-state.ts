@@ -5,6 +5,7 @@ import type { VideoCodec } from "../mediabunny.js";
 
 import { identifyBrowser } from "../capabilities.js";
 import { ct } from "../cloud/copy.js";
+import { appHref } from "../cloud/navigation.js";
 import { dom } from "./dom.js";
 import { state } from "./state.js";
 import { isTripMapAvailable, syncTripMap } from "./trip-map.js";
@@ -148,14 +149,14 @@ function cloudEditorEmptyHtml(): string | null {
         return `
             <div class="empty-state-title">${ct("emptyEditorPendingTitle")}</div>
             <div class="empty-state-hint">${ct("emptyEditorPendingHint")}</div>
-            <a class="dc-btn dc-btn--primary empty-state-map" href="#/library">${ct("library")}</a>
+            <a class="dc-btn dc-btn--primary empty-state-map" href="${appHref("/library")}">${ct("library")}</a>
         `;
     }
     if (document.body.classList.contains("dashbase-library-detail")) {
         return `
             <div class="empty-state-title">${ct("emptyEditorPickTitle")}</div>
             <div class="empty-state-hint">${ct("emptyLibrary")}</div>
-            <a class="dc-btn dc-btn--primary empty-state-map" href="#/library">${ct("backToLibrary")}</a>
+            <a class="dc-btn dc-btn--primary empty-state-map" href="${appHref("/library")}">${ct("backToLibrary")}</a>
         `;
     }
     return null;

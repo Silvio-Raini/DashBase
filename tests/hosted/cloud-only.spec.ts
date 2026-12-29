@@ -11,25 +11,25 @@ test.beforeEach(async ({ page }) => {
 });
 
 for (const locale of ["en", "de"]) {
-    for (const hash of ["", "#/local"]) {
-        test(`/${locale}/${hash} opens the gallery without a way to open local files`, async ({ page }) => {
+    for (const route of ["", "local"]) {
+        test(`/${locale}/${route} opens the gallery without a way to open local files`, async ({ page }) => {
             await mockApi(page, false);
-            await page.goto(`/${locale}/${hash}`);
+            await page.goto(route ? `/${locale}/${route}` : `/${locale}/`);
             await waitForView(page);
             await expect(page.locator("#dashbase-public .public-page")).toBeVisible();
             await expect(page.locator("html")).toHaveAttribute("data-product", "dashbase-public");
             await expect(page.locator("main.layout")).toBeHidden();
             await expect(page.locator(LOCAL_ENTRY)).toHaveCount(0);
             // Language links keep the visitor's own hash.
-            if (!hash) await expect(page.locator('a[href*="#/local"]')).toHaveCount(0);
+            if (!route) await expect(page.locator('a[href*="/local"]')).toHaveCount(0);
         });
     }
 }
 
-for (const hash of ["#/pending", `#/library?assets=${ASSET_ID}`]) {
-    test(`a file dropped on ${hash} does not reach the editor`, async ({ page }) => {
+for (const route of ["pending", `library?assets=${ASSET_ID}`]) {
+    test(`a file dropped on ${route} does not reach the editor`, async ({ page }) => {
         await mockApi(page, true, true);
-        await page.goto(`/en/${hash}`);
+        await page.goto(`/en/${route}`);
         await waitForView(page);
         const loadedTrips = () => page.evaluate(() => window.__everydashcam.state.trips.length);
         await expect.poll(loadedTrips).toBe(1);
