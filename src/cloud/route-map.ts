@@ -1,7 +1,7 @@
 // The library map uses the same basemap, corridor and corner controls as the
 // editor's map of all trips. It only draws approved routes.
 
-import { ct } from "./copy.js";
+import { channelLabel, ct } from "./copy.js";
 import { navigate } from "./navigation.js";
 import { t } from "../i18n/index.js";
 import { getUnits, subscribeUnitsChange } from "../units-pref.js";
@@ -12,20 +12,33 @@ import { transformMapTileRequest } from "../ui/map-tile-cache.js";
 import { themeColors } from "../ui/theme.js";
 import { EMPTY_MAP_STYLE, loadMaplibre, registerViewerMap, viewerMapColors } from "../ui/viewer-map-registry.js";
 import { TRACK_HALO_WIDTH_PX, TRACK_OUTLINE_WIDTH_PX } from "../ui/map-track.js";
-
-interface TrackPoint {
-    lat: number;
-    lon: number;
-}
+import {
+    editorTimeFromRouteHit,
+    libraryRouteOpenHash,
+    routeTimeAlongSegment,
+    type RouteHitPoint,
+} from "./route-hit.js";
 
 export interface RouteTrack {
     assetId: string;
-    points: TrackPoint[];
+    points: RouteHitPoint[];
+    cutStartSec: number;
+    hasPoster: boolean;
+    channel: string | null;
 }
 
 interface DrawnRoute {
     assetId: string;
+    points: RouteHitPoint[];
     line: [number, number][];
+    cutStartSec: number;
+    hasPoster: boolean;
+    channel: string | null;
+}
+
+interface RouteHit {
+    route: DrawnRoute;
+    fileTimeSec: number | null;
 }
 
 // One trip's corridor on the editor map. Wider only where several trips share a road.
@@ -52,7 +65,11 @@ export function openRouteMap(host: HTMLElement, tracks: RouteTrack[]): void {
     const routes = tracks
         .map((track) => ({
             assetId: track.assetId,
+            points: track.points,
             line: track.points.map((point) => [point.lon, point.lat] as [number, number]),
+            cutStartSec: track.cutStartSec,
+            hasPoster: track.hasPoster,
+            channel: track.channel,
         }))
         .filter((route) => route.line.length > 1);
     const lines = routes.map((route) => route.line);
@@ -69,6 +86,7 @@ export function openRouteMap(host: HTMLElement, tracks: RouteTrack[]): void {
         unregister?.();
         map?.remove();
         map = null;
+        host.querySelector(".route-map-preview")?.remove();
     };
 
     void mount().catch(() => {
@@ -116,17 +134,36 @@ export function openRouteMap(host: HTMLElement, tracks: RouteTrack[]): void {
             addCorridor(created, routes);
             if (follow) frame(created, maplibre, lines);
         });
+        const preview = routePreview(host);
+        const hoverPreview = window.matchMedia("(hover: hover) and (pointer: fine)");
         created.on("mousemove", (event) => {
-            const overRoute = nearestRoute(created, event.point, routes) !== null;
-            created.getCanvas().style.cursor = overRoute ? "pointer" : "";
+            const hit = nearestRoute(created, event.point, routes);
+            created.getCanvas().style.cursor = hit ? "pointer" : "";
+            const pointer = event.originalEvent;
+            const fromMouse = pointer instanceof MouseEvent && pointer.type.startsWith("mouse");
+            if (!hoverPreview.matches || !fromMouse || pointer.buttons !== 0) {
+                preview.hide();
+                return;
+            }
+            if (!hit) {
+                preview.hide();
+                return;
+            }
+            preview.show(hit.route, event.point);
         });
         created.on("mouseout", () => {
             created.getCanvas().style.cursor = "";
+            preview.hide();
+        });
+        created.on("mousedown", () => {
+            preview.hide();
         });
         created.on("click", (event) => {
-            const assetId = nearestRoute(created, event.point, routes);
-            if (!assetId) return;
-            navigate(`/library?assets=${encodeURIComponent(assetId)}`);
+            preview.hide();
+            const hit = nearestRoute(created, event.point, routes);
+            if (!hit) return;
+            const editorTime = editorTimeFromRouteHit(hit.fileTimeSec, hit.route.cutStartSec);
+            navigate(libraryRouteOpenHash(hit.route.assetId, editorTime));
         });
         unregister = registerViewerMap({
             map: created,
@@ -219,32 +256,99 @@ function nearestRoute(
     map: import("maplibre-gl").Map,
     point: { x: number; y: number },
     routes: DrawnRoute[],
-): string | null {
-    let bestId: string | null = null;
-    let best = ROUTE_HIT_PX;
+): RouteHit | null {
+    let best: RouteHit | null = null;
+    let bestDistance = ROUTE_HIT_PX;
     for (const route of routes) {
         let previous: { x: number; y: number } | null = null;
-        for (const coord of route.line) {
+        let previousPoint: RouteHitPoint | null = null;
+        for (let index = 0; index < route.line.length; index++) {
+            const coord = route.line[index]!;
+            const current = route.points[index]!;
             const projected = map.project(coord);
-            if (previous) {
-                const distance = distanceToSegment(point.x, point.y, previous.x, previous.y, projected.x, projected.y);
-                if (distance <= best) {
-                    best = distance;
-                    bestId = route.assetId;
+            if (previous && previousPoint) {
+                const hit = hitOnSegment(point.x, point.y, previous.x, previous.y, projected.x, projected.y);
+                if (hit.distance <= bestDistance) {
+                    bestDistance = hit.distance;
+                    best = {
+                        route,
+                        fileTimeSec: routeTimeAlongSegment(previousPoint, current, hit.fraction),
+                    };
                 }
             }
             previous = projected;
+            previousPoint = current;
         }
     }
-    return bestId;
+    return best;
 }
 
-function distanceToSegment(px: number, py: number, ax: number, ay: number, bx: number, by: number): number {
+function hitOnSegment(
+    px: number,
+    py: number,
+    ax: number,
+    ay: number,
+    bx: number,
+    by: number,
+): { distance: number; fraction: number } {
     const dx = bx - ax;
     const dy = by - ay;
     const length = dx * dx + dy * dy;
-    const t = length === 0 ? 0 : Math.max(0, Math.min(1, ((px - ax) * dx + (py - ay) * dy) / length));
-    return Math.hypot(px - ax - t * dx, py - ay - t * dy);
+    const fraction = length === 0 ? 0 : Math.max(0, Math.min(1, ((px - ax) * dx + (py - ay) * dy) / length));
+    return { distance: Math.hypot(px - ax - fraction * dx, py - ay - fraction * dy), fraction };
+}
+
+const PREVIEW_WIDTH_PX = 160;
+const PREVIEW_HEIGHT_PX = 90;
+const PREVIEW_GAP_PX = 12;
+
+/** Poster card for mouse hover. It loads the library JPEG and never opens the video. */
+function routePreview(host: HTMLElement): {
+    show: (route: DrawnRoute, point: { x: number; y: number }) => void;
+    hide: () => void;
+} {
+    const card = document.createElement("div");
+    card.className = "route-map-preview";
+    card.hidden = true;
+    host.append(card);
+    let shownId: string | null = null;
+
+    return {
+        show(route, point) {
+            if (shownId !== route.assetId) {
+                shownId = route.assetId;
+                card.replaceChildren(previewFace(route));
+            }
+            card.hidden = false;
+            const maxLeft = Math.max(0, host.clientWidth - PREVIEW_WIDTH_PX);
+            const maxTop = Math.max(0, host.clientHeight - PREVIEW_HEIGHT_PX);
+            const left = Math.min(maxLeft, Math.max(0, point.x + PREVIEW_GAP_PX));
+            const top = Math.min(maxTop, Math.max(0, point.y + PREVIEW_GAP_PX));
+            card.style.left = `${left}px`;
+            card.style.top = `${top}px`;
+        },
+        hide() {
+            card.hidden = true;
+        },
+    };
+}
+
+function previewFace(route: DrawnRoute): HTMLElement {
+    if (!route.hasPoster) return posterPlaceholder(route.channel);
+    const img = document.createElement("img");
+    img.alt = "";
+    img.src = `/api/assets/${route.assetId}/poster`;
+    img.addEventListener("error", () => {
+        img.replaceWith(posterPlaceholder(route.channel));
+    });
+    return img;
+}
+
+function posterPlaceholder(channel: string | null): HTMLElement {
+    const fallback = document.createElement("div");
+    fallback.className = "poster-fallback";
+    fallback.textContent = channelLabel(channel) ?? "●";
+    return fallback;
 }
 
 function addCorridor(map: import("maplibre-gl").Map, routes: DrawnRoute[]): void {

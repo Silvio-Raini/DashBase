@@ -17,7 +17,14 @@ export interface MockClipOptions {
         events?: { offsetSec: number; kind: "brake"; severity: number }[];
     };
     gpsPoints?: { lat: number; lon: number; t: number }[];
+    hasPoster?: boolean;
 }
+
+/** 1×1 JPEG so a poster route can answer without a real recording frame. */
+const POSTER_JPEG = Buffer.from(
+    "/9j/4AAQSkZJRgABAQEASABIAAD/2wBDAP//////////////////////////////////////////////////////////////////////////////////////wgALCAABAAEBAREA/8QAFBABAAAAAAAAAAAAAAAAAAAAAP/aAAgBAQABPxA=",
+    "base64",
+);
 
 /** Answers the API with an empty account, or with one ready clip. */
 export async function mockApi(
@@ -41,7 +48,7 @@ export async function mockApi(
             status: "ready",
             kind: "original",
             reviewStatus: options.reviewStatus ?? "approved",
-            hasPoster: false,
+            hasPoster: options.hasPoster ?? false,
             hasGps: (options.gpsPoints?.length ?? 0) > 0,
             durationSec: options.durationSec ?? 10,
             recordedAt: "2026-01-01T10:00:00.000Z",
@@ -81,6 +88,9 @@ export async function mockApi(
                 return json({ asset });
             case `/api/assets/${ASSET_ID}/gps`:
                 return json({ points: options.gpsPoints ?? [] });
+            case `/api/assets/${ASSET_ID}/poster`:
+                if (!options.hasPoster) return json({ error: "not_found" }, 404);
+                return route.fulfill({ status: 200, contentType: "image/jpeg", body: POSTER_JPEG });
             case "/api/projects":
                 return json({ projects: [] });
             case "/api/collections":
