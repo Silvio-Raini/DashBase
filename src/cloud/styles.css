@@ -718,7 +718,8 @@ a.stat-tile--link:focus-visible {
 
 @media (pointer: coarse) {
     #dashbase-platform {
-        --icon-action-size: var(--dc-iconbtn-touch);
+        /* Library card actions stay a 44px tap target, matching Play on the phone. */
+        --icon-action-size: 44px;
     }
 }
 

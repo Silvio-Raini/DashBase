@@ -250,6 +250,12 @@ body.dashbase-editor #dashbase-platform {
     .public-player-seek {
         min-height: var(--dc-iconbtn-touch);
     }
+
+    .public-playlist-chip {
+        display: inline-flex;
+        align-items: center;
+        min-height: 44px;
+    }
 }
 
 @media (max-width: 767px), (max-height: 500px) and (orientation: landscape) {

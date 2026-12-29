@@ -167,6 +167,7 @@ for (const viewport of [
     { name: "desktop", width: 1440, height: 900 },
     { name: "portrait phone", width: 390, height: 844 },
     { name: "short landscape", width: 844, height: 390 },
+    { name: "narrow phone", width: 320, height: 700 },
 ]) {
     test(`public player stays reachable on ${viewport.name}`, async ({ page }) => {
         await page.setViewportSize({ width: viewport.width, height: viewport.height });
