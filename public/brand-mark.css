@@ -1,0 +1,33 @@
+@font-face {
+    font-family: "Chakra Petch";
+    font-style: normal;
+    font-weight: 700;
+    font-display: swap;
+    src: url("/fonts/chakra-petch-700-latin.woff2") format("woff2");
+}
+
+/* The app and the 404 page share this lockup. The fallbacks serve pages
+   without the app tokens. */
+.dc-mark {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    flex-shrink: 0;
+    color: inherit;
+    text-decoration: none;
+}
+.dc-mark__name {
+    font-family: var(--dc-font-brand, "Chakra Petch", sans-serif);
+    font-size: var(--dc-text-lg, 1.25rem);
+    font-weight: 600;
+    letter-spacing: -0.04em;
+    color: var(--fg, currentColor);
+}
+.dc-mark__compact {
+    display: block;
+    color: var(--fg-dim, currentColor);
+}
+.dc-mark__compact-accent {
+    fill: var(--accent, #ff9000);
+    stroke: var(--accent, #ff9000);
+}

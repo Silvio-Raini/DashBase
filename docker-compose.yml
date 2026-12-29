@@ -1,0 +1,65 @@
+# Base stack: Postgres + DashBase app only.
+# Object bytes persist under /app/data (bind or named volume).
+# Default installs use on-disk storage (DASHBASE_DATA_DIR) — no MinIO.
+#
+#   docker compose up -d --build
+#
+# Rule: never `ports:` here — only `expose`. A host that already runs Postgres
+# or HTTP fails on host binds. Publish for localhost only via
+# docker-compose.dev.yml. Optional S3/MinIO: docker-compose.s3.yml (+ .dev.yml).
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: dashbase
+      POSTGRES_PASSWORD: dashbase
+      POSTGRES_DB: dashbase
+    expose:
+      - "5432"
+    volumes:
+      - dashbase-postgres:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U dashbase"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+  app:
+    build:
+      context: .
+      # Passed only when set, so the Dockerfile keeps its own default otherwise.
+      args:
+        - DASHBASE_PUBLIC_ORIGIN
+    # Some deployment tools run `docker compose pull`. The app
+    # image is built on the host and is not published, so a registry pull fails.
+    pull_policy: never
+    expose:
+      - "8080"
+    environment:
+      PORT: "8080"
+      DATABASE_URL: postgres://dashbase:dashbase@postgres:5432/dashbase
+      DASHBASE_PUBLIC_ORIGIN: ${DASHBASE_PUBLIC_ORIGIN:-http://localhost:8080}
+      APP_URL: ${APP_URL:-http://localhost:8080}
+      DASHBASE_COOKIE_SECRET: ${DASHBASE_COOKIE_SECRET:-dev-only-change-me-dashbase-cookie-secret-32}
+      DASHBASE_COOKIE_SECURE: ${DASHBASE_COOKIE_SECURE:-0}
+      DASHBASE_TRUST_PROXY: ${DASHBASE_TRUST_PROXY:-0}
+      DASHBASE_STATIC_DIR: /app/web
+      DASHBASE_DATA_DIR: /app/data
+      DASHBASE_WORKER: "1"
+      NODE_ENV: production
+    volumes:
+      - dashbase-data:/app/data
+    depends_on:
+      postgres:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:8080/health"]
+      interval: 30s
+      timeout: 5s
+      retries: 5
+      start_period: 40s
+
+volumes:
+  dashbase-postgres:
+  dashbase-data:

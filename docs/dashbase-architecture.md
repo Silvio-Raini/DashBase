@@ -1,0 +1,85 @@
+# DashBase architecture
+
+DashBase is a derivative of everydashcam. The editor, parsers, export and
+on-device blur stay in the browser. Accounts, the library and sharing are a
+separate Node API. The AGPL-3.0-only terms in `LICENSE` still apply, including
+the network-use source obligation. `NOTICE` records the upstream work.
+The GPX extension namespace stays `https://everydashcam.app/xmlschemas/gpx/1`
+so existing notes files still open.
+
+## Chosen shape
+
+| Piece | Choice | Why |
+| --- | --- | --- |
+| API | Hono on Node | TypeScript, small, same language as the editor |
+| Database | PostgreSQL | Relational library, tenant indexes, job queue without a second server |
+| SQL access | `postgres` | Parameterized SQL next to `server/migrations`, no second schema language |
+| Object storage | Files on disk under a path set in Settings | Video bytes stay out of Postgres; a volume or NAS mount is enough |
+| Jobs | `processing_jobs` with `SKIP LOCKED` | One database, retries, no Redis |
+| Passwords | Node `scrypt` | No native add-on |
+| Passkeys | Web Authentication API, checked with `node:crypto` in `server/src/webauthn.ts` | The browser exports the public key as SPKI, so no CBOR parser or extra package is needed |
+| Sessions | Random token, SHA-256 at rest, HttpOnly cookie | Server can revoke a session |
+| Browser upload | Multipart PUT through the API | The API holds one part at a time, not the whole file; an interrupted upload can resume |
+
+The API process also runs the worker unless `DASHBASE_WORKER=0`. A second
+process can run the same binary later; the job claim is safe across processes.
+
+## Start and delivery
+
+The website starts as DashBase and loads the editor only for a route that needs
+it.
+
+1. The inline bootstrap in `index.html` sets `data-product` from the hash before the first paint, which keeps the editor markup hidden. The splash stays until `dashbase:ready`. `dc:ready` only reports that the editor is ready. A watchdog in the bootstrap removes the splash if the app never reports.
+2. `src/dashbase-entry.ts` wires the shared shell (`src/app-shell.ts`): top bar, theme, language and settings. It then starts the router in `src/cloud/host.ts`.
+3. The router shows the view and fires `dashbase:ready` once it stands. An unknown hash opens the public gallery. A route that needs a session opens the login instead when `/api/me` fails. Until the first visitor has created the account, every route shows the setup form (`src/cloud/setup.ts`).
+4. Editor routes import `src/app.ts` and `src/cloud/editor-bridge.ts` on first use. The build fails when editor modules reach the start bundle (`vite-plugins/lazy-boundaries.ts`).
+
+| Route | View | Session | Editor |
+| --- | --- | --- | --- |
+| no hash, `#/v/<id>`, `#/p/<id>` | Public gallery | no | no |
+| `#/login`, `#/s/<token>` | Login, share page | no | no |
+| `#/dashboard`, `#/library`, `#/playlists`, `#/map` | CMS | yes | no |
+| `#/library?assets=<id>` | Library detail | yes | yes |
+| `#/pending` (`#/editor` redirects here) | Review before approval | yes | yes |
+
+The hosted app keeps no copy of itself in the browser:
+
+- HTML is sent with `no-store`, so every page load gets the current build. Files under `/assets/` are immutable because their name changes with their content. The rules exist per host type in `server/src/static-site.ts`, `docker/nginx.conf` and `public/_headers`.
+- No service worker is registered. Each start removes leftover workers and clears Cache Storage (`clearServiceWorkerAndCaches` in `src/ui/reset.ts`), so nothing that must persist may live in Cache Storage.
+- `public/sw.js` replaces the service worker of earlier versions. Such a browser shows its cached shell once more, fetches the new `/sw.js`, clears its caches, unregisters and reloads all open windows. The reload does not check for unsaved work. Settings and notes live in other storage and survive.
+- A start without a connection to the server fails.
+
+## Request path
+
+1. The signed-in product lives in `index.html`; its hash routes are areas of that page. `cloud.html` only redirects to the matching hash. The page talks only to `/api` on the same origin.
+2. Mutating requests must send `Origin` equal to `DASHBASE_PUBLIC_ORIGIN`.
+3. Session middleware loads the user and every library query includes that user id.
+4. The browser sends the parts to the API, which writes them to the storage path, then asks it to complete the multipart upload. `DASHBASE_MAX_UPLOAD_BYTES` caps a single file; an account has no storage limit.
+5. The worker checks size and hash. Status moves `uploading` → `processing` → `ready` or `failed`.
+6. Playback uses `GET /api/assets/:id/content` with HTTP Range. The browser does not receive a storage key. Dashcam originals run at 20-35 Mbit/s, so after ingest a `playback` job (`server/src/playback.ts`) encodes a lighter H.264 copy: 1080p for the front camera, 720p for the others. `hasPlayback` tells the editor to request `?playback=1`; share and gallery playback use the copy on their own. Downloads, cuts and blur renders read the original. The worker runs one job at a time and takes playback jobs last.
+7. The worker reads embedded GPS with the editor's extractors (`src/cloud/node-gps.ts`) and stores the track in `gps_tracks.points`: position, measured speed, bearing and accelerometer per point. Detected brake events go to `overlay.events` unless a reviewer already saved events; `max_speed_mps` comes from measured speed only. The image carries the extractor as one bundle (`scripts/build-server-gps.mjs`), because it ships `server/` without the web sources. On start the worker re-reads originals whose `telemetry_version` is older than the current one; an approved clip takes its range of the original's track, since cutting drops the camera's GPS boxes.
+8. Opening a recording in the editor stays on the same page and does not download the recording. `src/cloud/cloud-session.ts` builds the editor candidates from asset metadata (`recordedAt`, `durationSec`, `channel`), `/api/assets/:id/channels` and `/api/assets/:id/gps`; video streams from `/content`. Placeholder files are registered in `src/remote-source.ts`, so code that would read local bytes can check for them first. When metadata is missing or the browser cannot decode the stream, the editor falls back to the copy in the origin private file system and the existing `ingestFiles`.
+
+## Not finished
+
+- Local export encoding, auto-detect blur and Follow tracking still read local bytes. On a streamed recording they are off. Freischalten (approve) keeps the original file and stores the visible range in `overlay.trimStartSec` / `trimEndSec`. It approves every pending camera of the capture with that range. Playback, the gallery and an original download show only that range; removing the cut restores the whole file. Quality, blur and overlays stay on the download's custom mode. Moving zones are sent as short boxes that cover the zone's whole travel inside each step.
+- Automatic save of every editor annotation. Opening cloud clips creates an editor project that records which assets were opened. Clip export can be uploaded with "Save to library" when the cloud banner is active.
+- A download flag on a share hides the button and sets an inline disposition. It is not DRM.
+- S3-compatible storage. The adapter in `server/src/storage/s3.ts` and the `S3_*` variables exist, but the API always starts with disk storage (`server/src/index.ts`).
+- Thumbnail and duration fields stay empty when `ffmpeg` / `ffprobe` are absent. The UI shows a placeholder rather than a fake preview.
+
+## Security notes
+
+- Assets, trips, notes, projects and shares are looked up with the session user id. A foreign id returns 404.
+- The server sends `X-Robots-Tag: noindex, nofollow` with every response, including share pages.
+- Public share JSON has filename, size and duration. It has no email, storage key or GPS.
+- There is one operator identity, created by the first visitor. A unique index
+  keeps it single when two visitors register at once. Until it exists, the API
+  answers `setup_required` to everything except the setup and the health checks.
+  See [configuration](self-hosting.md#configuration). Further registration, email verification
+  and password reset by email are not offered.
+- Changing the email, username or password and adding a passkey need the current
+  password. A new password signs out all other sessions.
+- Passkeys are discoverable and require user verification. Challenges are stored
+  in Postgres, work once and expire after five minutes.
+- Rate limits on login and password checks are in-memory per process, 10 requests per minute per address.

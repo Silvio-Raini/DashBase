@@ -1,0 +1,483 @@
+body:not(.dashbase-local) #landing {
+    display: none !important;
+}
+
+body.dashbase-editor:not(.dashbase-local).no-trips .sidebar,
+body.dashbase-editor:not(.dashbase-local).no-trips .sidebar-resize,
+body.dashbase-editor:not(.dashbase-local).no-trips .viewer {
+    visibility: visible;
+}
+
+/* Without the 40px burger the row is shorter with a mouse, but the surfaces below
+   start at this height. */
+@media (max-width: 767px), (max-height: 500px) and (orientation: landscape) {
+    html[data-product] .topbar {
+        min-height: var(--dc-topbar-h-mobile);
+    }
+}
+
+/* One row keeps the topbar at its tokenized height, which the surfaces below anchor to. */
+.dashbase-topnav {
+    display: flex;
+    flex: 0 1 auto;
+    flex-wrap: nowrap;
+    gap: 2px;
+    align-items: center;
+    min-width: 96px;
+    margin-left: 8px;
+    overflow-x: auto;
+    scrollbar-width: none;
+}
+
+.dashbase-topnav::-webkit-scrollbar {
+    display: none;
+}
+
+.dashbase-topnav a {
+    flex-shrink: 0;
+    white-space: nowrap;
+    padding: 4px 8px;
+    border-radius: var(--dc-radius-sm);
+    color: var(--fg-dim);
+    font-size: var(--dc-text-sm);
+    text-decoration: none;
+}
+
+.dashbase-topnav a:hover,
+.dashbase-topnav a[aria-current="page"] {
+    background: var(--bg-hover);
+    color: var(--accent-ink);
+}
+
+/* Fills the space below a page header, so the card sits near the middle. */
+.page-empty {
+    display: grid;
+    place-items: center;
+    min-height: 60vh;
+}
+
+.page-empty .empty-state-card {
+    width: min(520px, 100%);
+    background: var(--bg-elev-2);
+}
+
+.dashbase-topnav-status {
+    min-width: 0;
+    overflow: hidden;
+    color: var(--fg-mute);
+    font-size: var(--dc-text-sm);
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+@media (width <= 600px) {
+    .topbar:has(.dashbase-topnav) .dc-mark__name {
+        display: none;
+    }
+
+    .dashbase-topnav {
+        /* Leaves room for the links, so the theme toggle moves into the overflow menu. */
+        min-width: clamp(80px, calc(100vw - 240px), 160px);
+        margin-left: 0;
+    }
+}
+
+body:is(.dashbase-pending, .dashbase-library-detail) .sidebar-sources,
+body:is(.dashbase-pending, .dashbase-library-detail) .sidebar-header,
+body:is(.dashbase-pending, .dashbase-library-detail) #trip-filters,
+body:is(.dashbase-pending, .dashbase-library-detail) #trip-analysis-status,
+body:is(.dashbase-pending, .dashbase-library-detail) #trip-list,
+body:is(.dashbase-pending, .dashbase-library-detail) #trip-map-panel {
+    display: none;
+}
+
+/* Library detail keeps the sidebar for title/keywords; trip chrome stays hidden
+   above. Collapse is disabled so the metadata panel stays put. */
+body.dashbase-library-detail .sidebar-toggle {
+    display: none;
+}
+
+@media (min-width: 768px) and (min-height: 501px) {
+    body.dashbase-library-detail.sidebar-collapsed:has(
+            .viewer:not(.empty, .preparing, .codec-unsupported, .playback-failed)
+        )
+        main.layout {
+        grid-template-columns: var(--sidebar-track) 4px minmax(0, 1fr);
+    }
+
+    body.dashbase-library-detail.sidebar-collapsed:has(
+            .viewer:not(.empty, .preparing, .codec-unsupported, .playback-failed)
+        )
+        .sidebar,
+    body.dashbase-library-detail.sidebar-collapsed:has(
+            .viewer:not(.empty, .preparing, .codec-unsupported, .playback-failed)
+        )
+        .sidebar-resize {
+        visibility: visible;
+    }
+}
+
+.dashbase-library-detail-rail {
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+    padding: 14px 12px 16px;
+    min-height: 0;
+    overflow: auto;
+}
+
+.dashbase-library-detail-rail h2 {
+    margin: 0;
+    font-family: var(--dc-font-heavy);
+    font-size: var(--dc-text-xs);
+    font-weight: 800;
+    text-transform: uppercase;
+    letter-spacing: var(--dc-tracking-caps);
+    color: var(--accent-ink);
+}
+
+.dashbase-library-detail-meta,
+.dashbase-library-detail-status {
+    margin: 0;
+    color: var(--fg-mute);
+    font-size: var(--dc-text-sm);
+    line-height: 1.4;
+}
+
+.dashbase-library-detail-field {
+    display: grid;
+    gap: 6px;
+}
+
+.dashbase-library-detail-label {
+    margin: 0;
+    font-family: var(--dc-font-heavy, inherit);
+    font-size: var(--dc-text-2xs);
+    font-weight: 700;
+    letter-spacing: var(--dc-tracking-caps);
+    text-transform: uppercase;
+    color: var(--fg-dim);
+}
+
+.dashbase-library-detail-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    padding-top: 4px;
+}
+
+.dashbase-library-detail-playlists {
+    display: grid;
+    gap: 6px;
+}
+
+.dashbase-library-detail-playlist {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin: 0;
+    padding: 6px 8px;
+    border: 1px solid var(--border);
+    border-radius: var(--dc-radius-sm);
+    cursor: pointer;
+    font-size: var(--dc-text-sm);
+}
+
+.dashbase-library-detail-playlist:hover {
+    border-color: var(--accent);
+}
+
+.dashbase-library-detail-playlist input {
+    flex: none;
+    width: 16px;
+    height: 16px;
+    margin: 0;
+    accent-color: var(--accent);
+}
+
+.dashbase-library-detail-playlist span {
+    min-width: 0;
+    overflow-wrap: anywhere;
+}
+
+.dashbase-library-detail-playlist-new {
+    justify-self: start;
+    margin-top: 4px;
+}
+
+.dashbase-library-detail-link-row {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    margin-top: 4px;
+}
+
+#dashbase-library-visibility {
+    width: 100%;
+    min-height: 36px;
+}
+
+.dashbase-library-detail-actions .dc-btn {
+    min-height: 36px;
+    padding: 0 14px;
+}
+
+.dashbase-pending-list {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+}
+
+.dashbase-pending-list ul {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+}
+
+.dashbase-pending-list li {
+    display: grid;
+    gap: 4px;
+}
+
+.dashbase-pending-row {
+    display: grid;
+    grid-template-columns: 72px 1fr;
+    gap: 8px;
+    align-items: center;
+    width: 100%;
+    padding: 6px;
+    border: 1px solid var(--border);
+    border-radius: var(--dc-radius-sm);
+    background: transparent;
+    color: inherit;
+    text-align: left;
+    cursor: pointer;
+}
+
+.dashbase-pending-row.is-text {
+    grid-template-columns: 1fr;
+}
+
+.dashbase-pending-row[aria-current="true"] {
+    border-color: var(--accent);
+    color: var(--accent-ink);
+}
+
+.dashbase-pending-row.is-failed {
+    border-color: color-mix(in srgb, var(--danger, #e35) 55%, var(--border));
+}
+
+.dashbase-pending-row.is-failed small {
+    color: var(--danger, #e35);
+    white-space: normal;
+}
+
+.dashbase-pending-row img {
+    width: 72px;
+    height: 40px;
+    object-fit: cover;
+    background: var(--bg);
+}
+
+.dashbase-pending-row span {
+    display: grid;
+    gap: 2px;
+    min-width: 0;
+}
+
+.dashbase-pending-row strong,
+.dashbase-pending-row small {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.dashbase-pending-row small {
+    color: var(--fg-mute);
+    font-size: var(--dc-text-sm);
+}
+
+.dashbase-pending-error {
+    margin: 0;
+    color: var(--accent-ink);
+    font-size: var(--dc-text-sm);
+}
+
+.dashbase-pending-actions {
+    display: flex;
+    gap: 6px;
+}
+
+.dashbase-pending-action {
+    border: 1px solid var(--border);
+    background: transparent;
+    color: inherit;
+    border-radius: var(--dc-radius-sm);
+    min-height: var(--dc-iconbtn-sm);
+    padding: 2px 8px;
+    cursor: pointer;
+}
+
+@media (pointer: coarse) {
+    .dashbase-pending-action {
+        min-height: var(--dc-iconbtn-touch);
+        padding: 2px 12px;
+    }
+}
+
+.dashbase-pending-action:hover {
+    color: var(--accent-ink);
+    border-color: var(--accent);
+}
+
+/* Above the export drawer so Freischalten can ask for a description. */
+.dashbase-describe-modal {
+    z-index: var(--dc-z-modal-top);
+}
+
+.dashbase-describe-form {
+    display: grid;
+    gap: 12px;
+}
+
+/* Approve panel: the form follows the Original/Custom switch. */
+.export-panel .dashbase-describe-form {
+    margin-block: 12px;
+}
+
+.dashbase-describe-actions {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    gap: 8px;
+}
+
+.dashbase-describe-note {
+    margin: 0;
+    color: var(--accent-ink);
+}
+
+#settings-account-body,
+#settings-storage-body {
+    display: grid;
+    gap: 12px;
+}
+
+#settings-account-body input,
+#settings-storage-body input {
+    width: min(320px, 100%);
+}
+
+/* A new installation offers nothing but its account form. */
+.dashbase-setup #settings-btn {
+    display: none;
+}
+
+.account-panel,
+.account-panel form,
+.account-panel section,
+.account-passkeys {
+    display: grid;
+    gap: 12px;
+    justify-items: start;
+}
+
+.account-panel,
+.account-panel section,
+.account-panel label,
+.account-passkeys {
+    width: 100%;
+}
+
+.account-panel label[hidden],
+.account-panel form[hidden] {
+    display: none;
+}
+
+.account-panel section {
+    padding-top: 16px;
+    border-top: 1px solid var(--border);
+}
+
+.account-panel h4,
+.account-panel p,
+.auth p {
+    margin: 0;
+}
+
+.account-panel h4 {
+    font-size: var(--dc-text-md);
+}
+
+.account-panel p,
+.account-passkey-list span,
+.auth p {
+    color: var(--fg-mute);
+    font-size: var(--dc-text-sm);
+    line-height: 1.45;
+}
+
+.account-panel .account-error,
+.auth .account-error {
+    color: var(--err-ink);
+}
+
+form[aria-busy="true"] > button {
+    opacity: 0.6;
+    pointer-events: none;
+}
+
+.account-passkey-list {
+    display: grid;
+    gap: 8px;
+    width: 100%;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+}
+
+.account-passkey-list:empty {
+    display: none;
+}
+
+.account-passkey-list li {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px 16px;
+}
+
+.account-passkey-list div {
+    display: grid;
+    gap: 2px;
+    min-width: 0;
+    overflow-wrap: anywhere;
+}
+
+#settings-account-body > .dc-btn,
+#settings-storage-body > .dc-btn {
+    justify-self: start;
+}
+
+.account-sessions {
+    display: grid;
+    gap: 12px;
+}
+
+.account-sessions .row {
+    overflow-wrap: anywhere;
+}
+
+/* Paths need a wider field than short account values. */
+#settings-storage-body input {
+    width: min(520px, 100%);
+}
+
+body:has(#dashbase-platform:not([hidden])) .topbar {
+    position: relative;
+    z-index: 96;
+}

@@ -1,0 +1,306 @@
+/* =========================================================================
+   GPS READOUT ROW
+   A thin row between the control bar and the timeline holding what the camera
+   recorded at the playhead. It exists as its own row rather than as a pill
+   inside the player bar: the pill's ~270px were a quarter of the bar's
+   intrinsic width, and since the bar has no horizontal slack at a 1440 desktop
+   with the sidebar open, those pixels were paid for by real controls dropping
+   into the kebab.
+
+   Two groups. The left one changes every frame, the right one changes at most
+   once per file - keeping them apart stops the eye chasing moving digits
+   through static text, and lets the right group be the only thing that
+   truncates when the row runs out of width.
+   ========================================================================= */
+/* Height the row occupies, declared once and read by everything that has to
+   clear it. The content is a single line whose tallest item is the accented
+   speed at --dc-text-base; 24px carries that with the baseline-aligned smaller
+   values hanging off it. The fullscreen overlay stack in viewer.css offsets
+   the chart by this same var, so a taller row cannot silently push the chart
+   over the bar. */
+.player-wrap {
+    --player-readout-content-h: 24px;
+    --player-readout-border: 1px;
+    --player-readout-h: calc(var(--player-readout-content-h) + var(--player-readout-border));
+    /* What the row contributes to the fullscreen stack: its height when it is
+       on screen, zero otherwise. The two overrides below are the only ways it
+       leaves the screen. */
+    --readout-stack-h: var(--player-readout-h);
+}
+.player-wrap:has(.player-readout[hidden]) {
+    --readout-stack-h: 0px;
+}
+
+.player-readout {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--dc-space-4);
+    height: var(--player-readout-h);
+    padding: 0 var(--dc-space-2);
+    background: var(--bg-elev);
+    border-top: var(--player-readout-border) solid var(--border);
+    font-family: var(--dc-font-mono);
+    font-variant-numeric: tabular-nums;
+    color: var(--fg-dim);
+    /* nowrap: the row must never grow a second line - the video row is the
+       flexible one in the grid and would pay for it. Overflow is absorbed by
+       the context group's ellipsis instead. */
+    flex-wrap: nowrap;
+    min-width: 0;
+}
+.player-readout[hidden] {
+    display: none;
+}
+
+.player-readout__live {
+    display: inline-flex;
+    align-items: baseline;
+    gap: var(--dc-space-2);
+    flex: 0 0 auto;
+}
+
+/* One value plus whatever hangs off it (unit, icon). Baseline-aligned so the
+   accented speed and the smaller values share a text baseline. */
+.player-readout .pm-item {
+    display: inline-flex;
+    align-items: baseline;
+    gap: var(--dc-space-1);
+}
+.player-readout .pm-sep {
+    color: var(--fg-mute);
+}
+
+/* Speed leads: it is the value glanced at, the rest is looked up. */
+.player-readout .pm-speed .pm-value {
+    font-size: var(--dc-text-base);
+    font-weight: 600;
+    color: var(--fg);
+}
+.player-readout .pm-unit {
+    font-size: var(--dc-text-3xs);
+    color: var(--accent-ink);
+    text-transform: uppercase;
+    letter-spacing: var(--dc-tracking-wide);
+    /* "km/h" carries a slash, which is a soft break opportunity - the tail
+       would drop to a second line and grow the row. */
+    white-space: nowrap;
+}
+.player-readout .pm-coords,
+.player-readout .pm-time {
+    font-size: var(--dc-text-xs);
+    /* Coordinates break at the space after the comma and the clock at the
+       colons; either one wrapping inside its own cell grows the row's height
+       without the flex container ever reporting overflow. */
+    white-space: nowrap;
+}
+
+/* Speed doubles as the km/h <-> mph switch. Strip the button chrome so it
+   reads as a value, not a control; the cursor carries the affordance. */
+.player-readout .pm-speed-toggle {
+    appearance: none;
+    background: none;
+    border: 0;
+    padding: 0;
+    margin: 0;
+    color: inherit;
+    font: inherit;
+    cursor: pointer;
+}
+.player-readout .pm-speed-toggle:focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 2px;
+    border-radius: var(--dc-radius-xs);
+}
+
+/* Time-lapse clip: the clock runs at playback speed, not real elapsed time.
+   A dotted underline flags it as not real-time; the full explanation is in
+   the title tooltip. */
+.player-readout .pm-time.is-timelapse {
+    text-decoration: underline dotted;
+    text-underline-offset: 2px;
+    cursor: help;
+}
+
+/* ----- Fix state -----
+   A dot that is orange while the position is trustworthy and hollow when it is
+   not. The label beside it only becomes visible in the bad states; in the good
+   one it is clipped rather than display:none'd, so it stays in the
+   accessibility tree and the live region announces the fix RETURNING as well
+   as being lost. */
+.readout-fix {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--dc-space-1);
+    flex: 0 0 auto;
+}
+.readout-fix__dot {
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    background: var(--accent);
+    flex-shrink: 0;
+}
+.player-readout.is-nofix .readout-fix__dot {
+    background: transparent;
+    border: 1px solid var(--fg-mute);
+}
+.readout-fix__label {
+    font-size: var(--dc-text-xs);
+    color: var(--fg-mute);
+    white-space: nowrap;
+}
+.player-readout:not(.is-nofix) .readout-fix__label {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+}
+/* Without a position there is nothing to report, so the values step aside and
+   leave the row to the one thing worth saying. */
+.player-readout.is-nofix .player-readout__live > :not(.readout-fix) {
+    display: none;
+}
+
+/* ----- Context group -----
+   Truncation happens here and nowhere else: min-width:0 lets the group shrink
+   below its content, and the file name is the one item allowed to lose its
+   tail. */
+.player-readout__context {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--dc-space-2);
+    min-width: 0;
+    flex: 0 1 auto;
+}
+.player-readout .gps-sync-pill {
+    flex: 0 1 auto;
+    min-width: 0;
+}
+.player-readout .gps-sync-pill svg {
+    flex-shrink: 0;
+}
+.player-readout .gps-sync-pill span {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+.readout-file {
+    appearance: none;
+    background: none;
+    border: 0;
+    padding: 0;
+    margin: 0;
+    color: var(--fg-mute);
+    font: inherit;
+    font-size: var(--dc-text-xs);
+    cursor: pointer;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+.readout-file[hidden] {
+    display: none;
+}
+
+/* Accuracy note. Muted by default so it does not compete with the values;
+   the whole point is that it is there when looked for, not that it is seen. */
+.readout-note {
+    appearance: none;
+    background: none;
+    border: 0;
+    padding: 0;
+    margin: 0;
+    display: inline-flex;
+    align-items: center;
+    color: var(--fg-mute);
+    cursor: help;
+    flex: 0 0 auto;
+    opacity: 0.7;
+}
+.readout-note:hover,
+.readout-note:focus-visible {
+    opacity: 1;
+    color: var(--fg-dim);
+}
+
+/* ----- Copy affordances -----
+   Coordinates and the clip name are read to be pasted somewhere else, so both
+   are buttons. The confirmation replaces the value in place for a moment - a
+   toast is a lot of furniture for copying a number. */
+.readout-copy {
+    appearance: none;
+    background: none;
+    border: 0;
+    padding: 0;
+    margin: 0;
+    color: inherit;
+    font: inherit;
+    cursor: pointer;
+}
+.readout-copy:hover {
+    color: var(--fg);
+}
+.readout-copy:focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 2px;
+    border-radius: var(--dc-radius-xs);
+}
+.readout-copy.is-copied {
+    /* Hide the value's own text without changing the element's box, so the row
+       does not twitch for the duration of the flash. */
+    color: transparent;
+    position: relative;
+}
+.readout-copy.is-copied::after {
+    content: attr(data-copied-label);
+    position: absolute;
+    inset: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    color: var(--accent-ink);
+}
+
+/* Export and a wide sidebar can narrow the desktop player independently of
+   the viewport. Give speed and GPS calibration priority over secondary values. */
+@container pwrap (max-width: 647px) {
+    .player-readout .pm-coords,
+    .player-readout .pm-coords + .pm-sep {
+        display: none;
+    }
+    .player-readout,
+    .player-readout__context {
+        gap: var(--dc-space-2);
+    }
+}
+@container pwrap (max-width: 479px) {
+    .player-readout .pm-time,
+    .player-readout .pm-time + .pm-sep {
+        display: none;
+    }
+}
+
+/* The readout row is a desktop surface. On a phone the video row is already
+   clamped to 16:9 against the viewport height, so every row below it comes
+   straight out of the frame; the bar keeps a speed-only copy there instead
+   (#player-metrics in player-bar.css). Breakpoint matches --dc-bp-mobile plus
+   the short-landscape arm used by the rest of the viewer. */
+@media (max-width: 767px), (max-height: 500px) and (orientation: landscape) {
+    .player-wrap {
+        --readout-stack-h: 0px;
+    }
+    .player-readout {
+        display: none;
+    }
+}
+
+/* The GPS fix dot is drawn only with a background, which forced colors drop. */
+@media (forced-colors: active) {
+    .readout-fix__dot {
+        forced-color-adjust: none;
+    }
+}

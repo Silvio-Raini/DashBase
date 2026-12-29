@@ -1,0 +1,1176 @@
+/* =========================================================================
+   10. MAP + CONTROLS + STYLE-ERROR
+   ========================================================================= */
+.map-wrap {
+    position: relative;
+    background: var(--bg-elev);
+    overflow: hidden;
+    min-width: 0;
+    min-height: 0;
+    animation: map-fade-in var(--dc-dur-page) var(--dc-ease);
+}
+@keyframes map-fade-in {
+    from {
+        opacity: 0;
+    }
+    to {
+        opacity: 1;
+    }
+}
+.map {
+    width: 100%;
+    height: 100%;
+}
+
+.map-no-gps {
+    position: absolute;
+    top: 8px;
+    right: calc(var(--dc-iconbtn) + 16px);
+    z-index: 4;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: var(--dc-iconbtn);
+    height: var(--dc-iconbtn);
+    border: 1px solid var(--border);
+    border-radius: var(--dc-radius-sm);
+    background: var(--bg-elev);
+    color: var(--fg-dim);
+    box-shadow: var(--dc-shadow-card);
+    cursor: help;
+}
+.map-no-gps[hidden] {
+    display: none;
+}
+.map-no-gps path:nth-last-child(2) {
+    stroke: var(--bg-elev);
+    stroke-width: 4;
+}
+.mini-map .map-no-gps {
+    top: 6px;
+    left: 6px;
+    right: auto;
+}
+
+/* Cooperative-gestures hint overlay ("move the map with two fingers"). MapLibre
+   renders it in its default Helvetica; align the font with the rest of the UI.
+   Touch-only here, so it never appears on desktop. The dark scrim + white text
+   from maplibre-gl.css read fine over the map, so only the font is overridden. */
+.maplibregl-cooperative-gesture-screen {
+    font-family: var(--dc-font-body);
+}
+@media (prefers-reduced-motion: reduce) {
+    .maplibregl-cooperative-gesture-screen {
+        transition-duration: 0.01ms;
+    }
+}
+
+.map-controls {
+    position: absolute;
+    top: 8px;
+    left: 8px;
+    display: flex;
+    flex-direction: column;
+    gap: var(--dc-space-1);
+    z-index: 4;
+}
+
+/* Collapse button - shrinks the expanded map back to a mini-map. Top-right
+   corner is the standard "close" spot, kept distinct from follow/recenter in
+   the top-left. Orange highlight on hover from the standard palette. */
+.map-collapse-btn {
+    position: absolute;
+    top: 8px;
+    right: 8px;
+    z-index: 5;
+    /* Standard control square (was 36, an outlier next to the 30px controls). */
+    width: var(--dc-iconbtn);
+    height: var(--dc-iconbtn);
+    border-radius: var(--dc-radius-sm);
+    background: var(--bg-elev);
+    border: 1px solid var(--border);
+    color: var(--fg);
+    cursor: pointer;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    box-shadow: var(--dc-shadow-card);
+    transition:
+        background var(--dc-dur-fast) var(--dc-ease),
+        color var(--dc-dur-fast) var(--dc-ease),
+        border-color var(--dc-dur-fast) var(--dc-ease);
+}
+.map-collapse-btn:hover {
+    background: var(--accent);
+    color: var(--dc-black);
+    border-color: var(--accent);
+}
+.map-collapse-btn:focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 2px;
+}
+
+/* MapLibre's NavigationControl sits in top-right (zoom +/- + compass) and
+   by default hugs the top-right corner - it would visually overlap our
+   collapse button. Push the control container down by the collapse height
+   + gap so they stack into a column. */
+.maplibregl-ctrl-top-right {
+    /* collapse-btn height (--dc-iconbtn 30) + top inset 8 + gap 8. */
+    margin-top: 46px;
+}
+
+.map-control-btn {
+    width: var(--dc-iconbtn);
+    height: var(--dc-iconbtn);
+    border-radius: var(--dc-radius-sm);
+    background: var(--bg-elev);
+    border: 1px solid var(--border);
+    color: var(--fg);
+    cursor: pointer;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: var(--dc-text-md);
+    line-height: 1;
+    box-shadow: var(--dc-shadow-card);
+    transition:
+        background var(--dc-dur-fast) var(--dc-ease),
+        color var(--dc-dur-fast) var(--dc-ease);
+}
+.map-control-btn:hover {
+    background: var(--bg-hover);
+    color: var(--accent-ink);
+}
+/* Pressed feedback - the only press signal on touch, where :hover never fires. */
+.map-control-btn:active {
+    background: var(--bg-active);
+}
+.map-control-btn.active {
+    background: var(--accent);
+    color: var(--dc-black);
+    border-color: var(--accent);
+}
+.map-control-btn.active:hover {
+    background: var(--accent-hot);
+    color: var(--dc-black);
+}
+.map-control-btn[hidden] {
+    display: none;
+}
+
+/* Provider credits stay directly visible on the map. */
+.map .maplibregl-control-container {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    flex-wrap: wrap;
+    align-content: flex-end;
+    justify-content: space-between;
+    pointer-events: none;
+}
+/* Bottom controls wrap into separate rows when their combined width exceeds
+   the map pane. Top controls retain MapLibre's absolute positioning. */
+.map .maplibregl-ctrl-bottom-left,
+.map .maplibregl-ctrl-bottom-right {
+    position: static;
+    max-width: 100%;
+}
+.map .maplibregl-ctrl-bottom-right {
+    max-width: calc(100% - 20px);
+    margin: 0 10px 10px auto;
+}
+.map .dc-map-attrib {
+    margin: 0;
+}
+.dc-map-attrib {
+    max-width: min(440px, 100%);
+    padding: 1px 3px;
+    background: color-mix(in srgb, var(--bg-elev) 80%, transparent);
+    border-radius: 2px;
+}
+.dc-map-attrib-text {
+    font-size: var(--dc-text-2xs);
+    color: var(--fg-dim);
+    line-height: 1.25;
+    pointer-events: auto;
+    white-space: normal;
+    text-align: right;
+}
+.dc-map-attrib-text a {
+    color: var(--fg);
+    text-decoration: underline;
+}
+.dc-map-attrib-text a:hover {
+    color: var(--accent-ink);
+}
+/* UX-18: segmented control - 3 follow-mode buttons (off/follow/rotate)
+   glued into one group. The active one is highlighted orange. Lucide stroke
+   icons (locate-off / locate-fixed / compass), same as the old single
+   cycling button used. */
+.map-follow-segments {
+    display: inline-flex;
+    box-shadow: var(--dc-shadow-card);
+    border-radius: var(--dc-radius-sm);
+}
+.map-follow-segments .map-follow-seg {
+    box-shadow: none;
+    border-radius: 0;
+}
+.map-follow-segments .map-follow-seg:first-child {
+    border-radius: var(--dc-radius-sm) 0 0 var(--dc-radius-sm);
+}
+.map-follow-segments .map-follow-seg:last-child {
+    border-radius: 0 var(--dc-radius-sm) var(--dc-radius-sm) 0;
+}
+.map-follow-segments .map-follow-seg + .map-follow-seg {
+    /* Merged borders between buttons - the left border merges into the neighbor's right one. */
+    border-left: 0;
+}
+.map-follow-segments .map-follow-seg[aria-pressed="true"] {
+    background: var(--accent);
+    color: var(--dc-black);
+    border-color: var(--accent);
+}
+.map-follow-segments .map-follow-seg[aria-pressed="true"]:hover {
+    background: var(--accent-hot);
+    color: var(--dc-black);
+}
+.map-follow-segments .map-follow-seg:disabled {
+    cursor: not-allowed;
+    opacity: 0.4;
+}
+.map-follow-segments .map-follow-seg:disabled:hover {
+    background: var(--bg-elev);
+    color: var(--fg);
+}
+
+/* Gear popover: map view preferences anchored to the gear button in the
+   controls column (position:relative wrapper so the flyout tracks the gear's
+   row regardless of what is visible above it). */
+.map-settings {
+    position: relative;
+}
+.map-settings-popover {
+    position: absolute;
+    left: calc(100% + var(--dc-space-1));
+    top: 0;
+    z-index: 5;
+    display: flex;
+    flex-direction: column;
+    gap: var(--dc-space-2);
+    width: max-content;
+    max-height: 320px;
+    padding: var(--dc-space-2);
+    background: var(--bg-elev);
+    border: 1px solid var(--border);
+    border-radius: var(--dc-radius-sm);
+    box-shadow: var(--dc-shadow-card);
+    /* Scrolls instead of growing past the JS-set max sizes (see below). */
+    overflow-x: hidden;
+    overflow-y: auto;
+}
+.map-settings-popover[hidden] {
+    display: none;
+}
+/* Fallbacks when the pane would clip the default flyout - .map-wrap is
+   overflow:hidden, so anything past its edge is cut, not shown. --below drops
+   the panel under the gear; --compact stacks the presets vertically for panes
+   too narrow even for that. Applied by fitPopoverToPane() in
+   src/ui/map-settings-popover.ts, which measures against the live pane box -
+   pane width follows the video/map splitter, invisible to media queries. */
+.map-settings-popover--below {
+    left: 0;
+    top: calc(100% + var(--dc-space-1));
+}
+.map-settings-popover--compact .map-settings-segment {
+    flex-direction: column;
+    align-items: stretch;
+}
+.map-settings-popover--compact .map-settings-seg-btn:first-child {
+    border-radius: var(--dc-radius-sm) var(--dc-radius-sm) 0 0;
+}
+.map-settings-popover--compact .map-settings-seg-btn:last-child {
+    border-radius: 0 0 var(--dc-radius-sm) var(--dc-radius-sm);
+}
+.map-settings-popover--compact .map-settings-seg-btn + .map-settings-seg-btn {
+    /* Vertical stack: merge borders top-to-bottom instead of left-to-right. */
+    border-left: 1px solid var(--border);
+    border-top: 0;
+}
+.map-settings-row {
+    display: flex;
+    flex-direction: column;
+    gap: var(--dc-space-1);
+}
+.map-settings-popover .map-settings-row:not(.map-settings-row--marker) {
+    flex-direction: row;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--dc-space-3);
+}
+.map-settings-popover--compact .map-settings-row:not(.map-settings-row--marker) {
+    flex-direction: column;
+    align-items: stretch;
+    gap: var(--dc-space-1);
+}
+.map-settings-row-label {
+    font-size: var(--dc-text-sm);
+    color: var(--fg-dim);
+}
+.map-view-controls {
+    display: flex;
+    flex-direction: column;
+    gap: var(--dc-space-2);
+    min-width: 0;
+    font-size: var(--dc-text-sm);
+}
+.map-view-controls__row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--dc-space-3);
+    min-width: 0;
+}
+.map-view-controls .map-view-controls__select {
+    width: 200px;
+    min-width: 0;
+    max-width: 100%;
+    flex-shrink: 0;
+}
+.map-view-controls__buildings {
+    display: flex;
+    align-items: flex-start;
+    gap: var(--dc-space-2);
+    cursor: pointer;
+}
+.map-view-controls__buildings input {
+    flex-shrink: 0;
+    margin-top: 3px;
+    accent-color: var(--accent);
+}
+.map-view-controls__row:has(select:disabled),
+.map-view-controls__buildings:has(input:disabled) {
+    color: var(--fg-mute);
+    cursor: default;
+}
+.map-view-controls__hint {
+    display: block;
+    color: var(--fg-mute);
+    font-size: var(--dc-text-xs);
+    line-height: 1.5;
+}
+.map-view-controls__hint[hidden] {
+    display: none;
+}
+.map-settings-popover .map-view-controls {
+    padding-bottom: var(--dc-space-2);
+    border-bottom: 1px solid var(--border);
+}
+.map-settings-popover--compact .map-view-controls__row {
+    flex-direction: column;
+    align-items: stretch;
+    gap: var(--dc-space-1);
+}
+.map-settings-popover--compact .map-view-controls__select {
+    width: 100%;
+    max-width: 100%;
+}
+/* Same joined-segment look as .map-follow-segments, but with text pills. */
+.map-settings-segment {
+    display: inline-flex;
+}
+.map-settings-seg-btn {
+    height: var(--dc-iconbtn);
+    padding: 0 var(--dc-space-2);
+    background: var(--bg-elev);
+    border: 1px solid var(--border);
+    color: var(--fg);
+    cursor: pointer;
+    font-size: var(--dc-text-sm);
+    line-height: 1;
+    transition:
+        background var(--dc-dur-fast) var(--dc-ease),
+        color var(--dc-dur-fast) var(--dc-ease);
+}
+.map-settings-seg-btn:first-child {
+    border-radius: var(--dc-radius-sm) 0 0 var(--dc-radius-sm);
+}
+.map-settings-seg-btn:last-child {
+    border-radius: 0 var(--dc-radius-sm) var(--dc-radius-sm) 0;
+}
+.map-settings-seg-btn + .map-settings-seg-btn {
+    border-left: 0;
+}
+.map-settings-seg-btn:hover:not(:disabled) {
+    background: var(--bg-hover);
+    color: var(--accent-ink);
+}
+.map-settings-seg-btn:active:not(:disabled) {
+    background: var(--bg-active);
+}
+.map-settings-seg-btn[aria-pressed="true"] {
+    background: var(--accent);
+    color: var(--dc-black);
+    border-color: var(--accent);
+}
+.map-settings-seg-btn[aria-pressed="true"]:hover:not(:disabled) {
+    background: var(--accent-hot);
+    color: var(--dc-black);
+}
+.map-settings-seg-btn:disabled {
+    cursor: default;
+    opacity: 0.5;
+}
+
+/* Chase-mode sub-controls: tilt slider + speed-adaptive-zoom toggle. Stack
+   under the follow segmented control; shown only while followMode === "chase"
+   (JS toggles [hidden]). The toggle button reuses .map-control-btn (+ .active). */
+.map-chase-controls {
+    display: flex;
+    flex-direction: column;
+    gap: var(--dc-space-1);
+    align-items: flex-start;
+}
+.map-chase-controls[hidden] {
+    display: none;
+}
+.map-chase-tilt {
+    display: flex;
+    align-items: center;
+    gap: var(--dc-space-1);
+    height: var(--dc-iconbtn);
+    padding: 0 var(--dc-space-2);
+    background: var(--bg-elev);
+    border: 1px solid var(--border);
+    border-radius: var(--dc-radius-sm);
+    box-shadow: var(--dc-shadow-card);
+    color: var(--fg-dim);
+}
+.map-chase-tilt-icon {
+    flex: none;
+    opacity: 0.8;
+}
+.map-chase-tilt-range {
+    width: 92px;
+    height: 4px;
+    margin: 0;
+    appearance: none;
+    -webkit-appearance: none;
+    background: var(--border);
+    border-radius: 999px;
+    cursor: pointer;
+}
+.map-chase-tilt-range::-webkit-slider-thumb {
+    -webkit-appearance: none;
+    appearance: none;
+    width: 14px;
+    height: 14px;
+    border-radius: 50%;
+    background: var(--accent);
+    border: 2px solid var(--bg-elev);
+    box-shadow: 0 0 0 1px var(--border);
+    cursor: pointer;
+}
+.map-chase-tilt-range::-moz-range-thumb {
+    width: 12px;
+    height: 12px;
+    border-radius: 50%;
+    background: var(--accent);
+    border: 2px solid var(--bg-elev);
+    cursor: pointer;
+}
+.map-chase-tilt-range:focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 2px;
+}
+
+.map-style-error {
+    position: absolute;
+    top: 12px;
+    left: 50%;
+    transform: translateX(-50%);
+    background: var(--bg-elev);
+    border: 1px solid var(--warn);
+    border-radius: var(--dc-radius-md);
+    padding: var(--dc-space-2) var(--dc-space-3);
+    display: flex;
+    align-items: center;
+    gap: var(--dc-space-2);
+    z-index: 5;
+    box-shadow: var(--dc-shadow-popup);
+    font-size: var(--dc-text-xs);
+    color: var(--fg);
+    max-width: calc(100% - 24px);
+}
+.map-style-error[hidden] {
+    display: none;
+}
+.map-style-error-text {
+    flex: 1;
+}
+.map-style-error-btn,
+.map-style-error-close {
+    background: transparent;
+    border: 1px solid var(--border);
+    color: var(--fg);
+    border-radius: var(--dc-radius-sm);
+    padding: var(--dc-space-1) var(--dc-space-2);
+    cursor: pointer;
+    font-size: var(--dc-text-xs);
+    font-family: var(--dc-font-body);
+}
+.map-style-error-close {
+    width: var(--dc-iconbtn-mini);
+    height: var(--dc-iconbtn-mini);
+    padding: 0;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+}
+.map-style-error-btn:hover,
+.map-style-error-close:hover {
+    background: var(--bg-hover);
+    border-color: var(--accent);
+}
+
+/* Map unavailable (no WebGL context at all). Permanent centered notice over the
+   blank/absent map canvas - distinct from the dismissible top toast for tile
+   failures. The big map only ever shows when expanded, so the notice is centered
+   in that area; the mini-map is hidden entirely (an empty ring is worse
+   than nothing) via the body class below.
+
+   These notice rules are scoped to the #map-unavailable id ON PURPOSE, not to a
+   bare ".map-unavailable" class: the same "map-unavailable" token is also a flag
+   class on <body> (set by handleMapInitFailure in ui/map.ts). A bare class rule
+   here would also match <body> and turn the whole document into a content-sized
+   absolutely-positioned card (and recolor every svg/span). Keep the notice on the
+   id and the body flag on the class - never share a bare class between them. */
+#map-unavailable {
+    position: absolute;
+    inset: 0;
+    margin: auto;
+    width: max-content;
+    max-width: calc(100% - 32px);
+    height: max-content;
+    /* Column: the icon+message notice row on top, the optional "turn the map on"
+       button below it. */
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: var(--dc-space-2);
+    padding: var(--dc-space-3) var(--dc-space-4);
+    background: var(--bg-elev);
+    border: 1px solid var(--border);
+    border-radius: var(--dc-radius-md);
+    box-shadow: var(--dc-shadow-popup);
+    font-size: var(--dc-text-sm);
+    line-height: var(--dc-leading-normal);
+    color: var(--fg);
+    z-index: 5;
+    text-align: left;
+}
+#map-unavailable[hidden] {
+    display: none;
+}
+#map-unavailable svg {
+    flex: 0 0 auto;
+    color: var(--warn-ink);
+}
+#map-unavailable span {
+    max-width: 30ch;
+}
+/* Icon + message form the live region (role=status); the action button sits
+   below as a sibling outside it. flex-start keeps the warning icon beside the
+   FIRST line of the message even when the message wraps or the button shows -
+   align-items:center would float the icon to the middle of the taller block. */
+.map-unavailable-notice {
+    display: flex;
+    align-items: flex-start;
+    gap: var(--dc-space-2);
+}
+/* No WebGL: hide the mini-map, its close-X and the mobile map toggle -
+   none of them can render a map. The big-map notice above carries the message. */
+body.map-unavailable .mini-map,
+body.map-unavailable .mini-map-close,
+body.map-unavailable #player-map {
+    display: none !important;
+}
+
+/* =========================================================================
+   11. MINI-MAP - the GPS map, default in the TOP-LEFT corner of the
+   video frame (the zoom birds-eye preview .video-minimap takes top-right -
+   see viewer.css). The user can drag it anywhere; see the anchor note below.
+   ========================================================================= */
+.video-frame {
+    --mini-map-width: 220px;
+}
+
+.mini-map,
+/* The duplicated .mini-map.maplibregl-map selector is needed because of CSS
+   order in prod: maplibre-gl.css is imported in app.ts FIRST, but Vite in
+   build mode bundles our styles.css BEFORE maplibre-gl.css. Once
+   ensureMiniMap creates the MapLibre Map, the container gets an extra
+   .maplibregl-map class whose styles include position:relative - which, at
+   equal specificity (one class) and later order in the bundle, beats our
+   position:absolute. The mini-map falls out of absolute positioning, top/
+   right stop working, and .video-frame's overflow:hidden clips it outside
+   the frame - the user only sees the close cross, which has its own
+   mini-map-close class that MapLibre does not touch. The duplicated
+   double selector doubles specificity (0,0,2,0) and reliably beats
+   .maplibregl-map (0,0,1,0) regardless of bundle order. */
+.mini-map.maplibregl-map {
+    /* The close control shares this anchor and drag offset. */
+    position: absolute;
+    top: 16px;
+    left: 16px;
+    z-index: 5;
+    width: var(--mini-map-width);
+    height: 150px;
+    border-radius: var(--dc-radius-sm);
+    background: var(--bg-elev);
+    border: 2px solid var(--accent);
+    cursor: grab;
+    overflow: hidden;
+    box-shadow: var(--dc-shadow-popup);
+    transform: translate(var(--mini-map-offset-x, 0px), var(--mini-map-offset-y, 0px));
+    /* touch-action: none - so pointer events are not handed to the browser
+       as scroll/pinch while dragging on a touchscreen. */
+    touch-action: none;
+}
+.mini-map.is-dragging {
+    cursor: grabbing;
+    /* Drop the transition during drag so movement is instant
+       (doesn't lag behind the mouse). */
+    transition: none;
+}
+.mini-map[hidden] {
+    display: none;
+}
+.mini-map:focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 3px;
+}
+
+.mini-map-close {
+    position: absolute;
+    top: 16px;
+    left: calc(16px + var(--mini-map-width) - var(--dc-iconbtn-mini));
+    z-index: 6;
+    width: var(--dc-iconbtn-mini);
+    height: var(--dc-iconbtn-mini);
+    border-radius: 50%;
+    background: var(--bg-elev);
+    border: 1px solid var(--border);
+    color: var(--fg);
+    cursor: pointer;
+    font-size: var(--dc-text-xs);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    line-height: 1;
+    transform: translate(var(--mini-map-offset-x, 0px), var(--mini-map-offset-y, 0px));
+}
+.mini-map-close:hover {
+    background: var(--bg-hover);
+    border-color: var(--accent);
+    color: var(--accent-ink);
+}
+.mini-map-close[hidden] {
+    display: none;
+}
+
+/* Shared-element bridge for View -> map. The live map fades in underneath;
+   this lightweight portal carries the map glyph and the View button's exact
+   starting geometry without stretching its text across the whole player. */
+.map-morph-portal {
+    position: fixed;
+    z-index: var(--dc-z-modal);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    box-sizing: border-box;
+    overflow: hidden;
+    pointer-events: none;
+    color: var(--accent-ink);
+    background: color-mix(in srgb, var(--bg-elev) 90%, var(--accent));
+    border: 1px solid var(--accent);
+    box-shadow: var(--dc-shadow-popup);
+    transform-origin: 0 0;
+}
+.map-morph-portal svg {
+    width: 18px;
+    height: 18px;
+    flex: 0 0 auto;
+}
+
+/* Mobile (any orientation): drop the mini-map entirely. On phone
+   the full map is one tap away via the bar button - the corner thumbnail
+   covers the front camera and is a bad touch target on top of that.
+   max-height + landscape catches landscape phones (width >767, height
+   <500), which the plain max-width: 767 rule used to miss. This block sits
+   AFTER the `.mini-map-close { display: flex }` declaration so the mobile
+   hide wins the cascade (same specificity, later wins). */
+@media (max-width: 767px), (max-height: 500px) and (orientation: landscape) {
+    .mini-map,
+    .mini-map.maplibregl-map,
+    .mini-map-close {
+        display: none;
+    }
+}
+
+/* =========================================================================
+   12. MAPLIBRE OVERRIDES (popup, attribution, scale, navigation)
+   ========================================================================= */
+.maplibregl-map {
+    font-family: var(--dc-font-body);
+}
+
+.maplibregl-ctrl-attrib {
+    background: rgba(0, 0, 0, 0.4);
+    color: var(--fg-dim);
+    font-size: var(--dc-text-2xs);
+}
+.maplibregl-ctrl-attrib a {
+    color: var(--fg-dim);
+}
+.maplibregl-ctrl-attrib a:hover {
+    color: var(--accent);
+}
+
+.maplibregl-ctrl-group {
+    background: var(--bg-elev);
+    border: 1px solid var(--border);
+    box-shadow: var(--dc-shadow-card);
+    border-radius: var(--dc-radius-sm);
+}
+.maplibregl-ctrl-group button {
+    background: transparent;
+    border-color: var(--border);
+}
+.maplibregl-ctrl-group button:not(:disabled):hover {
+    background: var(--bg-hover);
+}
+/* Dragging the compass rotates the map (map-controls.ts); a touch drag must
+   not scroll the page instead. */
+.maplibregl-ctrl-compass {
+    touch-action: none;
+}
+.maplibregl-ctrl-group button .maplibregl-ctrl-icon {
+    /* MapLibre ships these icons as a black SVG embedded as background-image.
+       Light theme leaves them black (visible on near-white --bg-elev). Dark
+       theme inverts to white (visible on near-black --bg-elev). The previous
+       rule applied invert(1) unconditionally and made the buttons look
+       disabled on the light map. */
+    opacity: 0.85;
+}
+:root.dc-dark .maplibregl-ctrl-group button .maplibregl-ctrl-icon {
+    filter: invert(1);
+}
+@media (prefers-color-scheme: dark) {
+    :root:not(.dc-light) .maplibregl-ctrl-group button .maplibregl-ctrl-icon {
+        filter: invert(1);
+    }
+}
+
+.maplibregl-popup.ez-popup .maplibregl-popup-content,
+.ez-chart-tooltip {
+    background: var(--bg-elev);
+    color: var(--fg);
+    border: 1px solid var(--border);
+    border-radius: var(--dc-radius-md);
+    padding: var(--dc-space-2) var(--dc-space-3);
+    box-shadow: var(--dc-shadow-popup);
+    font-family: var(--dc-font-body);
+    font-size: var(--dc-text-xs);
+}
+.maplibregl-popup.ez-popup .maplibregl-popup-tip {
+    border-top-color: var(--bg-elev);
+    border-bottom-color: var(--bg-elev);
+}
+/* On touch the route popup gets a close button (map.ts) - keep its glyph on-brand
+   instead of the bare browser default sitting on a design-tokened popup. */
+.maplibregl-popup.ez-popup .maplibregl-popup-close-button {
+    color: var(--fg);
+}
+
+/* Touch: the expanded map fills the screen, so its controls must be finger-sized.
+   Grow the custom controls + collapse + native MapLibre zoom group to the touch
+   floor, and re-derive the native group's top offset from the larger collapse
+   button (40 + 8 inset + 8 gap). The chase-tilt thumb grows for an easier grab. */
+@media (pointer: coarse) {
+    .map-wrap > .map-no-gps {
+        right: calc(var(--dc-iconbtn-touch) + 16px);
+    }
+    .map-control-btn,
+    .map-collapse-btn,
+    /* The tile-error close (×) - Retry only needs a taller min-height (below). */
+    .map-style-error-close {
+        width: var(--dc-iconbtn-touch);
+        height: var(--dc-iconbtn-touch);
+    }
+    .map-style-error-btn {
+        min-height: var(--dc-iconbtn-touch);
+    }
+    .map-chase-tilt {
+        height: var(--dc-iconbtn-touch);
+    }
+    .maplibregl-ctrl-group button {
+        width: var(--dc-iconbtn-touch);
+        height: var(--dc-iconbtn-touch);
+    }
+    .maplibregl-ctrl-top-right {
+        margin-top: 56px;
+    }
+    .map-chase-tilt-range::-webkit-slider-thumb {
+        width: 22px;
+        height: 22px;
+    }
+    .map-chase-tilt-range::-moz-range-thumb {
+        width: 22px;
+        height: 22px;
+    }
+}
+
+.ez-chart-tooltip {
+    position: absolute;
+    /* Anchored at the origin; positionTooltip moves it with transform. */
+    left: 0;
+    top: 0;
+    pointer-events: none;
+    z-index: 7;
+    transition: opacity var(--dc-dur-fast) var(--dc-ease);
+    /* Hard cap on width. The tooltip contains a FILE row with long
+       camera-source names (e.g. "NO20260101-120002-000002F.MP4"); without
+       max-width the tooltip used to stretch over half the viewport and
+       covered neighboring content. 320 gives a compact popover; long
+       strings wrap via the .track-popup-line word-break rule below. */
+    max-width: min(320px, calc(100vw - 24px));
+    box-sizing: border-box;
+}
+/* "anywhere" breaks are needed only for the long FILE name (last row,
+   class .mono). Applied to ALL rows it broke short values like "31.1
+   km/h" between characters on narrow tooltips. .mono rows are
+   aXYZ / coords / file; only file is truly long and has no spaces,
+   breaking inside coords/aXYZ is harmless (they are short anyway). */
+.ez-chart-tooltip .track-popup-row.mono > span:last-child {
+    overflow-wrap: anywhere;
+    min-width: 0;
+}
+/* Non-mono rows (speed, gMag) - disallow wrapping between value and
+   unit. "31.1 km/h" must stay one visual unit. */
+.ez-chart-tooltip .track-popup-row:not(.mono) > span:last-child {
+    white-space: nowrap;
+}
+/* Mobile (any orientation): hover-tooltip is a desktop-only pattern.
+   Touch devices fire synthetic mouse events on pointerdown (a single
+   "hover" on tap), and the 200+px tooltip would cover half the video.
+   Until a proper drag-scrub thumb lands (spec/02-scrub-thumb.md
+   "Mini-thumb on mobile uses simple layout always") the tooltip is
+   force-hidden. */
+@media (max-width: 767px), (max-height: 500px) and (orientation: landscape) {
+    .ez-chart-tooltip {
+        display: none;
+    }
+}
+.track-popup-thumb {
+    /* Hover preview of the frame. A stable canvas - not recreated on
+       hover-key change, so we don't redecode a frame on every mousemove. */
+    display: block;
+    width: 200px;
+    height: 112px;
+    border-radius: var(--dc-radius-sm);
+    margin: -4px -8px 6px;
+    background: var(--dc-black);
+    /* The hidden=true attribute removes it from layout until the first draw. */
+}
+.track-popup-thumb[hidden] {
+    display: none;
+}
+.track-popup-thumb-skeleton {
+    /* Placeholder for the preview while extractFrameAt is deferred behind the
+       idle-delay. Same box as .track-popup-thumb so the tooltip card does not
+       jump when the real thumb arrives. Reuses the strip shimmer keyframe. */
+    display: block;
+    width: 200px;
+    height: 112px;
+    border-radius: var(--dc-radius-sm);
+    margin: -4px -8px 6px;
+    background: var(--bg-elev);
+    position: relative;
+    overflow: hidden;
+}
+.track-popup-thumb-skeleton[hidden] {
+    display: none;
+}
+.track-popup-thumb-skeleton::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    background: linear-gradient(
+        90deg,
+        transparent 0%,
+        color-mix(in srgb, var(--accent) 18%, transparent) 40%,
+        color-mix(in srgb, var(--accent) 28%, transparent) 50%,
+        color-mix(in srgb, var(--accent) 18%, transparent) 60%,
+        transparent 100%
+    );
+    transform: translateX(-100%);
+    animation: chart-strip-shimmer-sweep 1.6s linear infinite;
+}
+.track-popup-body {
+    /* Body container for the innerHTML rebuild on hover-key change.
+       Existence: thumb-canvas is stable, body is separate. */
+}
+
+.track-popup-title {
+    font-family: var(--dc-font-heavy);
+    font-weight: 700;
+    font-size: var(--dc-text-sm);
+    margin-bottom: var(--dc-space-1);
+    color: var(--fg);
+}
+.track-popup-row {
+    font-size: var(--dc-text-xs);
+    color: var(--fg-dim);
+    margin-top: var(--dc-space-1);
+    display: flex;
+    gap: var(--dc-space-1);
+}
+.track-popup-row.mono {
+    font-family: var(--dc-font-mono);
+    font-variant-numeric: tabular-nums;
+}
+.track-popup-label {
+    color: var(--fg-mute);
+    text-transform: uppercase;
+    letter-spacing: var(--dc-tracking-wide);
+    font-size: var(--dc-text-2xs);
+    font-weight: 600;
+}
+.track-popup-event {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--dc-space-1);
+    padding: var(--dc-space-1) var(--dc-space-2);
+    border-radius: var(--dc-radius-pill);
+    background: var(--bg-hover);
+    color: var(--fg);
+    font-family: var(--dc-font-heavy);
+    font-size: var(--dc-text-2xs);
+    font-weight: 800;
+    text-transform: uppercase;
+    letter-spacing: var(--dc-tracking-caps);
+    margin-bottom: var(--dc-space-1);
+}
+.track-popup-event.ev-brake {
+    background: var(--event-brake);
+    color: var(--dc-white);
+}
+
+.car-marker-wrap {
+    cursor: pointer;
+    will-change: transform;
+}
+.endpoint-marker-wrap {
+    cursor: help;
+    will-change: transform;
+}
+.endpoint-marker-wrap svg {
+    display: block;
+    overflow: visible;
+    filter: drop-shadow(0 1px 2px var(--bg));
+}
+
+.car-marker {
+    /* The canvas marker rotates via the CSS variable --bearing, which
+       map.ts sets per presented frame. Screen-space Y scaling gives tilted chase maps
+       a restrained perspective without MapLibre flattening the marker. No CSS
+       transition: GPS bearing is already interpolated per frame, and a 60 ms
+       transition would keep the compositor animating at 60/120 Hz between frames. */
+    transform: scaleY(var(--marker-pitch-scale, 1)) rotate(var(--bearing, 0deg));
+    transform-origin: center;
+}
+.car-marker__canvas {
+    display: block;
+    width: var(--map-marker-size, 44px);
+    height: var(--map-marker-size, 44px);
+}
+
+.dc-map-attrib--yandex {
+    display: flex;
+    align-items: center;
+    padding: 0;
+    background: transparent;
+    border: 0;
+    box-shadow: none;
+}
+.dc-map-logo {
+    display: block;
+    flex-shrink: 0;
+    line-height: 0;
+    pointer-events: auto;
+}
+.dc-map-logo img {
+    display: block;
+    max-width: none;
+}
+.mini-map .maplibregl-ctrl-bottom-right {
+    max-width: 100%;
+}
+.mini-map .dc-map-attrib {
+    margin: 0;
+    border-radius: 0;
+}
+
+.video-frame:has(.mini-map[data-shape="circle"]) {
+    --mini-map-width: 180px;
+}
+
+.mini-map.maplibregl-map[data-shape="circle"] {
+    height: var(--mini-map-width);
+    overflow: hidden;
+    border-radius: 50%;
+}
+
+/* A translucent palette shows the video through the inset, as in the export. */
+.mini-map.maplibregl-map[data-translucent] {
+    background: transparent;
+}
+
+.mini-map.maplibregl-map[data-radar] {
+    container-type: size;
+    overflow: hidden;
+    background: transparent;
+    border: 0;
+    box-shadow: none;
+}
+
+.mini-map[data-radar]::before,
+.player-map-overlay[data-radar]::before {
+    content: "";
+    position: absolute;
+    inset: 0;
+    border-radius: inherit;
+    box-shadow: var(--radar-rim);
+    z-index: 2;
+    pointer-events: none;
+}
+
+.mini-map:is([data-radar], [data-shape="circle"]) .maplibregl-canvas-container {
+    position: absolute;
+    inset: 0;
+    overflow: hidden;
+    border-radius: inherit;
+}
+
+.dc-map-attrib-toggle,
+.dc-map-attrib-toggle svg {
+    display: none;
+}
+
+.mini-map:is([data-radar], [data-shape="circle"]) .maplibregl-ctrl-bottom-right {
+    bottom: 9%;
+    inset-inline: 0;
+    display: flex;
+    justify-content: center;
+    pointer-events: none;
+}
+
+.mini-map:is([data-radar], [data-shape="circle"]) .dc-map-attrib {
+    position: relative;
+    padding: 0;
+    background: transparent;
+}
+
+.mini-map:is([data-radar], [data-shape="circle"]) .dc-map-attrib-toggle {
+    display: block;
+    min-height: 24px;
+    padding: 0 3px;
+    border: 0;
+    background: transparent;
+    color: var(--dc-white);
+    text-shadow:
+        0 1px 2px var(--dc-black),
+        0 0 2px var(--dc-black),
+        0 0 1px var(--dc-black);
+    font: 600 var(--dc-text-2xs) / 1.2 var(--dc-font-body);
+    cursor: pointer;
+}
+
+.mini-map:is([data-radar], [data-shape="circle"]) .dc-map-attrib-text {
+    position: absolute;
+    bottom: 100%;
+    left: 50%;
+    width: max-content;
+    max-width: 122px;
+    padding: 4px 6px;
+    transform: translateX(-50%);
+    border-radius: 4px;
+    background: var(--bg-elev);
+    text-align: center;
+}
+
+.mini-map:is([data-radar], [data-shape="circle"]) .dc-map-attrib-toggle[aria-expanded="false"] + .dc-map-attrib-text {
+    display: none;
+}
+
+.mini-map[data-shape="circle"] .maplibregl-ctrl-bottom-right:has(.dc-map-attrib-toggle) {
+    /* The caption descenders meet the inner edge of this theme's ring. */
+    bottom: max(0px, calc((1 - var(--radar-inner-radius, 1)) * 50% - 2px));
+}
+
+.mini-map[data-shape="circle"] .dc-map-attrib:has(.dc-map-attrib-toggle) {
+    width: calc(100% * 110 / 180);
+    margin: 0;
+}
+
+.mini-map[data-shape="circle"] .dc-map-attrib-toggle {
+    width: 100%;
+    padding: 0;
+    text-shadow: none;
+}
+
+.mini-map[data-shape="circle"] .dc-map-attrib-toggle span {
+    display: none;
+}
+
+.mini-map[data-shape="circle"] .dc-map-attrib-toggle svg {
+    display: block;
+    width: 100%;
+    height: auto;
+}
+
+.dc-map-attrib-toggle text {
+    fill: currentColor;
+    stroke: color-mix(in srgb, var(--dc-black) 80%, transparent);
+    stroke-width: 2px;
+    stroke-linejoin: round;
+    paint-order: stroke fill;
+}
+
+/* Forced colors drop the accent fills of pressed map toggles and the fill of
+   the tilt slider, whose thumb border also takes the canvas color. */
+@media (forced-colors: active) {
+    .map-control-btn.active,
+    .map-control-btn.active:hover,
+    .map-follow-segments .map-follow-seg[aria-pressed="true"],
+    .map-follow-segments .map-follow-seg[aria-pressed="true"]:hover,
+    .map-settings-seg-btn[aria-pressed="true"],
+    .map-settings-seg-btn[aria-pressed="true"]:hover:not(:disabled) {
+        background: Highlight;
+        color: HighlightText;
+        forced-color-adjust: none;
+    }
+    .map-chase-tilt-range {
+        background: GrayText;
+    }
+    .map-chase-tilt-range::-webkit-slider-thumb {
+        background: Highlight;
+        border-color: CanvasText;
+    }
+    .map-chase-tilt-range::-moz-range-thumb {
+        background: Highlight;
+        border-color: CanvasText;
+    }
+}

@@ -1,0 +1,466 @@
+/* Playlists: two columns that scroll on their own, two screens when narrow. */
+.main:has(.playlists-page:not(.is-empty)) {
+    display: flex;
+    flex: 1;
+    padding: 0;
+    overflow: hidden;
+}
+
+.page.playlists-page:not(.is-empty) {
+    flex: 1;
+    grid-template-columns: 264px minmax(0, 1fr);
+    grid-template-rows: minmax(0, 1fr);
+    gap: 0;
+    align-content: stretch;
+    min-width: 0;
+}
+
+.playlist-nav {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    min-height: 0;
+    padding: 20px 12px 0;
+    border-right: 1px solid var(--border);
+}
+
+.playlist-nav > h1 {
+    padding-inline: 12px;
+}
+
+.playlist-nav > .dc-btn {
+    justify-content: center;
+}
+
+.playlist-nav-list {
+    display: grid;
+    flex: 1;
+    align-content: start;
+    gap: 2px;
+    min-height: 0;
+    margin: 0;
+    /* Room for the focus ring, which the scroll container would clip. */
+    padding: 4px 4px 20px;
+    overflow-y: auto;
+    list-style: none;
+}
+
+#dashbase-platform .playlist-nav-link {
+    display: flex;
+    gap: 8px;
+    align-items: center;
+    justify-content: space-between;
+    min-height: 36px;
+    padding: 6px 10px;
+    border-radius: var(--dc-radius-sm);
+    color: var(--fg-dim);
+    text-decoration: none;
+}
+
+#dashbase-platform .playlist-nav-link:hover {
+    background: var(--bg-hover);
+    color: var(--fg);
+}
+
+#dashbase-platform .playlist-nav-link[aria-current="page"] {
+    background: color-mix(in srgb, var(--accent) 14%, transparent);
+    color: var(--accent-ink);
+}
+
+.playlist-nav-link:focus-visible,
+.playlist-back:focus-visible,
+.playlist-row-title:focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 2px;
+}
+
+.playlist-nav-name {
+    display: -webkit-box;
+    min-width: 0;
+    overflow: hidden;
+    overflow-wrap: anywhere;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+}
+
+.playlist-nav-mark {
+    display: inline-flex;
+    flex-shrink: 0;
+    color: var(--fg-mute);
+}
+
+.playlist-status:empty {
+    display: none;
+}
+
+.playlist-main {
+    container: playlist-main / inline-size;
+    min-width: 0;
+    overflow-y: auto;
+}
+
+.playlist-back {
+    display: none;
+}
+
+.playlist-head {
+    display: flex;
+    gap: 24px;
+    align-items: center;
+    padding: 24px;
+    border-bottom: 1px solid var(--border);
+    background: var(--bg-elev-2);
+}
+
+.playlist-cover {
+    display: grid;
+    flex-shrink: 0;
+    place-items: center;
+    width: 176px;
+    overflow: hidden;
+    aspect-ratio: 1;
+    border-radius: var(--dc-radius-md);
+    background: var(--bg);
+    color: var(--fg-mute);
+}
+
+.playlist-cover svg {
+    width: 40%;
+    height: 40%;
+    stroke-width: 1.5;
+}
+
+.playlist-cover img,
+.playlist-row-thumb img {
+    display: block;
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+}
+
+.playlist-head-copy {
+    display: grid;
+    flex: 1;
+    gap: 8px;
+    min-width: 0;
+}
+
+.playlist-kind {
+    font-size: var(--dc-text-xs);
+}
+
+#dashbase-platform .playlist-name {
+    color: var(--fg);
+    font-size: var(--dc-text-3xl);
+    font-weight: 700;
+    line-height: 1.2;
+    letter-spacing: 0;
+    text-transform: none;
+    overflow-wrap: anywhere;
+    outline: none;
+}
+
+.playlist-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px 12px;
+    align-items: center;
+    margin-top: 8px;
+}
+
+.playlist-visibility {
+    display: flex;
+    gap: 8px;
+    align-items: center;
+}
+
+.playlist-visibility label {
+    color: var(--fg-dim);
+}
+
+.playlist-visibility .settings-select {
+    width: auto;
+    min-width: 0;
+    min-height: 36px;
+}
+
+.playlist-videos-bar {
+    display: flex;
+    gap: 12px;
+    align-items: center;
+    justify-content: space-between;
+    padding: 16px 24px 8px;
+}
+
+.playlist-videos-bar h3 {
+    margin: 0;
+    font-size: var(--dc-text-base);
+    font-weight: 600;
+}
+
+.playlist-view-switch {
+    display: flex;
+    gap: 4px;
+}
+
+#dashbase-platform .playlist-view-switch [aria-pressed="true"] {
+    border-color: var(--accent);
+    color: var(--accent-ink);
+}
+
+.playlist-detail > :last-child:not(.page-empty) {
+    padding: 0 24px 32px;
+}
+
+.playlist-main .page-empty {
+    min-height: 0;
+    padding: 48px 24px;
+}
+
+.playlist-rows {
+    display: grid;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+}
+
+.playlist-row {
+    position: relative;
+    display: grid;
+    grid-template-columns: 112px minmax(0, 1fr) auto auto;
+    gap: 4px 16px;
+    align-items: center;
+    padding: 8px;
+    border-radius: var(--dc-radius-sm);
+}
+
+.playlist-row + .playlist-row {
+    border-top: 1px solid var(--border);
+}
+
+.playlist-row:hover {
+    background: var(--bg-hover);
+}
+
+.playlist-row-thumb {
+    display: grid;
+    place-items: center;
+    overflow: hidden;
+    aspect-ratio: 16 / 9;
+    border-radius: var(--dc-radius-xs);
+    background: var(--bg);
+    color: var(--fg-mute);
+}
+
+.playlist-row-copy {
+    display: grid;
+    gap: 2px;
+    min-width: 0;
+}
+
+.playlist-row-copy p {
+    overflow: hidden;
+    font-size: var(--dc-text-sm);
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+#dashbase-platform .playlist-row-title {
+    overflow: hidden;
+    color: var(--fg);
+    font-weight: 600;
+    text-decoration: none;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.playlist-row-title::after {
+    position: absolute;
+    inset: 0;
+    content: "";
+}
+
+/* The ring marks the row, since the row is the target. */
+.playlist-row-title:focus-visible {
+    outline: none;
+}
+
+.playlist-row:has(.playlist-row-title:focus-visible) {
+    outline: 2px solid var(--accent);
+    outline-offset: -2px;
+}
+
+.playlist-row-facts {
+    display: grid;
+    grid-template-columns: 96px 56px 64px;
+    gap: 16px;
+    color: var(--fg-mute);
+    font-size: var(--dc-text-sm);
+    font-variant-numeric: tabular-nums;
+    text-align: right;
+    white-space: nowrap;
+}
+
+.playlist-row-actions {
+    position: relative;
+    z-index: 1;
+    display: flex;
+    gap: 4px;
+    justify-content: flex-end;
+}
+
+@container playlist-main (max-width: 760px) {
+    .playlist-row {
+        grid-template-columns: 96px minmax(0, 1fr) auto;
+        gap: 2px 12px;
+        padding: 10px 0;
+    }
+
+    .playlist-row-thumb,
+    .playlist-row-actions {
+        grid-row: 1 / span 2;
+    }
+
+    .playlist-row-thumb {
+        grid-column: 1;
+    }
+
+    .playlist-row-actions {
+        grid-column: 3;
+    }
+
+    .playlist-row-copy {
+        align-self: end;
+    }
+
+    .playlist-row-facts {
+        display: flex;
+        flex-wrap: wrap;
+        grid-row: 2;
+        grid-column: 2;
+        gap: 0 10px;
+        align-self: start;
+    }
+
+    .playlist-row-facts > :empty {
+        display: none;
+    }
+
+    #dashbase-platform .playlist-row-title {
+        display: -webkit-box;
+        overflow-wrap: anywhere;
+        white-space: normal;
+        -webkit-box-orient: vertical;
+        -webkit-line-clamp: 2;
+    }
+}
+
+@media (pointer: coarse) {
+    #dashbase-platform .playlist-nav-link {
+        min-height: 44px;
+    }
+
+    .playlist-visibility .settings-select {
+        min-height: var(--dc-iconbtn-touch);
+    }
+}
+
+@media (max-width: 800px) {
+    .main:has(.playlists-page:not(.is-empty)) {
+        display: block;
+        overflow: auto;
+    }
+
+    .page.playlists-page:not(.is-empty) {
+        display: block;
+    }
+
+    .playlists-page[data-screen="index"] .playlist-main,
+    .playlists-page[data-screen="detail"] .playlist-nav {
+        display: none;
+    }
+
+    .playlist-nav {
+        padding: 16px 16px 24px;
+        border-right: 0;
+    }
+
+    .playlist-nav > h1 {
+        padding-inline: 0;
+    }
+
+    .playlist-nav-list {
+        gap: 0;
+        padding: 0;
+        overflow: visible;
+    }
+
+    .playlist-nav-list > li + li {
+        border-top: 1px solid var(--border);
+    }
+
+    #dashbase-platform .playlist-nav-link {
+        min-height: 52px;
+        padding-inline: 4px;
+        color: var(--fg);
+        font-size: var(--dc-text-lg);
+    }
+
+    .playlist-main {
+        overflow: visible;
+    }
+
+    .playlist-main .playlist-back {
+        display: inline-flex;
+        gap: 6px;
+        align-items: center;
+        min-height: 44px;
+        padding-inline: 12px 16px;
+        color: var(--accent-ink);
+        text-decoration: none;
+    }
+
+    /* The name stays beside the cover; the controls get the full width below. */
+    .playlist-head {
+        display: grid;
+        grid-template-columns: 96px minmax(0, 1fr);
+        grid-template-rows: 1fr auto auto 1fr;
+        gap: 4px 16px;
+        padding: 16px;
+        border-top: 1px solid var(--border);
+    }
+
+    .playlist-cover {
+        grid-row: 1 / span 4;
+        align-self: center;
+        width: 96px;
+    }
+
+    .playlist-head-copy {
+        display: contents;
+    }
+
+    .playlist-kind {
+        align-self: end;
+    }
+
+    .playlist-head-copy > :nth-child(3) {
+        align-self: start;
+    }
+
+    .playlist-actions {
+        grid-column: 1 / -1;
+    }
+
+    #dashbase-platform .playlist-name {
+        font-size: var(--dc-text-2xl);
+    }
+
+    .playlist-videos-bar {
+        padding-inline: 16px;
+    }
+
+    .playlist-detail > :last-child:not(.page-empty) {
+        padding-inline: 16px;
+    }
+}

@@ -1,0 +1,222 @@
+/* =========================================================================
+   LANDING (body.no-trips - empty state before first ingest)
+   --------------------------------------------------------------------------
+   Layout: the folder card of the build that opens device files. It overlays
+   the final app grid while body.no-trips is set. After the first successful
+   ingest landing.ts removes the class and FLIP-animates #landing-cta into
+   #sidebar-cta without changing the grid geometry.
+   ========================================================================= */
+.landing {
+    display: none;
+    position: absolute;
+    inset: 0;
+    z-index: 2;
+    overflow-y: auto;
+    background: var(--bg);
+    color: var(--fg);
+}
+body.no-trips .landing {
+    display: block;
+}
+/* Keep normal-mode boxes in their final grid tracks under the landing. Using
+   visibility preserves geometry while removing paint, focus and a11y; the
+   class change can therefore reveal the app without a layout shift. */
+body.no-trips .sidebar,
+body.no-trips .sidebar-resize,
+body.no-trips .viewer {
+    visibility: hidden;
+}
+
+.landing-inner {
+    max-width: 1440px;
+    margin: 0 auto;
+    padding: var(--dc-space-8) var(--dc-space-7) var(--dc-space-8);
+}
+@media (max-width: 880px) {
+    .landing-inner {
+        padding: var(--dc-space-6) var(--dc-space-4) var(--dc-space-8);
+    }
+}
+@media (max-width: 560px) {
+    .landing-inner {
+        padding: var(--dc-space-6) var(--dc-space-4) var(--dc-space-7);
+    }
+}
+/* ============================================================
+   HERO - primary action.
+   ============================================================ */
+.landing-hero {
+    display: grid;
+    grid-template-columns: 1fr;
+    gap: var(--dc-space-6);
+}
+
+.landing-hero-main {
+    display: flex;
+    flex-direction: column;
+    gap: var(--dc-space-5);
+    min-width: 0;
+}
+
+/* Pointer/touch copy pairs. Drag-centric strings ("drop the folder here")
+   are meaningless when the primary pointer can't drag a folder onto the page;
+   each such string ships in two variants in the static HTML (each with its
+   own data-i18n key, so the prerender translates both) and this media toggle
+   picks one - no JS, no flash of wrong copy during initialization. */
+.landing-copy-touch {
+    display: none;
+}
+@media (pointer: coarse), (max-width: 767px) {
+    .landing-copy-pointer {
+        display: none;
+    }
+    .landing-copy-touch {
+        display: inline;
+    }
+}
+
+/* ----- Folder action ----- */
+.landing-drop {
+    position: relative;
+    display: grid;
+    grid-template-columns: 1fr;
+    grid-template-areas:
+        "text"
+        "cta"
+        "foot";
+    align-items: center;
+    column-gap: var(--dc-space-4);
+    row-gap: var(--dc-space-3);
+    padding: var(--dc-space-5);
+    background: var(--bg-elev);
+    border: 1px solid var(--border);
+    border-radius: var(--dc-radius-lg);
+    cursor: pointer;
+    transition:
+        border-color var(--dc-dur-slow) var(--dc-ease),
+        background var(--dc-dur-slow) var(--dc-ease);
+}
+.landing-drop:hover,
+.landing-drop:focus-within {
+    border-color: var(--accent);
+    background: var(--bg-elev-2);
+}
+.landing-drop-text {
+    grid-area: text;
+    display: flex;
+    flex-direction: column;
+    gap: var(--dc-space-1);
+    min-width: 0;
+}
+.landing-drop-t1 {
+    font-size: var(--dc-text-base);
+    font-weight: 600;
+    color: var(--fg);
+    display: inline-flex;
+    align-items: center;
+    gap: var(--dc-space-2);
+}
+.landing-drop-folder {
+    color: var(--accent);
+    flex: none;
+}
+.landing-drop-t2 {
+    font-size: var(--dc-text-md);
+    /* --fg-dim, not --fg-mute: this line instructs the page's main action -
+       at mute (1.8:1 on the light theme) it was decoration, not text. */
+    color: var(--fg-dim);
+    line-height: 1.5;
+}
+/* Keep the privacy reassurance readable beside the primary action. */
+.landing-drop-foot {
+    grid-area: foot;
+    display: flex;
+    align-items: center;
+    gap: var(--dc-space-2);
+    margin: 0;
+    padding-top: var(--dc-space-3);
+    border-top: 1px solid var(--border);
+    font-size: var(--dc-text-md);
+    font-weight: 600;
+    color: var(--fg-dim);
+}
+.landing-privacy-icon {
+    flex: none;
+}
+/* Hero CTA = .dc-btn dc-btn--primary (appearance, hover, focus ring, states)
+   plus this hero-size modifier. The FLIP morph into the compact sidebar CTA
+   deep-clones the node, so the .dc-btn classes ride along with the clone. */
+.landing-cta {
+    grid-area: cta;
+    padding: var(--dc-space-3) var(--dc-space-4);
+    font-size: var(--dc-text-base);
+    font-weight: 700;
+    letter-spacing: 0.01em;
+    min-height: 48px;
+    width: 100%;
+    white-space: normal;
+}
+@media (max-width: 880px) {
+    .landing-drop {
+        grid-template-columns: 1fr;
+        grid-template-areas:
+            "text"
+            "cta"
+            "foot";
+        padding: var(--dc-space-4);
+    }
+    .landing-cta {
+        width: 100%;
+    }
+}
+
+/* ============================================================
+   SIDEBAR CTA - appears AFTER first ingest in the sidebar header
+   (the FLIP target for #landing-cta). Same styling as before.
+   ============================================================ */
+.sidebar-cta {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: var(--dc-space-1);
+    background: var(--bg-elev-2);
+    border: 1px solid var(--border);
+    border-radius: var(--dc-radius-sm);
+    padding: var(--dc-space-1) var(--dc-space-2);
+    margin-bottom: var(--dc-space-2);
+    color: var(--fg);
+    font-family: var(--dc-font-body);
+    font-size: var(--dc-text-xs);
+    font-weight: 700;
+    cursor: pointer;
+    transition:
+        border-color var(--dc-dur-fast) var(--dc-ease),
+        background var(--dc-dur-fast) var(--dc-ease),
+        color var(--dc-dur-fast) var(--dc-ease);
+    width: 100%;
+    box-sizing: border-box;
+    text-decoration: none;
+    user-select: none;
+}
+.sidebar-cta:hover,
+.sidebar-cta:focus-visible {
+    border-color: var(--accent);
+    background: color-mix(in srgb, var(--accent) 8%, transparent);
+    color: var(--accent);
+    outline: none;
+}
+/* Invisible here; forced colors paint it, after dropping the tint. */
+.sidebar-cta:focus-visible {
+    outline: 2px solid transparent;
+    outline-offset: 2px;
+}
+@media (max-width: 560px) {
+    .landing-hero-main {
+        gap: var(--dc-space-4);
+    }
+    .landing-drop-foot {
+        font-size: var(--dc-text-md);
+        line-height: 1.5;
+        font-weight: 400;
+    }
+}

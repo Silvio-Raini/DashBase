@@ -1,0 +1,153 @@
+html[data-product="dashbase-public"] #landing,
+html[data-product="dashbase-public"] main.layout {
+    display: none !important;
+}
+
+/* Same chrome as the CMS: elevated topbar. */
+html[data-product="dashbase-public"] .topbar,
+html[data-product="dashbase-public"] body.no-trips:not(.landing-scrolled) .topbar {
+    background: var(--bg-elev);
+    border-bottom-color: var(--border);
+}
+
+/* The trips toggle belongs to the editor surface only. */
+html[data-product] body:not(.dashbase-editor) .topbar-burger {
+    display: none !important;
+}
+
+.dashbase-public-signin {
+    padding: 4px 8px;
+    border-radius: var(--dc-radius-sm);
+    color: var(--fg-dim);
+    font-size: var(--dc-text-sm);
+    text-decoration: none;
+}
+
+.dashbase-public-signin:hover {
+    background: var(--bg-hover);
+    color: var(--accent-ink);
+}
+
+/* Never leave the public shell covering the logged-in admin/editor UI. */
+html[data-product="dashbase"] #dashbase-public,
+#dashbase-public[hidden] {
+    display: none !important;
+    pointer-events: none !important;
+}
+
+body.dashbase-pending #dashbase-platform,
+body.dashbase-library-detail #dashbase-platform,
+body.dashbase-editor #dashbase-platform {
+    display: none !important;
+    pointer-events: none !important;
+}
+
+#dashbase-public {
+    position: fixed;
+    top: var(--dc-topbar-h);
+    right: 0;
+    bottom: 0;
+    left: 0;
+    z-index: 40;
+    overflow: auto;
+    background: var(--bg);
+    color: var(--fg);
+}
+
+@media (max-width: 767px), (max-height: 500px) and (orientation: landscape) {
+    #dashbase-public {
+        top: var(--dc-topbar-h-mobile);
+    }
+}
+
+.public-back {
+    color: var(--accent-ink);
+    text-decoration: none;
+    font-size: var(--dc-text-sm);
+}
+
+.public-page {
+    display: grid;
+    gap: 16px;
+    padding: 24px 20px 48px;
+    max-width: 1100px;
+    margin: 0 auto;
+}
+
+.public-page h1 {
+    margin: 0;
+    font-size: clamp(1.4rem, 2vw, 1.8rem);
+}
+
+.public-page p {
+    margin: 0;
+    color: var(--fg-mute);
+}
+
+.public-page > .dc-btn {
+    justify-self: start;
+}
+
+.public-page h2 {
+    margin: 8px 0 0;
+    font-size: 1rem;
+    color: var(--fg-mute);
+}
+
+.public-playlist-index {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+}
+
+.public-playlist-chip {
+    padding: 8px 12px;
+    border: 1px solid var(--border-strong);
+    border-radius: var(--dc-radius-sm);
+    color: inherit;
+    text-decoration: none;
+}
+
+.public-playlist-chip:hover {
+    border-color: var(--accent);
+}
+
+.public-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(180px, 1fr));
+    gap: 14px;
+}
+
+.public-card {
+    display: grid;
+    gap: 8px;
+    color: inherit;
+    text-decoration: none;
+}
+
+.public-thumb {
+    aspect-ratio: 16 / 9;
+    border-radius: var(--dc-radius-md);
+    overflow: hidden;
+    background: var(--bg-elev-2);
+}
+
+.public-thumb img {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    display: block;
+}
+
+.public-card h3 {
+    margin: 0;
+    font-size: 0.95rem;
+    line-height: 1.3;
+}
+
+.public-player {
+    width: 100%;
+    max-height: min(70vh, 720px);
+    background: #000;
+    border-radius: var(--dc-radius-md);
+}

@@ -1,0 +1,14 @@
+DashBase is a derivative work of everydashcam.
+
+everydashcam
+Copyright Alexander Kulikov
+Licensed under the GNU Affero General Public License, version 3 only.
+See LICENSE.
+
+The AGPL-3.0 terms are unchanged. Making a modified version available over a
+network requires offering the corresponding source under the same license.
+
+The name everydashcam and its branding are not licensed for another product.
+This derivative is named DashBase. Format namespaces that already shipped in
+files, including the GPX extension URI, are kept so existing recordings and
+notes still parse.
