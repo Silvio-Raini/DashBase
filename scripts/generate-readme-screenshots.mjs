@@ -623,7 +623,7 @@ async function shotDesktop(browser, fixtureRoot, shotsDir) {
     });
     await presetLocalStorage(context, "dark", { shape: "sedan", color: "#2f7ee6", size: "medium" });
     const page = await context.newPage();
-    await page.goto(`${BASE_URL}/en/#/local`);
+    await page.goto(`${BASE_URL}/en/local`);
 
     const tripCount = await ingest(page, fixtureRoot);
     if (tripCount < 3) throw new Error(`desktop: expected >=3 trips, got ${tripCount}`);
@@ -712,7 +712,7 @@ async function shotMobilePlayer(browser, fixtureRoot, shotsDir) {
     });
     await presetLocalStorage(context, "light");
     const page = await context.newPage();
-    await page.goto(`${BASE_URL}/en/#/local`);
+    await page.goto(`${BASE_URL}/en/local`);
 
     const tripCount = await ingest(page, fixtureRoot);
     if (tripCount < 3) throw new Error(`mobile-player: expected >=3 trips, got ${tripCount}`);

@@ -2,7 +2,11 @@
 
 These rules cover the prerendered locale homes. They still carry the everydashcam name; see
 [not finished](dashbase-architecture.md#not-finished). The library, login and
-share views are hash routes of the same app and have no pages of their own.
+share views are path routes of the same app under `/<lang>/…` and have no
+prerendered pages of their own. The static hosts serve the locale shell for
+those addresses. Cloudflare Pages has no SPA fallback because `404.html` is
+present, so [redirects.ts](../vite-plugins/redirects.ts) 200-proxies the known
+app paths onto that shell.
 
 The DashBase server sends `X-Robots-Tag: noindex, nofollow` with every response
 ([app.ts](../server/src/app.ts)), so an installation stays out of search results. The search policies below take effect on static hosts.

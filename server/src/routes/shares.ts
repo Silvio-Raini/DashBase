@@ -59,7 +59,7 @@ export function registerOwnerShares(app: Hono, deps: Deps): void {
         return c.json({
             share: presentShare(row),
             token,
-            url: `${deps.env.publicOrigin}/cloud.html#/s/${encodeURIComponent(token)}`,
+            url: `${deps.env.publicOrigin}/s/${encodeURIComponent(token)}`,
         });
     });
 

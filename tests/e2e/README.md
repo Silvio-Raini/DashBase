@@ -2,7 +2,7 @@
 
 Run `npm run test:e2e` from the repository root. It builds the app before testing.
 This build sets `DASHBASE_LOCAL_FILES=1`, so tests can open fixtures from disk at
-`#/local`. The website has no such route. `npm run test:hosted` runs
+`/local`. The website has no such route. `npm run test:hosted` runs
 [tests/hosted](../hosted) against the build without the flag; put tests of start,
 login and navigation there. Never deploy the `dist/` that an e2e run leaves.
 For browser installation, see [the CI workflow](../../.github/workflows/ci.yml).

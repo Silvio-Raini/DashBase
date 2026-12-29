@@ -20,7 +20,7 @@ test("the overview map draws only the saved cut", async ({ page }) => {
         overlay: { trimStartSec: 1, trimEndSec: 2 },
         gpsPoints: POINTS,
     });
-    await page.goto("/en/#/map");
+    await page.goto("/en/map");
     await waitForView(page);
     await expect(page.locator(".route-map-canvas")).toBeVisible();
 
