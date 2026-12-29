@@ -239,11 +239,25 @@ export interface AssetListQuery {
 }
 
 export interface Summary {
+    /** Approved library entries after capture-group collapse. */
     videos: number;
     bytes: number;
     trips: number;
     favorites: number;
     recent: AssetRow[];
+    /** Completed original uploads (processing, ready or failed), capture groups collapsed. */
+    uploaded: number;
+    pending: number;
+    processing: number;
+    failed: number;
+    /** Sum of visible library durations; missing durations count as 0. */
+    durationSec: number;
+    /** Mean of known visible durations; null when none are known. */
+    averageDurationSec: number | null;
+    /** Sum of visible GPS distance on preferred library cameras; null without any distance. */
+    distanceM: number | null;
+    withGps: number;
+    playlists: number;
 }
 
 export interface NewAsset {
