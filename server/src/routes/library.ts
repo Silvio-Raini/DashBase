@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import type { Context, Hono } from "hono";
 import type { Deps } from "../deps.js";
 import { collapseCaptureGroups, compareChannels } from "../capture-groups.js";
+import { discardDuplicateUpload, storedOriginalForHash } from "../duplicate-upload.js";
 import { acceptUpload, contentDisposition, planParts, safeFilename } from "../files.js";
 import { jsonError, parseRange, readBody, stringField } from "../http.js";
 import { captureStemFromFilename } from "../recorded-at.js";
@@ -227,6 +228,18 @@ export function registerLibrary(app: Hono, deps: Deps): void {
             return jsonError(c, 400, "incomplete_upload");
         }
         await deps.storage.completeMultipart(asset.storageKey, upload.s3UploadId, parts);
+        if (asset.kind === "original") {
+            const head = await deps.storage.head(asset.storageKey);
+            if (head && head.size === asset.byteSize) {
+                const sha256 = await deps.storage.sha256(asset.storageKey);
+                const existing = await storedOriginalForHash(deps, asset, sha256);
+                if (existing) {
+                    await discardDuplicateUpload(deps, upload, asset);
+                    return jsonError(c, 409, "duplicate_asset");
+                }
+                await deps.store.updateAsset(asset.id, { sha256 }, deps.now().toISOString());
+            }
+        }
         const committed = await deps.store.commitUpload(upload.userId, upload.id, deps.now().toISOString());
         return c.json({ asset: committed ? presentAsset(committed) : null });
     });

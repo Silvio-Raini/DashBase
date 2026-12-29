@@ -1105,6 +1105,22 @@ body.has-expanded-player .viewer {
         );
         min-height: 0;
     }
+    /* Sticky bar covers whatever sits at the bottom of the scrollport.
+       Leave room so the timeline can scroll fully above it. */
+    .viewer {
+        scroll-padding-bottom: var(--mobile-bar-h, 60px);
+    }
+    .player-chart,
+    .export-trim-bar {
+        scroll-margin-bottom: var(--mobile-bar-h, 60px);
+    }
+    body.export-mode .viewer {
+        scroll-padding-bottom: calc(var(--mobile-bar-h, 60px) + var(--dc-export-actions-h, 69px));
+    }
+    body.export-mode .player-chart,
+    body.export-mode .export-trim-bar {
+        scroll-margin-bottom: calc(var(--mobile-bar-h, 60px) + var(--dc-export-actions-h, 69px));
+    }
     .player-wrap:not(.player-expanded) .video-frame[style*="--video-content-height"] {
         aspect-ratio: auto;
         height: var(--video-content-height);
@@ -1227,6 +1243,37 @@ body.has-expanded-player .viewer {
    MOBILE LANDSCAPE - horizontal-split overrides for map-expanded.
    ========================================================================== */
 @media (max-height: 500px) and (orientation: landscape) {
+    /* Keep video, chart and the sticky bar on the first screen. Portrait
+       still lets the 16:9 frame take the leftover height above the bar. */
+    .player-wrap:not(.player-expanded):not(.map-expanded) .video-frame {
+        /* The topbar and view-nav tokens sit a couple of pixels under the
+           laid-out chrome, so the chart would otherwise slip under the bar. */
+        max-height: calc(
+            100svh -
+            var(--mobile-bar-h, 60px) -
+            var(--dc-topbar-h-mobile) -
+            var(--mobile-view-nav-h, 0px) -
+            var(--chart-height) -
+            8px
+        );
+    }
+    body.export-mode .player-wrap:not(.player-expanded):not(.map-expanded) .video-frame {
+        /* Trim fields sit under the video; the sticky bar sits above Save. */
+        max-height: calc(
+            100svh -
+            var(--dc-topbar-h-mobile) -
+            var(--mobile-bar-h, 60px) -
+            var(--dc-export-actions-h, 69px) -
+            5.5rem
+        );
+    }
+    body.export-mode .viewer {
+        scroll-padding-bottom: calc(var(--mobile-bar-h, 60px) + var(--dc-export-actions-h, 69px));
+    }
+    body.export-mode .player-chart,
+    body.export-mode .export-trim-bar {
+        scroll-margin-bottom: calc(var(--mobile-bar-h, 60px) + var(--dc-export-actions-h, 69px));
+    }
     .player-wrap.player-expanded.map-expanded {
         grid-template-rows: minmax(0, 1fr);
         grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);

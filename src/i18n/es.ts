@@ -23,6 +23,8 @@ export const esDict = {
     "noscript.continue": "Continuar a DashBase",
 
     "topbar.trips": "Trayectos",
+    "topbar.details": "Editar detalles",
+    "topbar.pending": "Pendiente",
     "topbar.langMenu.label": "Idioma de la interfaz",
     "topbar.langMenu.title": "Idioma de la interfaz",
     "topbar.more": "Más",

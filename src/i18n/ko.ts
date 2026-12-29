@@ -32,6 +32,8 @@ export const koDict = {
     "noscript.continue": "DashBase로 이동",
 
     "topbar.trips": "주행 목록",
+    "topbar.details": "세부정보 편집",
+    "topbar.pending": "검토 대기",
     "topbar.langMenu.label": "인터페이스 언어",
     "topbar.langMenu.title": "인터페이스 언어",
     "topbar.more": "더보기",

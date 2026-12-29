@@ -23,6 +23,8 @@ export const ptDict = {
     "noscript.continue": "Ir para o DashBase",
 
     "topbar.trips": "Viagens",
+    "topbar.details": "Editar detalhes",
+    "topbar.pending": "Pendente",
     "topbar.langMenu.label": "Idioma da interface",
     "topbar.langMenu.title": "Idioma da interface",
     "topbar.more": "Mais",

@@ -4,7 +4,7 @@ import { ensureStoragePathForUpload, storagePathMessage } from "./storage-path.j
 import { ApiError } from "./api.js";
 import { uploadFile } from "./upload.js";
 
-type ItemStatus = "queued" | "uploading" | "done" | "failed";
+type ItemStatus = "queued" | "uploading" | "done" | "duplicate" | "failed";
 
 interface UploadItem {
     id: string;
@@ -103,6 +103,13 @@ async function pump(): Promise<void> {
                 item.ratio = 1;
                 item.error = null;
             } catch (err) {
+                if (err instanceof ApiError && err.code === "duplicate_asset") {
+                    item.status = "duplicate";
+                    item.ratio = 1;
+                    item.error = ct("uploadDuplicate");
+                    paintNow();
+                    continue;
+                }
                 if (isRetryableUploadError(err) && item.attempts + 1 < FILE_ATTEMPTS) {
                     item.attempts += 1;
                     item.status = "queued";
@@ -185,7 +192,7 @@ function paintNow(): void {
 
     const active = items.filter((row) => row.status === "queued" || row.status === "uploading").length;
     const failed = items.filter((row) => row.status === "failed").length;
-    const done = items.filter((row) => row.status === "done").length;
+    const done = items.filter((row) => row.status === "done" || row.status === "duplicate").length;
     const current = Math.min(items.length, done + failed + (active > 0 ? 1 : 0));
 
     const head = document.createElement("div");
@@ -259,6 +266,7 @@ function row(item: UploadItem): HTMLElement {
     if (item.status === "queued") meta.textContent = ct("uploadTrayQueued");
     else if (item.status === "uploading") meta.textContent = `${Math.round(item.ratio * 100)}%`;
     else if (item.status === "done") meta.textContent = ct("ready");
+    else if (item.status === "duplicate") meta.textContent = item.error ?? ct("uploadDuplicate");
     else meta.textContent = item.error ?? ct("failed");
     const bar = document.createElement("div");
     bar.className = "dashbase-upload-tray-bar";

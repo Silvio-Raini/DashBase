@@ -114,6 +114,7 @@ export type CloudKey =
     | "uploadTrayCollapse"
     | "uploadTrayExpand"
     | "uploadTrayRetry"
+    | "uploadDuplicate"
     | "partUploadFailed"
     | "channelFront"
     | "channelRear"
@@ -226,6 +227,7 @@ const en: Record<CloudKey, string> = {
     uploadTrayCollapse: "Collapse uploads",
     uploadTrayExpand: "Expand uploads",
     uploadTrayRetry: "Retry",
+    uploadDuplicate: "This video is already in your library.",
     partUploadFailed: "Upload interrupted. Retry to continue from the last part.",
     channelFront: "Front",
     channelRear: "Rear",
@@ -423,6 +425,7 @@ const de: Record<CloudKey, string> = {
     uploadTrayCollapse: "Uploads einklappen",
     uploadTrayExpand: "Uploads ausklappen",
     uploadTrayRetry: "Erneut versuchen",
+    uploadDuplicate: "Dieses Video ist schon in deiner Mediathek.",
     partUploadFailed: "Upload unterbrochen. Erneut versuchen setzt am letzten Teil fort.",
     channelFront: "Vorderansicht",
     channelRear: "Heckansicht",
