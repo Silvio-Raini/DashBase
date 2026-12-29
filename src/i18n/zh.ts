@@ -678,6 +678,7 @@ export const zhDict = {
     "export.trim.clear": "Remove cut",
     "export.trim.cleared": "The cut is gone. Everywhere shows the whole recording again.",
     "export.download": "下载片段",
+    "export.retrim": "重新剪辑",
     // TODO i18n:
     "export.saveToLibrary": "Save to library",
     "export.title": "保存片段",

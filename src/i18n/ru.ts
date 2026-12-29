@@ -686,6 +686,7 @@ export const ruDict = {
     "export.trim.clear": "Remove cut",
     "export.trim.cleared": "The cut is gone. Everywhere shows the whole recording again.",
     "export.download": "Скачать фрагмент",
+    "export.retrim": "Обрезать снова",
     // TODO i18n:
     "export.saveToLibrary": "Save to library",
     "export.title": "Сохранить фрагмент",

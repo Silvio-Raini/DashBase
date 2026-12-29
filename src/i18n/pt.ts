@@ -681,6 +681,7 @@ export const ptDict = {
     "export.trim.clear": "Remove cut",
     "export.trim.cleared": "The cut is gone. Everywhere shows the whole recording again.",
     "export.download": "Baixar clipe",
+    "export.retrim": "Recortar de novo",
     // TODO i18n:
     "export.saveToLibrary": "Save to library",
     "export.title": "Salvar clipe",

@@ -689,6 +689,7 @@ export const koDict = {
     "export.trim.clear": "Remove cut",
     "export.trim.cleared": "The cut is gone. Everywhere shows the whole recording again.",
     "export.download": "클립 다운로드",
+    "export.retrim": "다시 자르기",
     // TODO i18n:
     "export.saveToLibrary": "Save to library",
     "export.title": "클립 저장",

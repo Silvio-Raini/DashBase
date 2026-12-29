@@ -682,6 +682,7 @@ export const enDict = {
     "export.trim.clear": "Remove cut",
     "export.trim.cleared": "The cut is gone. Everywhere shows the whole recording again.",
     "export.download": "Download clip",
+    "export.retrim": "Re-cut",
     "export.saveToLibrary": "Save to library",
     "export.title": "Save clip",
     "export.close": "Close",

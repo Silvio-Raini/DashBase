@@ -679,6 +679,7 @@ export const deDict = {
     "export.trim.clear": "Schnitt entfernen",
     "export.trim.cleared": "Der Schnitt ist entfernt. Überall ist wieder die ganze Aufnahme zu sehen.",
     "export.download": "Clip herunterladen",
+    "export.retrim": "Neu schneiden",
     "export.saveToLibrary": "In der Mediathek speichern",
     "export.title": "Clip speichern",
     "export.close": "Schließen",

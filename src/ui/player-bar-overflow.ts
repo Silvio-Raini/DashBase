@@ -101,6 +101,7 @@ export function initPlayerBarOverflow() {
     const markerList = document.getElementById("player-marker-list") as HTMLButtonElement | null;
     const map = document.getElementById("player-map") as HTMLButtonElement | null;
     const gpsSync = document.getElementById("gps-sync-pill-mobile") as HTMLButtonElement | null;
+    const downloadBtn = document.getElementById("player-download") as HTMLButtonElement | null;
     const exportBtn = document.getElementById("player-export") as HTMLButtonElement | null;
     const mobileLayout = window.matchMedia(MOBILE_LAYOUT_QUERY);
     const syncControlGroups = (): void => {
@@ -229,6 +230,18 @@ export function initPlayerBarOverflow() {
             priority: 3,
             label: () => t("gpsSync.open"),
             isAvailable: () => isMobileLayout() && !gpsSync.hidden,
+        });
+    }
+    // Download is the small approved-clip choice; it leaves the bar before the
+    // primary export / re-cut action. The kebab clone must click the download
+    // control itself, not the neighboring export button.
+    if (downloadBtn) {
+        items.push({
+            el: downloadBtn,
+            priority: 2,
+            label: () => t("export.download"),
+            isAvailable: () => !downloadBtn.hidden,
+            onActivate: () => downloadBtn.click(),
         });
     }
     // Export is the LAST control to leave the bar (lowest priority): the secondary

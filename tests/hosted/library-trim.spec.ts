@@ -45,17 +45,20 @@ test("the library shows and plays only the saved cut", async ({ page }) => {
             page.evaluate(() => {
                 const { state, dom } = window.__everydashcam;
                 const video = dom.player;
-                return (
+                const ready =
                     state.active !== null &&
                     video.currentSrc.includes("/api/assets/") &&
                     video.readyState >= HTMLMediaElement.HAVE_METADATA &&
-                    video.currentTime >= 0.95
-                );
+                    document.getElementById("player-total")?.textContent === "0:01" &&
+                    video.currentTime >= 1;
+                // The saved cut is one second long and starts at original 1s, so
+                // pause in the same turn that playback enters it.
+                if (ready) video.pause();
+                return ready;
             }),
         )
         .toBe(true);
     await expect(page.locator("#player-total")).toHaveText("0:01");
-    await page.evaluate(() => window.__everydashcam.dom.player.pause());
     await expect(page.locator("#player-current")).toHaveText("0:00");
 
     await expect
@@ -117,7 +120,9 @@ test("export and re-trim restore the original timeline", async ({ page }) => {
     await page.locator("#dashbase-platform .media-thumb").click();
     await expect(page.locator("#player-total")).toHaveText("0:01");
     await expect(page.locator("#player-export")).toBeEnabled();
+    await expect(page.locator("#player-export")).toHaveAccessibleName("Re-cut");
     await page.locator("#player-export").click();
+    await expect(page.locator("#export-panel-download-mode")).toBeHidden();
     await expect(page.locator("#export-panel")).toBeVisible();
     await expect(page.locator("#player-total")).toHaveText("0:03");
     await expect
@@ -133,6 +138,8 @@ test("export and re-trim restore the original timeline", async ({ page }) => {
             }),
         )
         .toEqual({ durationSec: 3, records: 7, events: [1.4] });
+    await expect(page.locator("#export-trim-bar input").nth(0)).toHaveValue("0:01");
+    await expect(page.locator("#export-trim-bar input").nth(1)).toHaveValue("0:02");
 
     await page.locator("#export-panel-close").click();
     await expect(page.locator("#player-total")).toHaveText("0:01");

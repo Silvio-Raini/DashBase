@@ -681,6 +681,7 @@ export const plDict = {
     "export.trim.clear": "Remove cut",
     "export.trim.cleared": "The cut is gone. Everywhere shows the whole recording again.",
     "export.download": "Pobierz fragment",
+    "export.retrim": "Przytnij ponownie",
     // TODO i18n:
     "export.saveToLibrary": "Save to library",
     "export.title": "Zapisz fragment",
