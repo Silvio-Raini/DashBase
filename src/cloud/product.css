@@ -228,10 +228,17 @@ body.dashbase-library-detail .sidebar-toggle {
     padding: 0 14px;
 }
 
-.dashbase-pending-list {
+body.dashbase-pending .sidebar {
     display: flex;
     flex-direction: column;
-    gap: 8px;
+}
+
+.dashbase-pending-list {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    gap: var(--dc-space-3);
+    min-height: 0;
 }
 
 .dashbase-pending-list ul {
@@ -240,21 +247,52 @@ body.dashbase-library-detail .sidebar-toggle {
     padding: 0;
     display: flex;
     flex-direction: column;
-    gap: 6px;
+    gap: var(--dc-space-2);
 }
 
 .dashbase-pending-list li {
     display: grid;
-    gap: 4px;
+    gap: var(--dc-space-2);
+}
+
+.dashbase-pending-empty {
+    display: grid;
+    gap: var(--dc-space-3);
+    justify-items: start;
+    margin-top: var(--dc-space-2);
+    padding: var(--dc-space-4);
+    border: 1px solid var(--border);
+    border-radius: var(--dc-radius-md);
+    background: var(--bg-elev-2);
+}
+
+.dashbase-pending-empty-title,
+.dashbase-pending-empty-hint {
+    margin: 0;
+}
+
+.dashbase-pending-empty-title {
+    font-family: var(--dc-font-display);
+    font-size: var(--dc-text-xl);
+    line-height: var(--dc-leading-tight);
+    letter-spacing: var(--dc-tracking-tight);
+    color: var(--fg);
+}
+
+.dashbase-pending-empty-hint {
+    color: var(--fg-dim);
+    font-size: var(--dc-text-sm);
+    line-height: var(--dc-leading-normal);
 }
 
 .dashbase-pending-row {
     display: grid;
     grid-template-columns: 72px 1fr;
-    gap: 8px;
+    gap: var(--dc-space-2);
     align-items: center;
     width: 100%;
-    padding: 6px;
+    min-height: 52px;
+    padding: var(--dc-space-2);
     border: 1px solid var(--border);
     border-radius: var(--dc-radius-sm);
     background: transparent;
@@ -267,17 +305,22 @@ body.dashbase-library-detail .sidebar-toggle {
     grid-template-columns: 1fr;
 }
 
+.dashbase-pending-row:hover {
+    border-color: var(--accent);
+}
+
 .dashbase-pending-row[aria-current="true"] {
     border-color: var(--accent);
     color: var(--accent-ink);
+    background: color-mix(in srgb, var(--accent) 12%, transparent);
 }
 
 .dashbase-pending-row.is-failed {
-    border-color: color-mix(in srgb, var(--danger, #e35) 55%, var(--border));
+    border-color: color-mix(in srgb, var(--err) 55%, var(--border));
 }
 
 .dashbase-pending-row.is-failed small {
-    color: var(--danger, #e35);
+    color: var(--err-ink);
     white-space: normal;
 }
 
@@ -286,6 +329,7 @@ body.dashbase-library-detail .sidebar-toggle {
     height: 40px;
     object-fit: cover;
     background: var(--bg);
+    border-radius: var(--dc-radius-xs);
 }
 
 .dashbase-pending-row span {
@@ -306,15 +350,23 @@ body.dashbase-library-detail .sidebar-toggle {
     font-size: var(--dc-text-sm);
 }
 
+.dashbase-pending-row:focus-visible,
+.dashbase-pending-action:focus-visible,
+.dashbase-pending-empty .dc-btn:focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 2px;
+}
+
 .dashbase-pending-error {
     margin: 0;
-    color: var(--accent-ink);
+    color: var(--err-ink);
     font-size: var(--dc-text-sm);
 }
 
 .dashbase-pending-actions {
     display: flex;
-    gap: 6px;
+    flex-wrap: wrap;
+    gap: var(--dc-space-2);
 }
 
 .dashbase-pending-action {
@@ -323,11 +375,15 @@ body.dashbase-library-detail .sidebar-toggle {
     color: inherit;
     border-radius: var(--dc-radius-sm);
     min-height: var(--dc-iconbtn-sm);
-    padding: 2px 8px;
+    padding: 2px 10px;
     cursor: pointer;
 }
 
 @media (pointer: coarse) {
+    .dashbase-pending-row {
+        min-height: 56px;
+    }
+
     .dashbase-pending-action {
         min-height: var(--dc-iconbtn-touch);
         padding: 2px 12px;
@@ -337,6 +393,24 @@ body.dashbase-library-detail .sidebar-toggle {
 .dashbase-pending-action:hover {
     color: var(--accent-ink);
     border-color: var(--accent);
+}
+
+@media (max-width: 767px), (max-height: 500px) and (orientation: landscape) {
+    body.dashbase-pending-queue .dashbase-pending-list.is-empty {
+        justify-content: center;
+    }
+
+    body.dashbase-pending-queue .dashbase-pending-empty {
+        width: min(520px, 100%);
+        margin-inline: auto;
+        margin-top: 0;
+        padding: var(--dc-space-5);
+        background: var(--bg-elev);
+    }
+
+    body.dashbase-pending-queue .dashbase-pending-empty-title {
+        font-size: var(--dc-text-2xl);
+    }
 }
 
 /* Above the export drawer so Freischalten can ask for a description. */

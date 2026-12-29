@@ -9,6 +9,7 @@
 // burger, so the user can pick without first finding a menu. Picking a trip
 // (browse -> watch) collapses that full-screen list into the topbar trips icon
 // via a FLIP, teaching where the list now lives. See syncBrowseState.
+// The pending queue uses the same full-screen list until a ready clip opens.
 
 import { createSubscribers } from "../subscribers.js";
 import { isEditorSurfaceActive } from "./editor-surface.js";
@@ -31,9 +32,17 @@ const placementListeners = createSubscribers<[]>("trip-list-placement");
  */
 export function isTripListOnScreen(): boolean {
     if (!isMobileLayout()) return true;
+    return listFillsMobile() || dom.sidebar.dataset.drawerOpen === "true";
+}
+
+/** Phone layout where the sidebar is the page: trip browse, or the pending queue. */
+function listFillsMobile(): boolean {
     const browsing =
         document.body.classList.contains("browsing") && !document.body.classList.contains("preparing-trip");
-    return browsing || dom.sidebar.dataset.drawerOpen === "true";
+    const pendingQueue =
+        document.body.classList.contains("dashbase-pending") &&
+        document.body.classList.contains("dashbase-pending-queue");
+    return browsing || pendingQueue;
 }
 
 /** Fires whenever the drawer's state is reconciled; isTripListOnScreen may have changed. */
@@ -93,8 +102,9 @@ function syncInertHold(el: HTMLElement, hold: (() => void) | null, on: boolean):
  * so a reconciler is the only place that covers every path. Call it from every
  * site that changes one of those three inputs.
  *
- *   - closed off-canvas drawer (mobile, not browsing): inert the sidebar so a
- *     keyboard / screen-reader user cannot land on the off-screen trip list.
+ *   - closed off-canvas drawer (mobile, list not filling the screen): inert the
+ *     sidebar so a keyboard / screen-reader user cannot land on the off-screen
+ *     trip list.
  *   - open drawer (mobile, or over the map on desktop): inert the
  *     scrim-covered viewer so Tab cannot escape behind the drawer (the scrim
  *     only blocks pointer events). The topbar (burger) stays live - it sits
@@ -104,13 +114,12 @@ function syncInertHold(el: HTMLElement, hold: (() => void) | null, on: boolean):
  */
 export function syncDrawerA11y(): void {
     const mobile = isMobileLayout();
-    const browsing =
-        document.body.classList.contains("browsing") && !document.body.classList.contains("preparing-trip");
+    const fillsMobile = listFillsMobile();
     const open = dom.sidebar.dataset.drawerOpen === "true";
     releaseSidebarInert = syncInertHold(
         dom.sidebar,
         releaseSidebarInert,
-        mobile ? !browsing && !open : state.exportModeOpen,
+        mobile ? !fillsMobile && !open : state.exportModeOpen,
     );
     releaseViewerInert = syncInertHold(dom.viewer, releaseViewerInert, open && (mobile || isDesktopListOverlay()));
     placementListeners.emit();
