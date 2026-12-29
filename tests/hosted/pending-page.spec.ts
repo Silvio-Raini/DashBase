@@ -12,12 +12,12 @@ test.beforeEach(async ({ page }) => {
 
 test("empty pending shows the review card on desktop", async ({ page }) => {
     await mockApi(page, true);
-    await page.goto("/de/#/pending");
+    await page.goto("/de/pending");
     await waitForView(page);
     await expect(page.locator("#dashbase-pending-list h2")).toHaveText("Ausstehend");
     await expect(page.locator(".dashbase-pending-empty")).toBeHidden();
     await expect(page.locator(".empty-state-title")).toHaveText("Nichts wartet auf Freigabe");
-    await expect(page.locator(".empty-state .dc-btn")).toHaveAttribute("href", "#/library");
+    await expect(page.locator(".empty-state .dc-btn")).toHaveAttribute("href", "/de/library");
     await page.locator(".empty-state .dc-btn").click();
     await expect(page.locator("#dashbase-platform .library-page")).toBeVisible();
 });
@@ -25,7 +25,7 @@ test("empty pending shows the review card on desktop", async ({ page }) => {
 test("empty pending fills a narrow viewport without the trips toggle", async ({ page }) => {
     await page.setViewportSize({ width: 390, height: 844 });
     await mockApi(page, true);
-    await page.goto("/en/#/pending");
+    await page.goto("/en/pending");
     await waitForView(page);
     await expect(page.locator("#topbar-burger")).toBeHidden();
     await expect(page.locator(".dashbase-pending-empty-title")).toHaveText("Nothing waiting for review");
@@ -79,7 +79,7 @@ test("pending lists only ready or failed originals waiting for review", async ({
             },
         });
     });
-    await page.goto("/de/#/pending");
+    await page.goto("/de/pending");
     await waitForView(page);
     await expect(page.locator(".dashbase-pending-row")).toHaveCount(2);
     await expect(page.locator(".dashbase-pending-row")).toContainText(["ready.mp4", "failed.mp4"]);
@@ -89,7 +89,7 @@ test("pending lists only ready or failed originals waiting for review", async ({
 test("a ready pending clip keeps the mobile trips toggle", async ({ page }) => {
     await page.setViewportSize({ width: 390, height: 844 });
     await mockApi(page, true, true, undefined, { reviewStatus: "pending" });
-    await page.goto("/de/#/pending");
+    await page.goto("/de/pending");
     await waitForView(page);
     await expect(page.locator("#dashbase-pending-list .dashbase-pending-row")).toBeAttached();
     await expect(page.locator("#topbar-burger")).toBeVisible();

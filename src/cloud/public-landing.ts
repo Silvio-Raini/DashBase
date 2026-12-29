@@ -1,5 +1,6 @@
 import { ApiError, api } from "./api.js";
 import { ct } from "./copy.js";
+import { appHref, navigate } from "./navigation.js";
 import { pageEmpty } from "./page-empty.js";
 import { createPublicPlayer } from "./public-player.js";
 import "./public-landing.css";
@@ -89,7 +90,7 @@ async function renderGallery(root: HTMLElement, token: number): Promise<void> {
             const list = el("div", "public-playlist-index");
             for (const playlist of data.playlists) {
                 const link = el("a", "public-playlist-chip", playlist.name) as HTMLAnchorElement;
-                link.href = `#/p/${encodeURIComponent(playlist.id)}`;
+                link.href = appHref(`/p/${encodeURIComponent(playlist.id)}`);
                 list.append(link);
             }
             page.append(list);
@@ -158,7 +159,7 @@ function videoGrid(videos: PublicVideo[]): HTMLElement {
     const grid = el("div", "public-grid");
     for (const video of videos) {
         const card = el("a", "public-card") as HTMLAnchorElement;
-        card.href = `#/v/${encodeURIComponent(video.id)}`;
+        card.href = appHref(`/v/${encodeURIComponent(video.id)}`);
         const thumb = el("div", "public-thumb");
         if (video.hasPoster) {
             const img = document.createElement("img");
@@ -202,7 +203,7 @@ function openDownloadChoice(video: PublicVideo): void {
     custom.textContent = ct("downloadCustom");
     custom.addEventListener("click", () => {
         modal.remove();
-        location.hash = `/library?assets=${encodeURIComponent(video.id)}&download=1&mode=custom`;
+        navigate(`/library?assets=${encodeURIComponent(video.id)}&download=1&mode=custom`);
     });
     const close = document.createElement("button");
     close.type = "button";
@@ -220,7 +221,7 @@ function openDownloadChoice(video: PublicVideo): void {
 
 function backLink(): HTMLAnchorElement {
     const link = el("a", "public-back", ct("publicBack")) as HTMLAnchorElement;
-    link.href = "#/";
+    link.href = appHref("/");
     return link;
 }
 

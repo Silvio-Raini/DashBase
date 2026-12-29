@@ -120,7 +120,7 @@ async function expectPlayerFits(page: Page): Promise<void> {
     }
 }
 
-for (const path of [`#/v/${ASSET_ID}`, `#/s/${SHARE_TOKEN}`]) {
+for (const path of [`v/${ASSET_ID}`, `s/${SHARE_TOKEN}`]) {
     test(`${path} plays only the saved cut`, async ({ page }) => {
         await mockPublicCut(page);
         await page.goto(`/en/${path}`);
@@ -172,7 +172,7 @@ for (const viewport of [
     test(`public player stays reachable on ${viewport.name}`, async ({ page }) => {
         await page.setViewportSize({ width: viewport.width, height: viewport.height });
         await mockPublicCut(page);
-        await page.goto(`/en/#/v/${ASSET_ID}`);
+        await page.goto(`/en/v/${ASSET_ID}`);
         await waitForView(page);
         await expectCutClock(page);
         await expectPlayerFits(page);
@@ -184,7 +184,7 @@ for (const viewport of [
     test(`share player stays reachable on ${viewport.name}`, async ({ page }) => {
         await page.setViewportSize({ width: viewport.width, height: viewport.height });
         await mockPublicCut(page);
-        await page.goto(`/en/#/s/${SHARE_TOKEN}`);
+        await page.goto(`/en/s/${SHARE_TOKEN}`);
         await waitForView(page);
         await expectCutClock(page);
         await expectPlayerFits(page);

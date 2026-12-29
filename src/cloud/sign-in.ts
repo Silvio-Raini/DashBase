@@ -3,7 +3,7 @@ import { accountForm } from "./account-form.js";
 import { api } from "./api.js";
 import { hasPasskeySupport, signInWithPasskey } from "./passkeys.js";
 
-/** Sign-in card for `#/login` and for private routes without a session. */
+/** Sign-in card for `/login` and for private routes without a session. */
 export function createSignInForm(onSignedIn: () => void): HTMLElement {
     const form = accountForm(
         {

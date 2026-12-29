@@ -49,7 +49,7 @@ async function expectOverlayUsable(page: Page, id: string): Promise<void> {
 
 test("a foreign body overlay stays clickable on DashBase views and above settings", async ({ page }) => {
     await mockApi(page, true);
-    await page.goto("/en/#/dashboard");
+    await page.goto("/en/dashboard");
     await waitForView(page);
     await expect(page.locator("#dashbase-platform .page")).toBeVisible();
     await expect(page.locator("main.layout")).toHaveAttribute("inert", "");
@@ -58,8 +58,9 @@ test("a foreign body overlay stays clickable on DashBase views and above setting
     await expectOverlayUsable(page, "late-overlay");
 
     await injectOverlay(page, "nav-overlay");
-    await page.goto("/en/#/library");
+    await page.locator('.dashbase-topnav a[href="/en/library"]').click();
     await waitForView(page);
+    await expect(page).toHaveURL(/\/en\/library$/);
     await expect(page.locator("main.layout")).toHaveAttribute("inert", "");
     await expectOverlayUsable(page, "nav-overlay");
 

@@ -67,7 +67,7 @@ test("a second upload of the same video stays one pending recording and shows th
         return route.fallback();
     });
 
-    await page.goto("/de/#/library");
+    await page.goto("/de/library");
     await waitForView(page);
     const picker = page.locator('.library-tools input[type="file"]').first();
     await picker.setInputFiles({ name: "clip-no-gps.mp4", mimeType: "video/mp4", buffer: bytes });
@@ -78,7 +78,7 @@ test("a second upload of the same video stays one pending recording and shows th
     await expect(tray.getByText("Dieses Video ist schon in deiner Mediathek.")).toBeVisible();
     expect(completes).toBe(2);
 
-    await page.locator('.dashbase-topnav a[href="#/pending"]').click();
+    await page.locator('.dashbase-topnav a[href="/de/pending"]').click();
     await waitForView(page);
     await expect(page.locator(".dashbase-pending-row")).toHaveCount(1);
     await expect(page.locator(".dashbase-pending-row")).toContainText("clip-no-gps.mp4");

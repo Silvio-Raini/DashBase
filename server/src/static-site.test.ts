@@ -14,8 +14,9 @@ describe("mountStaticSite", () => {
     beforeAll(() => {
         root = mkdtempSync(path.join(tmpdir(), "dashbase-static-"));
         mkdirSync(path.join(root, "en"));
+        mkdirSync(path.join(root, "de"));
         mkdirSync(path.join(root, "assets"));
-        for (const file of ["index.html", "en/index.html", "404.html"]) {
+        for (const file of ["index.html", "en/index.html", "de/index.html", "404.html"]) {
             writeFileSync(path.join(root, file), "<!doctype html><title>page</title>");
         }
         writeFileSync(path.join(root, "assets/app-abc.js"), "export {};");
@@ -30,17 +31,20 @@ describe("mountStaticSite", () => {
         for (const url of ["/missing", "/404.html", "/en/missing"]) {
             expect((await app.request(url)).headers.get("Location"), url).toBe("/");
         }
-        for (const url of ["/", "/en/", "/assets/app-abc.js", "/robots.txt"]) {
+        for (const url of ["/", "/en/", "/en/library", "/de/pending", "/assets/app-abc.js", "/robots.txt"]) {
             expect((await app.request(url)).status, url).toBe(200);
         }
         operator = { id: "operator" } as UserRow;
     });
 
-    it.each(["/", "/en/", "/missing"])("does not store HTML for %s", async (url) => {
-        const response = await app.request(url);
-        expect(response.headers.get("Content-Type")).toMatch(/^text\/html/);
-        expect(response.headers.get("Cache-Control")).toBe("no-store");
-    });
+    it.each(["/", "/en/", "/en/library", "/de/dashboard", "/en/v/0f8fad5b-d9cb-469f-a165-70867728950e", "/missing"])(
+        "does not store HTML for %s",
+        async (url) => {
+            const response = await app.request(url);
+            expect(response.headers.get("Content-Type")).toMatch(/^text\/html/);
+            expect(response.headers.get("Cache-Control")).toBe("no-store");
+        },
+    );
 
     it.each([
         "/en/cameras/70mai/",

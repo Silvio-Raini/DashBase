@@ -32,7 +32,7 @@ async function openLibrary(
 ): Promise<void> {
     await page.setViewportSize(size);
     await mockApi(page, true, true, CLIP, APPROVED);
-    await page.goto(`/en/#/library?assets=${ASSET_ID}`);
+    await page.goto(`/en/library?assets=${ASSET_ID}`);
     await waitForView(page);
     await expect(page.locator("#player-play")).toBeVisible();
     await expect.poll(() => page.evaluate(() => window.__everydashcam?.state?.active != null)).toBe(true);
@@ -44,7 +44,7 @@ async function openPending(
 ): Promise<void> {
     await page.setViewportSize(size);
     await mockApi(page, true, true, CLIP, PENDING);
-    await page.goto(`/en/#/pending?assets=${ASSET_ID}`);
+    await page.goto(`/en/pending?assets=${ASSET_ID}`);
     await waitForView(page);
     await expect(page.locator("#player-play")).toBeVisible();
     await expect.poll(() => page.evaluate(() => window.__everydashcam?.state?.active != null)).toBe(true);

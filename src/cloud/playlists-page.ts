@@ -16,7 +16,8 @@ import {
     sortPlaylists,
     updatePlaylist,
 } from "./playlists.js";
-import { parseHash } from "./routes.js";
+import { appHref, appUrl, navigate } from "./navigation.js";
+import { readRoute } from "./routes.js";
 import "./playlists-page.css";
 
 interface PageHost {
@@ -86,10 +87,10 @@ function openDefault(playlists: Playlist[]): string | null {
     if (window.matchMedia(NARROW).matches) return null;
     const last = readSetting(LAST_KEY);
     const id = (playlists.find((item) => item.id === last) ?? playlists[0])?.id ?? null;
-    const now = parseHash(location.hash);
+    const now = readRoute();
     // The visitor may have moved on while the playlists were loading.
     if (id && now.path === "/playlists" && !now.params.get("id")) {
-        history.replaceState(null, "", `${location.pathname}${location.search}${playlistHash(id)}`);
+        history.replaceState(null, "", appHref(playlistRoute(id)));
     }
     return id;
 }
@@ -118,14 +119,14 @@ async function createFromPrompt(problem: HTMLElement): Promise<void> {
     if (!name) return;
     try {
         const created = await createPlaylist(name);
-        location.hash = playlistHash(created.id);
+        navigate(playlistRoute(created.id));
     } catch {
         problem.textContent = ct("error");
     }
 }
 
-function playlistHash(id: string): string {
-    return `#/playlists?id=${encodeURIComponent(id)}`;
+function playlistRoute(id: string): string {
+    return `/playlists?id=${encodeURIComponent(id)}`;
 }
 
 function playlistNav(playlists: Playlist[], active: Playlist | null, create: () => void): HTMLElement {
@@ -137,7 +138,7 @@ function playlistNav(playlists: Playlist[], active: Playlist | null, create: () 
     const list = el("ul", "playlist-nav-list");
     for (const item of playlists) {
         const link = el("a", "playlist-nav-link");
-        link.href = playlistHash(item.id);
+        link.href = appHref(playlistRoute(item.id));
         link.title = item.name;
         link.dataset.focusKey = `playlist:${item.id}`;
         if (item.id === active?.id) link.setAttribute("aria-current", "page");
@@ -164,7 +165,7 @@ function visibilityMark(visibility: PlaylistVisibility): HTMLElement {
 
 function backLink(): HTMLElement {
     const link = el("a", "playlist-back", ct("allPlaylists"));
-    link.href = "#/playlists";
+    link.href = appHref("/playlists");
     link.prepend(lucide(ICONS.chevronLeft));
     return link;
 }
@@ -178,7 +179,7 @@ function playlistDetail(playlist: Playlist, assets: Asset[], nav: HTMLElement, h
             pageEmpty({
                 title: ct("emptyPlaylist"),
                 hint: ct("emptyPlaylistHint"),
-                action: buttonLink("#/library", ct("library"), "primary"),
+                action: buttonLink(appHref("/library"), ct("library"), "primary"),
             }),
         );
         return detail;
@@ -242,9 +243,11 @@ function playlistHead(
                     if (next) writeSetting(LAST_KEY, next.id);
                     else clearSetting(LAST_KEY);
                 }
-                const hash = next ? playlistHash(next.id) : "#/playlists";
-                if (location.hash === hash) host.refresh();
-                else location.hash = hash;
+                const nextRoute = next ? playlistRoute(next.id) : "/playlists";
+                const here = readRoute();
+                const currentId = here.path === "/playlists" ? here.params.get("id") : null;
+                if ((next?.id ?? null) === currentId) host.refresh();
+                else navigate(nextRoute);
             } catch {
                 status.textContent = ct("error");
             }
@@ -290,7 +293,7 @@ function visibilityControls(playlist: Playlist, nav: HTMLElement, status: HTMLEl
         select.append(new Option(label, value));
     }
     const copyLink = button(ct("copyPublicLink"), () => {
-        const url = `${location.origin}${location.pathname}#/p/${encodeURIComponent(playlist.id)}`;
+        const url = appUrl(`/p/${encodeURIComponent(playlist.id)}`);
         void navigator.clipboard.writeText(url).then(
             () => {
                 status.textContent = ct("publicLinkCopied");
@@ -373,7 +376,7 @@ function videoRow(asset: Asset, onRemove: () => void): HTMLElement {
     const copy = el("div", "playlist-row-copy");
     // The link covers the row, so the whole row opens the video.
     const name = isReady ? el("a", "playlist-row-title", title) : el("span", "playlist-row-title", title);
-    if (name instanceof HTMLAnchorElement) name.href = videoHash(asset);
+    if (name instanceof HTMLAnchorElement) name.href = appHref(videoRoute(asset));
     name.title = title;
     const about = [title === asset.filename ? null : asset.filename, channelLabel(asset.channel)].filter(Boolean);
     copy.append(name);
@@ -392,7 +395,7 @@ function videoRow(asset: Asset, onRemove: () => void): HTMLElement {
     if (isReady) {
         actions.append(
             iconAction(ct("download"), ICONS.download, () => {
-                location.hash = `${videoHash(asset)}&download=1`;
+                navigate(`${videoRoute(asset)}&download=1`);
             }),
         );
     } else copy.append(text("p", asset.status === "failed" ? ct("failed") : ct("processing")));
@@ -401,8 +404,8 @@ function videoRow(asset: Asset, onRemove: () => void): HTMLElement {
     return row;
 }
 
-function videoHash(asset: Asset): string {
-    return `#/library?assets=${encodeURIComponent(asset.id)}`;
+function videoRoute(asset: Asset): string {
+    return `/library?assets=${encodeURIComponent(asset.id)}`;
 }
 
 /**

@@ -48,6 +48,37 @@
   Cache-Control: no-store
 /*.html
   Cache-Control: no-store
+/dashboard
+/library
+/playlists
+/pending
+/map
+/login
+/editor
+/local
+/trips
+/projects
+/shares
+/settings
+/v/*
+/p/*
+/s/*
+/*/dashboard
+/*/library
+/*/playlists
+/*/pending
+/*/map
+/*/login
+/*/editor
+/*/local
+/*/trips
+/*/projects
+/*/shares
+/*/settings
+/*/v/*
+/*/p/*
+/*/s/*
+  Cache-Control: no-store
 
 # Security headers for every response.
 /*
