@@ -395,6 +395,13 @@ body.dashbase-pending .sidebar {
     border-color: var(--accent);
 }
 
+/* Desktop already shows the review card in the viewer. */
+@media (min-width: 768px) and (min-height: 501px) {
+    .dashbase-pending-empty {
+        display: none;
+    }
+}
+
 @media (max-width: 767px), (max-height: 500px) and (orientation: landscape) {
     body.dashbase-pending-queue .dashbase-pending-list.is-empty {
         justify-content: center;

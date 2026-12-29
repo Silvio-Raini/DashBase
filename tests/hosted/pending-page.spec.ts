@@ -15,10 +15,10 @@ test("empty pending shows the review card on desktop", async ({ page }) => {
     await page.goto("/de/#/pending");
     await waitForView(page);
     await expect(page.locator("#dashbase-pending-list h2")).toHaveText("Ausstehend");
-    await expect(page.locator(".dashbase-pending-empty-title")).toHaveText("Nichts wartet auf Freigabe");
-    await expect(page.locator(".dashbase-pending-empty .dc-btn")).toHaveAttribute("href", "#/library");
+    await expect(page.locator(".dashbase-pending-empty")).toBeHidden();
     await expect(page.locator(".empty-state-title")).toHaveText("Nichts wartet auf Freigabe");
-    await page.locator(".dashbase-pending-empty .dc-btn").click();
+    await expect(page.locator(".empty-state .dc-btn")).toHaveAttribute("href", "#/library");
+    await page.locator(".empty-state .dc-btn").click();
     await expect(page.locator("#dashbase-platform .library-page")).toBeVisible();
 });
 
