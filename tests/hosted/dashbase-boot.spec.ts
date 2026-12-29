@@ -519,16 +519,40 @@ test("a protected share explains a wrong password and opens with the right one",
     await expect(share.getByText("not copy protection")).toBeVisible();
 });
 
-test("the overview counts one video and one trip in the singular", async ({ page }) => {
+test("the overview shows one uploaded video and storage in gigabytes", async ({ page }) => {
     await mockApi(page, true);
     await page.route("**/api/me/summary", (route) =>
-        route.fulfill({ json: { videos: 1, bytes: 0, trips: 1, favorites: 0, recent: [] } }),
+        route.fulfill({
+            json: {
+                videos: 1,
+                bytes: 2.8 * 1024 ** 2,
+                trips: 1,
+                favorites: 0,
+                recent: [],
+                uploaded: 1,
+                pending: 0,
+                processing: 0,
+                failed: 0,
+                durationSec: 10,
+                averageDurationSec: 10,
+                distanceM: null,
+                withGps: 0,
+                playlists: 0,
+            },
+        }),
     );
-    const summary = page.locator("#dashbase-platform .workspace-head p");
     await page.goto("/en/#/dashboard");
-    await expect(summary).toHaveText("1 Video · 0 B · 1 Trip");
+    await waitForView(page);
+    await expect(page.locator('#dashbase-platform [data-stat="uploaded"] .stat-value')).toHaveText("1");
+    await expect(page.locator('#dashbase-platform [data-stat="storage"]')).toContainText("GB");
+    await expect(page.locator("#dashbase-platform .workspace-head")).not.toContainText("1 Trip");
     await page.goto("/de/#/dashboard");
-    await expect(summary).toHaveText("1 Video · 0 B · 1 Fahrt");
+    await waitForView(page);
+    await expect(page.locator('#dashbase-platform [data-stat="uploaded"] .stat-label')).toHaveText(
+        "Hochgeladene Videos",
+    );
+    await expect(page.locator('#dashbase-platform [data-stat="storage"] .stat-value')).toContainText("GB");
+    await expect(page.locator("#dashbase-platform .workspace-head")).not.toContainText("1 Fahrt");
 });
 
 test.describe("on a phone in the light theme", () => {
