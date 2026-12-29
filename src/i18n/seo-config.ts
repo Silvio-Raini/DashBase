@@ -283,6 +283,7 @@ export function parseLangFromPath(pathname: string): Lang | null {
 //  buildLocaleUrl("en", "/de/missing/") → "/en/missing/"
 //  buildLocaleUrl("de", "/ru/?ref=mail")  → "/de/?ref=mail"
 //  buildLocaleUrl("de", "/ru/#section")       → "/de/#section"
+//  buildLocaleUrl("en", "/de/library")        → "/en/library"
 //
 // Trailing slash is preserved on the path portion - Cloudflare Pages serves
 // /dir/index.html for /dir/ and 308-redirects /dir to /dir/, so canonical
@@ -319,10 +320,11 @@ export function buildLocaleUrl(targetLang: Lang, currentPath: string): string {
     }
 
     // Every locale has a non-empty urlSegment now (including English at /en/),
-    // so we always prepend. Resulting URLs are always slash-terminated -
-    // Cloudflare Pages 308-redirects /dir to /dir/, so this matches what the
-    // server serves and avoids an extra hop on canonical URLs.
+    // so we always prepend. Locale homes stay slash-terminated because
+    // Cloudflare Pages 308-redirects /dir to /dir/. App routes such as
+    // /de/library keep the original trailing-slash form.
+    const slashTerminated = pathOnly.endsWith("/") || segments.length === 0;
     segments.unshift(target.urlSegment);
-    const path = `/${segments.join("/")}/`;
+    const path = slashTerminated ? `/${segments.join("/")}/` : `/${segments.join("/")}`;
     return `${path}${query}${fragment}`;
 }

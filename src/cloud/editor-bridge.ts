@@ -42,6 +42,8 @@ import {
 import { applyCloudMarkers, bindCloudMarkerSync, clearCloudMarkerSync, serializeTripMarkers } from "./cloud-markers.js";
 import { downloadCloudAsset } from "./cloud-opfs.js";
 import { ct } from "./copy.js";
+import { navigate } from "./navigation.js";
+import { readRoute } from "./routes.js";
 import { listPlaylists, type Playlist } from "./playlists.js";
 import { setDashbaseExportSink } from "./export-sink.js";
 import { hideLibraryDetailRail, showLibraryDetailRail as paintLibraryDetailRail } from "./library-detail-rail.js";
@@ -325,12 +327,12 @@ function bindApprove(asset: AssetMeta, status: HTMLElement): void {
                 notify({ severity: "error", messageKey });
                 if (messageKey === "export.approve.error.alreadyApproved") {
                     setCloudApprove(null);
-                    location.hash = "/library";
+                    navigate("/library");
                 }
                 return;
             }
             setCloudApprove(null);
-            location.hash = "/library";
+            navigate("/library");
         },
         (host) => renderApproveForm(asset, host, fields),
     );
@@ -419,11 +421,11 @@ function bindDownload(asset: AssetMeta): void {
 }
 
 function downloadRequested(): boolean {
-    return new URLSearchParams(location.hash.split("?")[1] ?? "").get("download") === "1";
+    return readRoute().params.get("download") === "1";
 }
 
 function downloadModeRequested(): "original" | "custom" {
-    return new URLSearchParams(location.hash.split("?")[1] ?? "").get("mode") === "custom" ? "custom" : "original";
+    return readRoute().params.get("mode") === "custom" ? "custom" : "original";
 }
 
 function assetCut(asset: AssetMeta): CloudApproveRequest | null {

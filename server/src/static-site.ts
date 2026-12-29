@@ -2,10 +2,8 @@ import { readFile } from "node:fs/promises";
 import path from "node:path";
 import type { Hono } from "hono";
 import { serveStatic } from "@hono/node-server/serve-static";
+import { appDocumentFile, isAppDocumentPath } from "./app-paths.js";
 import type { Store } from "./store/types.js";
-
-/** The app itself: `/` and one page per language. Every other page is prerendered content. */
-const APP_PAGE = /^\/(?:[a-z]{2}\/?)?(?:index\.html)?$/;
 
 /**
  * Serves the Vite `dist/` tree next to the API (same origin).
@@ -36,7 +34,7 @@ export function mountStaticSite(app: Hono, root: string, store: Pick<Store, "fin
     // Until the first visitor has created the account, every page leads to it.
     let hasOperator = false;
     app.use("*", async (c, next) => {
-        const isPage = [".html", ""].includes(path.extname(c.req.path)) && !APP_PAGE.test(c.req.path);
+        const isPage = [".html", ""].includes(path.extname(c.req.path)) && !isAppDocumentPath(c.req.path);
         if (isPage && !c.req.path.startsWith("/api")) {
             hasOperator ||= (await store.findOperator()) !== null;
             if (!hasOperator) return c.redirect("/");
@@ -50,6 +48,8 @@ export function mountStaticSite(app: Hono, root: string, store: Pick<Store, "fin
             root: resolved,
             rewriteRequestPath: (requestPath) => {
                 const cleaned = (requestPath.split("?")[0] ?? requestPath) || "/";
+                const appFile = appDocumentFile(cleaned);
+                if (appFile) return appFile;
                 if (cleaned === "/") return "/index.html";
                 if (cleaned.endsWith("/")) return `${cleaned}index.html`;
                 if (path.extname(cleaned) !== "") return cleaned;

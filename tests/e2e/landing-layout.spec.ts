@@ -31,7 +31,7 @@ test.describe("landing layout", () => {
         await toggle.click();
         await menu.getByRole("menuitemradio", { name: "Русский", exact: true }).focus();
         await page.keyboard.press("Enter");
-        await expect(page).toHaveURL(/\/ru\/#\/local$/);
+        await expect(page).toHaveURL(/\/ru\/local$/);
         await expect(page.locator("#landing h1")).toContainText(/[а-яё]/i);
     });
 });
@@ -53,6 +53,6 @@ test.describe("language menu on touch screens", () => {
         await expect(last).toBeInViewport();
         expect((await last.boundingBox())!.height).toBeGreaterThanOrEqual(40);
         await last.click();
-        await expect(page).toHaveURL(/\/ko\/#\/local$/);
+        await expect(page).toHaveURL(/\/ko\/local$/);
     });
 });

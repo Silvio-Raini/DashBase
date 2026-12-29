@@ -1,7 +1,8 @@
 // Generates dist/_redirects for Cloudflare Pages. The _redirects file is a
 // static config that CF Pages reads on deploy and applies as edge-level
-// 301/302/308 redirects - NOT a Pages Function (which we cannot use on the
-// current plan). Format docs: https://developers.cloudflare.com/pages/configuration/redirects/
+// 301/302/308 redirects and 200 proxies - NOT a Pages Function (which we
+// cannot use on the current plan). Format docs:
+// https://developers.cloudflare.com/pages/configuration/redirects/
 //
 // Why this exists: retired locales no longer build, but their URLs sit in search
 // indexes and bookmarks, so a server-side 301 keeps them resolvable.
@@ -30,7 +31,7 @@
 import { existsSync, writeFileSync } from "node:fs";
 import { resolve } from "node:path";
 import type { Plugin } from "vite";
-import { getDefaultSeoLocale } from "../src/i18n/seo-config.js";
+import { SEO_LOCALES, getDefaultSeoLocale } from "../src/i18n/seo-config.js";
 import { resolveSeoDeploymentContext } from "./deployment-profile.js";
 
 /** A legacy path and where it now lives, in the form Cloudflare Pages applies it. */
@@ -122,6 +123,51 @@ export function renderCloudflareRedirects(groups: readonly LegacyRedirectGroup[]
         }
         lines.push("");
     }
+    return lines.join("\n");
+}
+
+// Same page list as src/cloud/app-paths.ts, docker/nginx.conf and the bootstrap.
+const APP_PAGES = [
+    "dashboard",
+    "library",
+    "playlists",
+    "pending",
+    "map",
+    "editor",
+    "trips",
+    "projects",
+    "shares",
+    "settings",
+    "login",
+    "local",
+] as const;
+
+/**
+ * Cloudflare Pages 200-proxies. A top-level 404.html turns off the SPA
+ * fallback, so these known app paths must name the locale shell themselves.
+ * Unknown paths stay a 404.
+ */
+export function renderAppPathRewrites(): string {
+    const lines = [
+        "# App path routes have no file of their own. Serve the matching shell.",
+        "",
+    ];
+    const rewrite = (source: string, destination: string): void => {
+        lines.push(`${source} ${destination} 200`);
+        lines.push(`${source}/ ${destination} 200`);
+    };
+    for (const locale of SEO_LOCALES) {
+        const shell = `/${locale.urlSegment}/index.html`;
+        for (const page of APP_PAGES) rewrite(`/${locale.urlSegment}/${page}`, shell);
+        rewrite(`/${locale.urlSegment}/v/:id`, shell);
+        rewrite(`/${locale.urlSegment}/p/:id`, shell);
+        rewrite(`/${locale.urlSegment}/s/:token`, shell);
+    }
+    for (const page of APP_PAGES) rewrite(`/${page}`, "/index.html");
+    rewrite("/v/:id", "/index.html");
+    rewrite("/p/:id", "/index.html");
+    rewrite("/s/:token", "/index.html");
+    lines.push("");
     return lines.join("\n");
 }
 
@@ -227,7 +273,10 @@ export function redirectsPlugin(): Plugin {
                 throw new Error("redirects: 404.html is required to prevent soft 404 responses");
             }
             const groups = legacyRedirectGroups();
-            writeFileSync(resolve(distDir, "_redirects"), renderCloudflareRedirects(groups));
+            writeFileSync(
+                resolve(distDir, "_redirects"),
+                `${renderCloudflareRedirects(groups)}${renderAppPathRewrites()}`,
+            );
 
             const context = resolveSeoDeploymentContext();
             if (context.profile !== "mirror" || !context.mirror) return;

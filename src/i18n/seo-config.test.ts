@@ -208,6 +208,12 @@ describe("buildLocaleUrl", () => {
     it("preserves both query and fragment", () => {
         expect(buildLocaleUrl("de", "/ru/?ref=g#top")).toBe("/de/?ref=g#top");
     });
+
+    it("keeps an app route without a trailing slash", () => {
+        expect(buildLocaleUrl("en", "/de/library")).toBe("/en/library");
+        expect(buildLocaleUrl("de", "/en/library?assets=1")).toBe("/de/library?assets=1");
+        expect(buildLocaleUrl("en", "/de/v/0f8fad5b-d9cb-469f-a165-70867728950e")).toBe("/en/v/0f8fad5b-d9cb-469f-a165-70867728950e");
+    });
 });
 
 describe("getSeoLocaleByLang / ByUrlSegment", () => {
