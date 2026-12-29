@@ -48,3 +48,43 @@ test("copy link is offered only for public or link-only videos", async ({ page, 
     await expect(copyLink).toBeHidden();
     expect(visibility).toBe("private");
 });
+
+test("copy confirmation stays with the heading, not under the playlists", async ({ page, context }) => {
+    await context.grantPermissions(["clipboard-read", "clipboard-write"]);
+    await mockApi(page, true, true);
+    await page.goto("/en/#/library");
+    await waitForView(page);
+    await page.locator("#dashbase-platform .media-thumb").click();
+
+    const detail = page.locator("#dashbase-library-detail");
+    await detail.getByLabel("Visibility").selectOption("unlisted");
+    await expect(detail.locator(".dashbase-library-detail-status")).toHaveText("Saved");
+    await detail.getByRole("button", { name: "Copy link" }).click();
+
+    const status = detail.locator(".dashbase-library-detail-head .dashbase-library-detail-status");
+    await expect(status).toHaveText("Link copied");
+    await expect(detail.locator(".dashbase-library-detail-playlists")).toBeVisible();
+    const statusBox = (await status.boundingBox())!;
+    const playlistsBox = (await detail.locator(".dashbase-library-detail-playlists").boundingBox())!;
+    expect(statusBox.y + statusBox.height).toBeLessThan(playlistsBox.y);
+});
+
+test("a phone shows library details under the player", async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await mockApi(page, true, true);
+    await page.goto(`/en/#/library?assets=${ASSET_ID}`);
+    await waitForView(page);
+    await expect.poll(() => page.evaluate(() => window.__everydashcam.state.active !== null)).toBe(true);
+
+    const detail = page.locator("#dashbase-library-detail");
+    await expect(detail).toBeVisible();
+    await expect(page.locator(".topbar-burger")).toBeHidden();
+    const box = (await detail.boundingBox())!;
+    expect(box.x).toBeGreaterThanOrEqual(0);
+    expect(box.width).toBeGreaterThan(300);
+    await expect(detail.getByRole("button", { name: "Save" })).toBeVisible();
+    await expect(detail.getByRole("button", { name: "Back to library" })).toBeVisible();
+    const player = (await page.locator(".viewer").boundingBox())!;
+    expect(player.y).toBeLessThan(box.y);
+    expect(player.height).toBeGreaterThan(120);
+});

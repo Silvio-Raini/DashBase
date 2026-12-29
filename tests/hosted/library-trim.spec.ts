@@ -1,5 +1,5 @@
 import { expect, presetLocalStorage, test } from "../e2e/_fixtures.js";
-import { CLIP, mockApi, waitForView } from "./_api.js";
+import { ASSET_ID, CLIP, mockApi, waitForView } from "./_api.js";
 
 test.use({ tolerateConsole: [/Failed to load resource: the server responded with a status of (?:401|503)/] });
 
@@ -146,4 +146,20 @@ test("export and re-trim restore the original timeline", async ({ page }) => {
     await expect
         .poll(() => page.evaluate(() => window.__everydashcam.state.trips[0]?.timeline.contentDurationSec ?? null))
         .toBe(1);
+});
+
+test("library details can remove the saved cut", async ({ page }) => {
+    await mockApi(page, true, true, CLIP, CUT);
+    await page.goto(`/en/#/library?assets=${ASSET_ID}`);
+    await waitForView(page);
+
+    const detail = page.locator("#dashbase-library-detail");
+    const clear = detail.getByRole("button", { name: "Remove cut" });
+    await expect(clear).toBeVisible();
+    await clear.click();
+    await expect(detail.locator(".dashbase-library-detail-status")).toHaveText(
+        "The cut is gone. The whole recording shows everywhere again.",
+    );
+    await expect(clear).toBeHidden();
+    await expect(detail.getByRole("button", { name: "Save" })).toBeVisible();
 });

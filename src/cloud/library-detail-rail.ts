@@ -1,3 +1,4 @@
+import { setDrawerOpen, syncDrawerA11y } from "../ui/mobile-drawer.js";
 import { api } from "./api.js";
 import { channelLabel, ct, formatBytes } from "./copy.js";
 import {
@@ -36,6 +37,7 @@ export function hideLibraryDetailRail(): void {
     paintToken += 1;
     document.getElementById("dashbase-library-detail")?.remove();
     currentId = null;
+    syncDrawerA11y();
 }
 
 /** Fills the editor sidebar with title, keywords and playlist membership. */
@@ -43,6 +45,9 @@ export async function showLibraryDetailRail(assetId: string): Promise<void> {
     const token = ++paintToken;
     currentId = assetId;
     document.body.classList.remove("sidebar-collapsed");
+    // The stacked phone layout puts this panel under the player, not in the trip drawer.
+    setDrawerOpen(false);
+    syncDrawerA11y();
     const panel = ensurePanel();
     panel.replaceChildren();
 
@@ -50,8 +55,13 @@ export async function showLibraryDetailRail(assetId: string): Promise<void> {
     heading.textContent = ct("editDetails");
     const status = document.createElement("p");
     status.className = "dashbase-library-detail-status";
+    status.setAttribute("role", "status");
+    status.setAttribute("aria-live", "polite");
     status.hidden = true;
-    panel.append(heading, status);
+    const head = document.createElement("div");
+    head.className = "dashbase-library-detail-head";
+    head.append(heading, status);
+    panel.append(head);
 
     let asset: DetailAsset;
     let playlists: Playlist[] = [];
@@ -76,6 +86,7 @@ export async function showLibraryDetailRail(assetId: string): Promise<void> {
     const angle = channelLabel(asset.channel);
     if (angle) bits.push(angle);
     meta.textContent = bits.join(" · ");
+    head.append(meta, status);
 
     const title = document.createElement("input");
     title.id = "dashbase-library-title";
@@ -86,7 +97,7 @@ export async function showLibraryDetailRail(assetId: string): Promise<void> {
 
     const description = document.createElement("textarea");
     description.id = "dashbase-library-description";
-    description.rows = 5;
+    description.rows = 4;
     description.maxLength = 4000;
     description.placeholder = ct("description");
     // One stored field: short title line, optional longer text after a blank line.
@@ -106,6 +117,12 @@ export async function showLibraryDetailRail(assetId: string): Promise<void> {
     keywords.placeholder = ct("keywordsHint");
     keywords.autocomplete = "off";
     keywords.value = (asset.tags ?? []).join(", ");
+
+    const details = document.createElement("div");
+    details.className = "dashbase-library-detail-section";
+    details.append(field(ct("title"), title), field(ct("description"), description), field(ct("keywords"), keywords));
+    const scroll = document.createElement("div");
+    scroll.className = "dashbase-library-detail-scroll";
 
     const visibilityField = document.createElement("div");
     visibilityField.className = "dashbase-library-detail-field";
@@ -191,6 +208,9 @@ export async function showLibraryDetailRail(assetId: string): Promise<void> {
             });
     });
     visibilityField.append(visibilityLabel, visibility, visibilityHint, linkRow);
+    const sharing = document.createElement("div");
+    sharing.className = "dashbase-library-detail-section";
+    sharing.append(visibilityField);
 
     const playlistField = document.createElement("div");
     playlistField.className = "dashbase-library-detail-field";
@@ -247,7 +267,7 @@ export async function showLibraryDetailRail(assetId: string): Promise<void> {
 
     const createPlaylistBtn = document.createElement("button");
     createPlaylistBtn.type = "button";
-    createPlaylistBtn.className = "dc-btn dc-btn--ghost dashbase-library-detail-playlist-new";
+    createPlaylistBtn.className = "dc-btn dc-btn--secondary dashbase-library-detail-playlist-new";
     createPlaylistBtn.textContent = ct("newCollection");
     createPlaylistBtn.addEventListener("click", () => {
         void createPlaylistFromPrompt().then(async (created) => {
@@ -266,6 +286,9 @@ export async function showLibraryDetailRail(assetId: string): Promise<void> {
         });
     });
     playlistField.append(playlistLabel, playlistList, createPlaylistBtn);
+    const playlistsSection = document.createElement("div");
+    playlistsSection.className = "dashbase-library-detail-section";
+    playlistsSection.append(playlistField);
 
     const actions = document.createElement("div");
     actions.className = "dashbase-library-detail-actions";
@@ -280,6 +303,8 @@ export async function showLibraryDetailRail(assetId: string): Promise<void> {
     back.addEventListener("click", () => {
         location.hash = "/library";
     });
+    const secondary = document.createElement("div");
+    secondary.className = "dashbase-library-detail-actions-row";
     const trimStart = asset.overlay?.trimStartSec ?? 0;
     const trimEnd = asset.overlay?.trimEndSec;
     const duration = asset.durationSec;
@@ -305,20 +330,13 @@ export async function showLibraryDetailRail(assetId: string): Promise<void> {
                     status.textContent = ct("error");
                 });
         });
-        actions.append(clear);
+        secondary.append(clear);
     }
-    actions.append(save, back);
+    secondary.append(back);
+    actions.append(save, secondary);
 
-    panel.append(
-        meta,
-        field(ct("title"), title),
-        field(ct("description"), description),
-        field(ct("keywords"), keywords),
-        visibilityField,
-        playlistField,
-        status,
-        actions,
-    );
+    scroll.append(details, sharing, playlistsSection);
+    panel.append(scroll, actions);
 
     save.addEventListener("click", () => {
         if (token !== paintToken || currentId !== assetId) return;
