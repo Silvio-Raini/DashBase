@@ -212,6 +212,12 @@ body.dashbase-library-detail .sidebar-toggle {
     margin-top: 4px;
 }
 
+/* display:flex beats the UA [hidden] rule, so a private video would still
+   offer Copy link. */
+.dashbase-library-detail-link-row[hidden] {
+    display: none;
+}
+
 #dashbase-library-visibility {
     width: 100%;
     min-height: 36px;

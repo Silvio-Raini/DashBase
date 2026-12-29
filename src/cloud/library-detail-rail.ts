@@ -11,6 +11,11 @@ import {
 
 type Visibility = "private" | "unlisted" | "public";
 
+/** A share URL is useful only when strangers can open the video. */
+function canCopyVideoLink(visibility: Visibility): boolean {
+    return visibility === "public" || visibility === "unlisted";
+}
+
 interface DetailAsset {
     id: string;
     filename: string;
@@ -121,19 +126,21 @@ export async function showLibraryDetailRail(assetId: string): Promise<void> {
         node.textContent = option.label;
         visibility.append(node);
     }
-    visibility.value = asset.visibility ?? "private";
+    const initialVisibility = asset.visibility ?? "private";
+    visibility.value = initialVisibility;
+    let savedVisibility: Visibility = initialVisibility;
     const visibilityHint = document.createElement("p");
     visibilityHint.className = "dashbase-library-detail-meta";
     visibilityHint.textContent = ct("visibilityUnlistedHint");
     visibilityHint.hidden = visibility.value !== "unlisted";
     const linkRow = document.createElement("div");
     linkRow.className = "dashbase-library-detail-link-row";
-    linkRow.hidden = visibility.value === "private";
     const copyLink = document.createElement("button");
     copyLink.type = "button";
     copyLink.className = "dc-btn dc-btn--secondary";
     copyLink.textContent = ct("copyPublicLink");
     copyLink.addEventListener("click", () => {
+        if (!canCopyVideoLink(savedVisibility) || visibility.value === "private") return;
         const url = `${location.origin}${location.pathname}#/v/${encodeURIComponent(assetId)}`;
         void navigator.clipboard.writeText(url).then(
             () => {
@@ -149,24 +156,38 @@ export async function showLibraryDetailRail(assetId: string): Promise<void> {
     linkRow.append(copyLink);
     const syncVisibilityChrome = (): void => {
         visibilityHint.hidden = visibility.value !== "unlisted";
-        linkRow.hidden = visibility.value === "private";
+        // Hide as soon as the owner picks Private, and keep Copy link off until
+        // Public or Link only is actually saved.
+        const showCopy = canCopyVideoLink(savedVisibility) && visibility.value !== "private";
+        linkRow.hidden = !showCopy;
+        copyLink.hidden = !showCopy;
     };
+    syncVisibilityChrome();
     visibility.addEventListener("change", () => {
         if (token !== paintToken || currentId !== assetId) return;
+        const next = visibility.value as Visibility;
         syncVisibilityChrome();
         status.hidden = false;
         status.textContent = ct("saving");
+        visibility.disabled = true;
         void api(`/api/assets/${assetId}`, {
             method: "PATCH",
-            body: JSON.stringify({ visibility: visibility.value }),
+            body: JSON.stringify({ visibility: next }),
         })
             .then(() => {
                 if (currentId !== assetId) return;
+                savedVisibility = next;
                 status.textContent = ct("saved");
             })
             .catch(() => {
                 if (currentId !== assetId) return;
+                visibility.value = savedVisibility;
                 status.textContent = ct("error");
+            })
+            .finally(() => {
+                if (currentId !== assetId) return;
+                visibility.disabled = false;
+                syncVisibilityChrome();
             });
     });
     visibilityField.append(visibilityLabel, visibility, visibilityHint, linkRow);
