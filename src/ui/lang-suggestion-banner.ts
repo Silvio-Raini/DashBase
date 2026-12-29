@@ -1,6 +1,6 @@
 // Lang-suggestion banner. Shown when the URL carries an explicit locale
 // segment (e.g. /ru/) but navigator.language points at a different supported
-// locale. The typical case: a Russian user shared /ru/#/s/<token> with an
+// locale. The typical case: a Russian user shared /ru/s/<token> with an
 // English friend - the friend's browser is in English, but the page is in
 // Russian. We don't auto-redirect (URL is share-safe - the receiver must
 // see the same page the sender saw); instead a one-click banner offers the

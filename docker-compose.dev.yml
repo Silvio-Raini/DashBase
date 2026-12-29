@@ -5,7 +5,7 @@
 #
 # Full stack on localhost:
 #   docker compose -f docker-compose.yml -f docker-compose.dev.yml up -d --build
-#   open http://localhost:8080/#/dashboard
+#   open http://localhost:8080/de/dashboard
 #
 # Host-run API only needs Postgres:
 #   docker compose -f docker-compose.yml -f docker-compose.dev.yml up -d postgres

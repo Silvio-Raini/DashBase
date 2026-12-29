@@ -78,7 +78,7 @@ test("an approved library recording opens while another upload is still running"
     await mockApi(page, true, true);
     const releaseUpload = await stallUpload(page);
     try {
-        await page.goto("/de/#/library");
+        await page.goto("/de/library");
         await waitForView(page);
         await startHeldUpload(page);
 
@@ -100,11 +100,11 @@ test("a pending recording opens for review while another upload is still running
     await mockApi(page, true, true, CLIP, { reviewStatus: "pending" });
     const releaseUpload = await stallUpload(page);
     try {
-        await page.goto("/de/#/library");
+        await page.goto("/de/library");
         await waitForView(page);
         await startHeldUpload(page);
 
-        await page.locator('.dashbase-topnav a[href="#/pending"]').click();
+        await page.locator('.dashbase-topnav a[href="/de/pending"]').click();
         await waitForView(page);
         await expect(page.getByText("Warte, bis die Uploads fertig sind")).toHaveCount(0);
         await expectPlayerReady(page);

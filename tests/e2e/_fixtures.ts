@@ -317,11 +317,11 @@ export async function presetLocalStorage(
  * assertions are stable.
  */
 export async function gotoApp(page: Page, locale = "en"): Promise<void> {
-    const path = `/${locale}/`;
+    const path = `/${locale}/local`;
     const current = page.url() === "about:blank" ? null : new URL(page.url());
-    await page.goto(`${path}#/local`);
-    // A visit that changes only the hash, or nothing, keeps the document. The
-    // editor needs a fresh one, because every other route drops its folder card.
+    await page.goto(path);
+    // A visit that stays on the local editor keeps the document. The editor
+    // needs a fresh one, because every other route drops its folder card.
     if (current?.pathname === path) await page.reload();
     await waitForApp(page);
 }

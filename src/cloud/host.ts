@@ -6,9 +6,10 @@ import { discardLanding } from "../ui/landing-removal.js";
 import { initLandingTopbar } from "../ui/landing-topbar.js";
 import { api } from "./api.js";
 import { ct } from "./copy.js";
+import { appHref, canonicalizeAddress, installNavigation, navigate, replaceRoute } from "./navigation.js";
 import { removeProductNav, syncProductNav } from "./product-nav.js";
 import { hidePublicLanding, showPublicLanding } from "./public-landing.js";
-import { type DashbaseRoute, parseHash, productSurface, requiresSession, resolveRoute } from "./routes.js";
+import { type DashbaseRoute, productSurface, readRoute, requiresSession, resolveRoute } from "./routes.js";
 import { isSetupOpen, showSetup } from "./setup.js";
 
 type EditorBridge = typeof import("./editor-bridge.js");
@@ -46,15 +47,12 @@ export function bootDashbaseHost(options: HostOptions): Promise<void> {
     const legacy = new URLSearchParams(location.search);
     if (legacy.get("dashbase") === "1") {
         const assets = legacy.get("assets");
-        const hash = assets ? `#/editor?assets=${encodeURIComponent(assets)}` : `#/editor`;
-        history.replaceState(null, "", `${location.pathname}${hash}`);
+        replaceRoute(assets ? `/pending?assets=${encodeURIComponent(assets)}` : "/pending");
     }
     const ready = new Promise<void>((resolve) => {
         onViewReady = resolve;
     });
-    window.addEventListener("hashchange", () => {
-        sync();
-    });
+    installNavigation(sync);
     sync();
     return ready;
 }
@@ -78,32 +76,29 @@ function markViewReady(): void {
 
 async function syncRoute(): Promise<void> {
     try {
-        await showRoute(location.hash);
+        await showRoute();
     } finally {
-        // Uploads live on document.body and must outlive every hash route.
+        // Uploads live on document.body and must outlive every route.
         const { pinUploadTray } = await import("./upload-tray.js");
         pinUploadTray();
     }
     markViewReady();
 }
 
-function replaceHash(hash: string): void {
-    history.replaceState(null, "", `${location.pathname}${location.search}${hash}`);
-}
-
-async function showRoute(hash: string): Promise<void> {
+async function showRoute(): Promise<void> {
+    canonicalizeAddress();
     if (await isSetupOpen()) {
         openSetup();
         return;
     }
     document.documentElement.classList.remove("dashbase-setup");
-    const raw = parseHash(hash);
-    let route = resolveRoute(hash);
+    const raw = readRoute();
+    let route = resolveRoute(raw.path, raw.params);
     if (raw.path === "/editor") {
         const query = raw.params.toString();
-        replaceHash(query ? `#/pending?${query}` : "#/pending");
+        replaceRoute(query ? `/pending?${query}` : "/pending");
     } else if (route.kind === "cms" && raw.path !== route.path) {
-        replaceHash(`#${route.path}`);
+        replaceRoute(route.path);
     }
     if (raw.path === "/settings") openSharedSettings();
 
@@ -124,11 +119,11 @@ async function showRoute(hash: string): Promise<void> {
     const isLocal = route.kind === "editor" && route.surface === "local";
     const isSignedIn = !isLocal && (await hasSession());
     if (requiresSession(route) && !isSignedIn) {
-        replaceHash("#/login");
-        route = resolveRoute("#/login");
+        replaceRoute("/login");
+        route = resolveRoute("/login");
         closeEditorSurface();
     }
-    setBrandHref(isSignedIn || isLocal ? "#/dashboard" : "#/");
+    setBrandHref(isSignedIn || isLocal ? appHref("/dashboard") : appHref("/"));
     if (document.title !== "DashBase") document.title = "DashBase";
     // Login and share pages have no product links for signed-out visitors.
     if (isSignedIn) syncProductNav(route.path);
@@ -155,13 +150,13 @@ function openSetup(): void {
     discardLanding();
     showPlatform();
     showSetup(ensurePlatform(), () => {
-        if (location.hash === "#/dashboard") sync();
-        else location.hash = "/dashboard";
+        if (readRoute().path === "/dashboard") sync();
+        else navigate("/dashboard");
     });
 }
 
 async function showGallery(path: string): Promise<void> {
-    setBrandHref("#/");
+    setBrandHref(appHref("/"));
     clearProductChrome();
     if (await hasSession()) {
         hidePublicSignIn();
@@ -199,7 +194,7 @@ async function showEditor(route: EditorRoute): Promise<void> {
         editor.hideLibraryDetailRail();
         const chosen = await editor.showPendingRail(ids[0] ?? null);
         if (ids.length === 0 && chosen) {
-            replaceHash(`#/pending?assets=${encodeURIComponent(chosen)}`);
+            replaceRoute(`/pending?assets=${encodeURIComponent(chosen)}`);
             ids = [chosen];
         }
     } else {
@@ -279,7 +274,7 @@ function showPublicSignIn(): void {
     const link = document.createElement("a");
     link.id = "dashbase-public-signin";
     link.className = "dashbase-public-signin";
-    link.href = "#/login";
+    link.href = appHref("/login");
     link.textContent = ct("publicSignIn");
     const lang = topbar.querySelector(".lang-wrap");
     if (lang) lang.after(link);

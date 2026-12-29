@@ -1,6 +1,7 @@
 import { setDrawerOpen, syncDrawerA11y } from "../ui/mobile-drawer.js";
 import { api } from "./api.js";
 import { channelLabel, ct, formatBytes } from "./copy.js";
+import { appUrl, navigate } from "./navigation.js";
 import {
     addAssetToPlaylist,
     createPlaylistFromPrompt,
@@ -161,7 +162,7 @@ export async function showLibraryDetailRail(assetId: string): Promise<void> {
     copyLink.textContent = ct("copyPublicLink");
     copyLink.addEventListener("click", () => {
         if (!canCopyVideoLink(savedVisibility) || visibility.value === "private") return;
-        const url = `${location.origin}${location.pathname}#/v/${encodeURIComponent(assetId)}`;
+        const url = appUrl(`/v/${encodeURIComponent(assetId)}`);
         void navigator.clipboard.writeText(url).then(
             () => {
                 status.hidden = false;
@@ -304,7 +305,7 @@ export async function showLibraryDetailRail(assetId: string): Promise<void> {
     back.className = "dc-btn dc-btn--secondary";
     back.textContent = ct("backToLibrary");
     back.addEventListener("click", () => {
-        location.hash = "/library";
+        navigate("/library");
     });
     const secondary = document.createElement("div");
     secondary.className = "dashbase-library-detail-actions-row";

@@ -19,7 +19,7 @@ test("copy link is offered only for public or link-only videos", async ({ page, 
         return route.fulfill({ json: { ok: true } });
     });
 
-    await page.goto("/en/#/library");
+    await page.goto("/en/library");
     await waitForView(page);
     await page.locator("#dashbase-platform .media-thumb").click();
 
@@ -37,7 +37,7 @@ test("copy link is offered only for public or link-only videos", async ({ page, 
     await expect(copyLink).toBeVisible();
     await copyLink.click();
     await expect(status).toHaveText("Link copied");
-    expect(await page.evaluate(() => navigator.clipboard.readText())).toContain(`#/v/${ASSET_ID}`);
+    expect(await page.evaluate(() => navigator.clipboard.readText())).toContain(`/en/v/${ASSET_ID}`);
 
     await visibilitySelect.selectOption("unlisted");
     await expect(status).toHaveText("Saved");

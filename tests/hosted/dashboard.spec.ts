@@ -8,7 +8,7 @@ test.beforeEach(async ({ page }) => {
 
 test("an empty overview keeps zero tiles, dashes and the library hint", async ({ page }) => {
     await mockApi(page, true);
-    await page.goto("/en/#/dashboard");
+    await page.goto("/en/dashboard");
     await waitForView(page);
 
     const overview = page.locator("#dashbase-platform .dashboard-page");
@@ -22,7 +22,7 @@ test("an empty overview keeps zero tiles, dashes and the library hint", async ({
     await expect(overview.getByText("No approved recordings yet")).toBeVisible();
     await expect(overview.getByRole("link", { name: "Library" })).toBeVisible();
 
-    await page.goto("/de/#/dashboard");
+    await page.goto("/de/dashboard");
     await waitForView(page);
     await expect(page.locator("#dashbase-platform .dashboard-page h1")).toHaveText("Übersicht");
     await expect(page.locator('#dashbase-platform [data-stat="storage"] .stat-value')).toHaveText("0 GB");
@@ -85,7 +85,7 @@ test("a filled overview shows recordings, activity and linked tiles", async ({ p
         }),
     );
 
-    await page.goto("/en/#/dashboard");
+    await page.goto("/en/dashboard");
     await waitForView(page);
     const overview = page.locator("#dashbase-platform .dashboard-page");
     await expect(overview.locator('[data-stat="uploaded"] .stat-value')).toHaveText("1");
@@ -99,25 +99,25 @@ test("a filled overview shows recordings, activity and linked tiles", async ({ p
     await expect(overview.locator(".activity")).toContainText("clip-no-gps.mp4");
 
     await overview.locator('[data-stat="approved"]').click();
-    await expect(page).toHaveURL(/#\/library$/);
+    await expect(page).toHaveURL(/\/en\/library$/);
     await backToOverview(page);
     await page.locator('#dashbase-platform [data-stat="pending"]').click();
-    await expect(page).toHaveURL(/#\/pending/);
+    await expect(page).toHaveURL(/\/en\/pending/);
     await expect(page.locator("#dashbase-pending-list")).toBeVisible();
     await backToOverview(page);
     await page.locator('#dashbase-platform [data-stat="with-gps"]').click();
-    await expect(page).toHaveURL(/#\/map$/);
+    await expect(page).toHaveURL(/\/en\/map$/);
     await backToOverview(page);
     await page.locator('#dashbase-platform [data-stat="playlists"]').click();
-    await expect(page).toHaveURL(/#\/playlists$/);
+    await expect(page).toHaveURL(/\/en\/playlists$/);
     await backToOverview(page);
     await page.locator('#dashbase-platform [data-stat="failed"]').click();
-    await expect(page).toHaveURL(/#\/pending/);
+    await expect(page).toHaveURL(/\/en\/pending/);
 });
 
 async function backToOverview(page: Page): Promise<void> {
-    await page.locator('.dashbase-topnav a[href="#/dashboard"]').click();
-    await expect(page).toHaveURL(/#\/dashboard$/);
+    await page.locator('.dashbase-topnav a[href="/en/dashboard"]').click();
+    await expect(page).toHaveURL(/\/en\/dashboard$/);
     await waitForView(page);
     await expect(page.locator("#dashbase-platform .dashboard-page")).toBeVisible();
 }
@@ -144,7 +144,7 @@ test("a missing recording length shows a dash on the average tile", async ({ pag
             },
         }),
     );
-    await page.goto("/de/#/dashboard");
+    await page.goto("/de/dashboard");
     await waitForView(page);
     await expect(page.locator('#dashbase-platform [data-stat="average-length"] .stat-value')).toHaveText("–");
     await expect(page.locator('#dashbase-platform [data-stat="total-duration"] .stat-value')).toHaveText("0:00");
@@ -157,7 +157,7 @@ test.describe("on a narrow overview", () => {
 
     test("stat tiles sit in two columns and linked tiles stay tappable", async ({ page }) => {
         await mockApi(page, true, true);
-        await page.goto("/en/#/dashboard");
+        await page.goto("/en/dashboard");
         await waitForView(page);
 
         const tiles = page.locator("#dashbase-platform .stat-grid--primary .stat-tile");
@@ -184,7 +184,7 @@ test.describe("on a light overview", () => {
 
     test("stat tiles keep dark text on the light surface", async ({ page }) => {
         await mockApi(page, true);
-        await page.goto("/en/#/dashboard");
+        await page.goto("/en/dashboard");
         await waitForView(page);
         await page.locator('.theme-toggle-btn[data-theme="light"]').click();
         await expect(page.locator("html")).toHaveClass(/dc-light/);

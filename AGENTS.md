@@ -105,7 +105,7 @@ When updating dependencies, keep coupled packages aligned: `rolldown` within
   `src/ui/state.ts` and `src/ui/dom.ts`; wire cross-feature callbacks in the
   orchestrator rather than introducing dependency cycles.
 - Cloud platform: the same `index.html` app, `src/cloud/` and `server/`.
-  Hash routes (`#/library`, `#/pending`, …) are areas of that app. `cloud.html`
+  Path routes (`/de/library`, `/de/pending`, …) are areas of that app. `cloud.html`
   only forwards old links. Local development is [DashBase dev](docs/dashbase-dev.md).
   Decisions and the data model are [DashBase architecture](docs/dashbase-architecture.md).
   Cloud clips enter the editor through `src/cloud/editor-bridge.ts` and `ingestFiles`.

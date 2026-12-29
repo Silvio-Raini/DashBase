@@ -23,7 +23,7 @@ const CUT = {
 
 async function openApprovedLibraryClip(page: Page): Promise<void> {
     await mockApi(page, true, true, CLIP, CUT);
-    await page.goto("/en/#/library");
+    await page.goto("/en/library");
     await waitForView(page);
     await page.locator("#dashbase-platform .media-thumb").click();
     await expect(page.locator("#player-total")).toHaveText("0:01");
@@ -32,7 +32,7 @@ async function openApprovedLibraryClip(page: Page): Promise<void> {
 
 test("approve hides the download Original/Custom switch", async ({ page }) => {
     await mockApi(page, true, true, CLIP, { durationSec: 3, reviewStatus: "pending", gpsPoints: GPS });
-    await page.goto(`/en/#/pending?assets=${ASSET_ID}`);
+    await page.goto(`/en/pending?assets=${ASSET_ID}`);
     await waitForView(page);
     await expect(page.locator("#player-export")).toBeEnabled();
     await expect(page.locator("#player-export")).toHaveAccessibleName("Approve");
@@ -87,7 +87,7 @@ test("download is a small secondary action and only then shows Custom", async ({
 
 test("a library download link opens the Original/Custom switch", async ({ page }) => {
     await mockApi(page, true, true, CLIP, CUT);
-    await page.goto(`/en/#/library?assets=${ASSET_ID}&download=1`);
+    await page.goto(`/en/library?assets=${ASSET_ID}&download=1`);
     await waitForView(page);
     await expect(page.locator("#export-panel")).toBeVisible();
     await expect(page.locator("#export-panel-title")).toHaveText("Download clip");

@@ -148,10 +148,10 @@ async function createAccount(page: Page): Promise<void> {
     await form.getByRole("button", { name: "Create account" }).click();
 }
 
-for (const hash of ["", "#/library", "#/login", "#/local", "#/s/synthetic-token"]) {
-    test(`a new installation shows only the account form at "${hash}"`, async ({ page }) => {
+for (const route of ["", "library", "login", "local", "s/synthetic-token"]) {
+    test(`a new installation shows only the account form at "${route}"`, async ({ page }) => {
         await mockAccount(page, { isSetupRequired: true });
-        await page.goto(`/en/${hash}`);
+        await page.goto(route ? `/en/${route}` : "/en/");
         await expect(page.getByRole("heading", { name: "Create your account" })).toBeVisible();
         // The top bar keeps the theme and language, which help to read the form.
         await expect(page.locator("#dashbase-platform").getByRole("button")).toHaveText(["Create account"]);
@@ -168,7 +168,8 @@ test("the first visitor creates the account and is asked for a passkey at once",
     const form = page.locator("#dashbase-platform form.auth");
     await form.getByLabel("Email").fill("new@example.test");
     await page.evaluate(() => {
-        location.hash = "/library";
+        history.pushState(null, "", "/en/library");
+        dispatchEvent(new Event("dashbase:navigate"));
     });
     await expect(form.getByLabel("Email")).toHaveValue("new@example.test");
     await form.getByLabel("Username").fill("driver");
@@ -179,7 +180,7 @@ test("the first visitor creates the account and is asked for a passkey at once",
     expect(account.sent["POST /api/setup"]).toBeUndefined();
 
     await createAccount(page);
-    await expect(page).toHaveURL(/#\/dashboard$/);
+    await expect(page).toHaveURL(/\/en\/dashboard$/);
     await expect(page.locator("#dashbase-platform .page")).toBeVisible();
     await expect(page.locator("#settings-btn")).toBeVisible();
     expect(account.sent["POST /api/setup"]).toEqual({
@@ -200,14 +201,14 @@ test("a refused passkey prompt can be repeated or skipped", async ({ page }) => 
     await expect(card.getByRole("button", { name: "Continue without a passkey" })).toBeEnabled();
     await verifyUser();
     await card.getByRole("button", { name: "Add passkey" }).click();
-    await expect(page).toHaveURL(/#\/dashboard$/);
+    await expect(page).toHaveURL(/\/en\/dashboard$/);
     expect(account.sent["POST /api/me/passkeys/options"]).toEqual({ currentPassword: "synthetic-pass" });
     expect(account.passkeys).toHaveLength(1);
 });
 
 test("settings ask for the password only when the sign-in details change", async ({ page }) => {
     const account = await mockAccount(page, { isSignedIn: true });
-    await page.goto("/en/#/dashboard");
+    await page.goto("/en/dashboard");
     await page.locator("#settings-btn").click();
     const profile = page.locator(".account-panel > form");
     await expect(profile.getByLabel("Email")).toHaveValue("user@example.test");
@@ -225,7 +226,7 @@ test("settings ask for the password only when the sign-in details change", async
 test("a passkey added in settings signs in without a username", async ({ page }) => {
     await addAuthenticator(page);
     const account = await mockAccount(page, { isSignedIn: true });
-    await page.goto("/en/#/dashboard");
+    await page.goto("/en/dashboard");
     await page.locator("#settings-btn").click();
     const passkeys = page.locator(".account-passkeys");
     await passkeys.getByLabel("Name, optional").fill("Laptop");
@@ -236,7 +237,7 @@ test("a passkey added in settings signs in without a username", async ({ page })
 
     await page.locator("#settings-account-body").getByRole("button", { name: "Sign out" }).click();
     await page.getByRole("button", { name: "Sign in with a passkey" }).click();
-    await expect(page).toHaveURL(/#\/dashboard$/);
+    await expect(page).toHaveURL(/\/en\/dashboard$/);
     expect(account.sent["POST /api/auth/passkey"]).toMatchObject({
         id: account.passkeys[0]!.id,
         userHandle: Buffer.from("user").toString("base64url"),
