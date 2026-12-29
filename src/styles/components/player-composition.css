@@ -273,16 +273,27 @@ body.export-mode .video-grid::after {
     }
 }
 
-/* Touch floor for the compact trim controls (same rationale as .dc-btn's
-   coarse-pointer floor). */
+/* Touch floor for the compact trim controls. 44px matches the player
+   transport, not the 40px icon token, so the fields and From here / To here
+   stay as easy to hit as Play. */
 @media (pointer: coarse) {
+    .export-trim-bar__input {
+        min-width: 44px;
+        min-height: 44px;
+    }
     .export-trim-bar__set {
-        min-height: var(--dc-iconbtn-touch);
+        height: auto;
+        min-height: 44px;
         padding-inline: var(--dc-space-3);
     }
     .export-trim-bar__action {
-        min-height: var(--dc-iconbtn-touch);
+        min-height: 44px;
         padding-inline: var(--dc-space-3);
+    }
+    .export-trim-bar__sep,
+    .export-trim-bar__length {
+        height: auto;
+        min-height: 44px;
     }
 }
 

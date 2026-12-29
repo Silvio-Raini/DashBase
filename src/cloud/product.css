@@ -257,6 +257,18 @@ body.dashbase-library-detail .dashbase-library-detail-rail textarea {
     accent-color: var(--accent);
 }
 
+@media (pointer: coarse) {
+    .dashbase-library-detail-playlist {
+        min-height: 44px;
+        padding: 8px 10px;
+    }
+
+    .dashbase-library-detail-playlist input {
+        width: 22px;
+        height: 22px;
+    }
+}
+
 .dashbase-library-detail-playlist span {
     min-width: 0;
     overflow-wrap: anywhere;
