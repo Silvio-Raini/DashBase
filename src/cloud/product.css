@@ -130,7 +130,7 @@ body.dashbase-library-detail .dashbase-library-detail-rail {
     display: flex;
     flex-direction: column;
     gap: var(--dc-space-2);
-    padding: var(--dc-space-4) var(--dc-space-3) max(var(--dc-space-2), env(safe-area-inset-bottom, 0px));
+    padding: var(--dc-space-3) var(--dc-space-3) max(var(--dc-space-2), env(safe-area-inset-bottom, 0px));
     min-height: 0;
     overflow: hidden;
 }
@@ -139,7 +139,7 @@ body.dashbase-library-detail .dashbase-library-detail-rail {
     display: flex;
     flex: 1;
     flex-direction: column;
-    gap: var(--dc-space-3);
+    gap: var(--dc-space-2);
     min-height: 0;
     overflow: auto;
 }
@@ -181,7 +181,7 @@ body.dashbase-library-detail .dashbase-library-detail-rail {
 
 .dashbase-library-detail-field {
     display: grid;
-    gap: var(--dc-space-2);
+    gap: var(--dc-space-1);
 }
 
 .dashbase-library-detail-label {
@@ -195,16 +195,19 @@ body.dashbase-library-detail .dashbase-library-detail-rail {
 }
 
 /* The editor stylesheet loads later and sets 120px. A shorter field leaves room
-   for two playlist rows and the new-playlist button, including the copy status. */
+   for two playlist rows, the new-playlist button and the preview action,
+   including the copy status. */
 body.dashbase-library-detail .dashbase-library-detail-rail textarea {
-    min-height: 72px;
+    min-height: 56px;
+    padding-top: var(--dc-space-2);
+    padding-bottom: var(--dc-space-2);
 }
 
 .dashbase-library-detail-actions {
     display: grid;
     flex: none;
     gap: var(--dc-space-2);
-    padding-top: var(--dc-space-3);
+    padding-top: var(--dc-space-2);
     border-top: 1px solid var(--border);
     background: var(--bg-elev);
 }

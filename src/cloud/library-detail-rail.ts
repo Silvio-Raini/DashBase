@@ -478,20 +478,8 @@ function fitPlaylistRows(scroll: HTMLElement, list: HTMLElement, extra: HTMLElem
         return visible > 0.5 && visible + 0.5 < box.height;
     };
 
-    const preview = scroll.querySelector<HTMLElement>("#dashbase-library-preview");
-    const clipPreviewSliver = (): void => {
-        if (!preview) return;
-        const port = portOf();
-        if (!isPartial(preview, port)) return;
-        const edge = Math.max(0, preview.getBoundingClientRect().top - port.top);
-        if (edge > 0.5) scroll.style.maxHeight = `${edge}px`;
-    };
-
     const port = portOf();
-    if (rows.every((row) => !rowPartial(row, port)) && !isPartial(extra, port)) {
-        clipPreviewSliver();
-        return;
-    }
+    if (rows.every((row) => !rowPartial(row, port)) && !isPartial(extra, port)) return;
 
     const available = port.bottom - Math.max(list.getBoundingClientRect().top, port.top);
     let count = 0;
@@ -510,17 +498,12 @@ function fitPlaylistRows(scroll: HTMLElement, list: HTMLElement, extra: HTMLElem
         count -= 1;
         capList(count);
     }
-    if (count >= 1 && isFullyVisible(extra, portOf()) && rows.every((row) => !rowPartial(row, portOf()))) {
-        clipPreviewSliver();
-        return;
-    }
+    if (count >= 1 && isFullyVisible(extra, portOf()) && rows.every((row) => !rowPartial(row, portOf()))) return;
 
     // Keep playlist rows in the scroll content. End the port above a leftover sliver
     // so the pinned actions never cover half a row or half the button.
     const after = portOf();
-    const sliver =
-        rows.find((row) => rowPartial(row, after)) ??
-        (isPartial(extra, after) ? extra : preview && isPartial(preview, after) ? preview : null);
+    const sliver = rows.find((row) => rowPartial(row, after)) ?? (isPartial(extra, after) ? extra : null);
     if (!sliver) return;
     const edge = Math.max(0, sliver.getBoundingClientRect().top - after.top);
     if (edge > 0.5) scroll.style.maxHeight = `${edge}px`;

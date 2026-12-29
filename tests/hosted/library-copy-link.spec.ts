@@ -102,9 +102,30 @@ test("a missing project list does not put a script error in the header", async (
     await expect(page.locator(".dashbase-topnav")).toBeVisible();
 });
 
-test("desktop playlist rows stay whole above the pinned actions", async ({ page }) => {
+test("desktop playlist rows stay whole above the pinned actions", async ({ page, context }) => {
     await page.setViewportSize({ width: 1440, height: 900 });
+    await context.grantPermissions(["clipboard-read", "clipboard-write"]);
     await mockApi(page, true, true);
+    await page.route(`**/api/assets/${ASSET_ID}`, async (route) => {
+        if (route.request().method() !== "GET") return route.fallback();
+        return route.fulfill({
+            json: {
+                asset: {
+                    id: ASSET_ID,
+                    filename: "clip-no-gps.mp4",
+                    contentType: "video/mp4",
+                    byteSize: 1000,
+                    status: "ready",
+                    kind: "original",
+                    reviewStatus: "approved",
+                    hasPoster: false,
+                    hasGps: false,
+                    durationSec: 10,
+                    visibility: "unlisted",
+                },
+            },
+        });
+    });
     await page.route("**/api/collections", async (route) => {
         if (route.request().method() !== "GET") return route.fallback();
         return route.fulfill({
@@ -128,37 +149,57 @@ test("desktop playlist rows stay whole above the pinned actions", async ({ page 
     await expect(detail.getByText("Alpen", { exact: true })).toBeVisible();
     await expect(detail.getByText("Stadt mit sehr langem Namen")).toBeVisible();
     await expect(detail.getByRole("button", { name: "New playlist" })).toBeVisible();
+    await expect(detail.getByRole("button", { name: "Use as preview image" })).toBeVisible();
 
-    const layout = await detail.evaluate((panel) => {
-        const scroll = panel.querySelector(".dashbase-library-detail-scroll");
-        const actions = panel.querySelector(".dashbase-library-detail-actions");
-        const list = panel.querySelector(".dashbase-library-detail-playlists");
-        if (!(scroll instanceof HTMLElement) || !(actions instanceof HTMLElement) || !(list instanceof HTMLElement)) {
-            return { clipped: ["missing panel parts"], hidden: ["missing panel parts"] };
-        }
-        const port = scroll.getBoundingClientRect();
-        const pin = actions.getBoundingClientRect();
-        const listBox = list.getBoundingClientRect();
-        const limit = Math.min(port.bottom, pin.top);
-        const clipped: string[] = [];
-        const hidden: string[] = [];
-        for (const row of list.querySelectorAll(".dashbase-library-detail-playlist")) {
-            const box = row.getBoundingClientRect();
-            const visibleTop = Math.max(box.top, port.top, listBox.top);
-            const visibleBottom = Math.min(box.bottom, limit, listBox.bottom);
-            const visible = visibleBottom - visibleTop;
-            const name = row.textContent?.trim() ?? "row";
-            if (visible <= 0.5) hidden.push(name);
-            else if (visible + 0.5 < box.height) clipped.push(name);
-        }
-        const extra = panel.querySelector(".dashbase-library-detail-playlist-new");
-        if (!(extra instanceof HTMLElement)) return { clipped: [...clipped, "missing new playlist"], hidden };
-        const extraBox = extra.getBoundingClientRect();
-        const extraVisible = Math.min(extraBox.bottom, limit) - Math.max(extraBox.top, port.top);
-        if (extraVisible <= 0.5) hidden.push("new playlist");
-        else if (extraVisible + 0.5 < extraBox.height) clipped.push("new playlist");
-        return { clipped, hidden };
-    });
+    const readLayout = async () =>
+        detail.evaluate((panel) => {
+            const scroll = panel.querySelector(".dashbase-library-detail-scroll");
+            const actions = panel.querySelector(".dashbase-library-detail-actions");
+            const list = panel.querySelector(".dashbase-library-detail-playlists");
+            if (
+                !(scroll instanceof HTMLElement) ||
+                !(actions instanceof HTMLElement) ||
+                !(list instanceof HTMLElement)
+            ) {
+                return { clipped: ["missing panel parts"], hidden: ["missing panel parts"] };
+            }
+            const port = scroll.getBoundingClientRect();
+            const pin = actions.getBoundingClientRect();
+            const listBox = list.getBoundingClientRect();
+            const limit = Math.min(port.bottom, pin.top);
+            const clipped: string[] = [];
+            const hidden: string[] = [];
+            for (const row of list.querySelectorAll(".dashbase-library-detail-playlist")) {
+                const box = row.getBoundingClientRect();
+                const visibleTop = Math.max(box.top, port.top, listBox.top);
+                const visibleBottom = Math.min(box.bottom, limit, listBox.bottom);
+                const visible = visibleBottom - visibleTop;
+                const name = row.textContent?.trim() ?? "row";
+                if (visible <= 0.5) hidden.push(name);
+                else if (visible + 0.5 < box.height) clipped.push(name);
+            }
+            const extra = panel.querySelector(".dashbase-library-detail-playlist-new");
+            if (!(extra instanceof HTMLElement)) return { clipped: [...clipped, "missing new playlist"], hidden };
+            const extraBox = extra.getBoundingClientRect();
+            const extraVisible = Math.min(extraBox.bottom, limit) - Math.max(extraBox.top, port.top);
+            if (extraVisible <= 0.5) hidden.push("new playlist");
+            else if (extraVisible + 0.5 < extraBox.height) clipped.push("new playlist");
+            const preview = panel.querySelector("#dashbase-library-preview");
+            if (!(preview instanceof HTMLElement)) return { clipped: [...clipped, "missing preview"], hidden };
+            const previewBox = preview.getBoundingClientRect();
+            const previewVisible = Math.min(previewBox.bottom, limit) - Math.max(previewBox.top, port.top);
+            if (previewVisible <= 0.5) hidden.push("preview");
+            else if (previewVisible + 0.5 < previewBox.height) clipped.push("preview");
+            return { clipped, hidden };
+        });
+
+    const layout = await readLayout();
     expect(layout.clipped).toEqual([]);
     expect(layout.hidden).toEqual([]);
+
+    await detail.getByRole("button", { name: "Copy link" }).click();
+    await expect(detail.locator(".dashbase-library-detail-status")).toHaveText("Link copied");
+    const copied = await readLayout();
+    expect(copied.clipped).toEqual([]);
+    expect(copied.hidden).toEqual([]);
 });
