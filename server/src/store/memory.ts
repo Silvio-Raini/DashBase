@@ -234,7 +234,13 @@ export function createMemoryStore(): Store {
             if (query.kind) rows = rows.filter((row) => row.kind === query.kind);
             if (query.surface === "library") rows = rows.filter((row) => isLibraryAsset(row, assets));
             if (query.surface === "pending") {
-                rows = rows.filter((row) => row.kind === "original" && row.reviewStatus === "pending");
+                // Review waits until processing finishes; uploads stay on the upload tray.
+                rows = rows.filter(
+                    (row) =>
+                        row.kind === "original" &&
+                        row.reviewStatus === "pending" &&
+                        (row.status === "ready" || row.status === "failed"),
+                );
             }
             if (query.favorite) rows = rows.filter((row) => favorites.has(idKey(userId, row.id)));
             if (query.collectionId) {

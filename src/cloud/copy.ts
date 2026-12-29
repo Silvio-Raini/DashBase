@@ -228,7 +228,7 @@ const en: Record<CloudKey, string> = {
     assetFailed: "Processing failed",
     emptyEditorPendingTitle: "Nothing waiting for review",
     emptyEditorPendingHint:
-        "New uploads show up here first. Open the library for approved recordings, or upload more from there.",
+        "Finished recordings wait here for review. Open the library for approved recordings, or upload more from there.",
     emptyEditorPickTitle: "Choose a recording",
     emptyEditorPickHint: "Pick a clip on the left to review it here, trim if needed, then approve it.",
     editDetails: "Edit details",
@@ -414,7 +414,7 @@ const de: Record<CloudKey, string> = {
     assetFailed: "Verarbeitung fehlgeschlagen",
     emptyEditorPendingTitle: "Nichts wartet auf Freigabe",
     emptyEditorPendingHint:
-        "Neue Uploads erscheinen zuerst hier. Freigegebene Aufnahmen findest du in der Mediathek — dort kannst du auch weitere hochladen.",
+        "Fertige Aufnahmen warten hier auf Freigabe. Freigegebene Aufnahmen findest du in der Mediathek — dort kannst du auch weitere hochladen.",
     emptyEditorPickTitle: "Aufnahme wählen",
     emptyEditorPickHint: "Wähle links eine Aufnahme, prüfe sie hier, schneide bei Bedarf und schalte sie frei.",
     editDetails: "Angaben bearbeiten",
