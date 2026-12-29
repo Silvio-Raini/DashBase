@@ -265,6 +265,19 @@ export function createMemoryStore(): Store {
         async getAssetById(id) {
             return assets.find((row) => row.id === id && !row.deletedAt) ?? null;
         },
+        async findOriginalBySha256(userId, sha256, exceptAssetId) {
+            return (
+                assets.find(
+                    (row) =>
+                        row.userId === userId &&
+                        row.id !== exceptAssetId &&
+                        !row.deletedAt &&
+                        row.kind === "original" &&
+                        row.sha256 === sha256 &&
+                        (row.status === "processing" || row.status === "ready"),
+                ) ?? null
+            );
+        },
         async updateAsset(id, patch, at) {
             const row = assets.find((item) => item.id === id);
             if (!row) return;
