@@ -127,12 +127,18 @@ export function syncDrawerA11y(): void {
     const mobile = isMobileLayout();
     const fillsMobile = listFillsMobile();
     const open = dom.sidebar.dataset.drawerOpen === "true";
+    // Library details sit under the player on a phone, so the sidebar stays live.
+    const libraryDetailFlow = document.body.classList.contains("dashbase-library-detail");
     releaseSidebarInert = syncInertHold(
         dom.sidebar,
         releaseSidebarInert,
-        mobile ? !fillsMobile && !open : state.exportModeOpen,
+        mobile && !libraryDetailFlow ? !fillsMobile && !open : state.exportModeOpen,
     );
-    releaseViewerInert = syncInertHold(dom.viewer, releaseViewerInert, open && (mobile || isDesktopListOverlay()));
+    releaseViewerInert = syncInertHold(
+        dom.viewer,
+        releaseViewerInert,
+        !libraryDetailFlow && open && (mobile || isDesktopListOverlay()),
+    );
     placementListeners.emit();
 }
 

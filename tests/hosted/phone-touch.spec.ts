@@ -161,15 +161,14 @@ for (const viewport of VIEWPORTS) {
         await page.setViewportSize(viewport);
         await mockApi(page, true, true, CLIP, APPROVED);
         await mockPlaylists(page);
-        await page.goto(`/en/#/library?assets=${ASSET_ID}`);
+        await page.goto(`/en/library?assets=${ASSET_ID}`);
         await waitForCloudPlayback(page);
-        await expect
-            .poll(() => `${new URL(page.url()).pathname}${new URL(page.url()).search}`)
-            .toBe(`/en/library?assets=${ASSET_ID}`);
-        await page.locator("#topbar-burger").click();
-        const row = page.locator(".dashbase-library-detail-playlist");
+        const detail = page.locator("#dashbase-library-detail");
+        await expect(detail).toBeVisible();
+        const row = detail.locator(".dashbase-library-detail-playlist");
         await expect(row).toHaveCount(1);
         await expect(row).toContainText("Trip");
+        await row.scrollIntoViewIfNeeded();
         const box = await row.boundingBox();
         expect(box, "playlist row").not.toBeNull();
         expect(box!.height, "playlist row height").toBeGreaterThanOrEqual(44);

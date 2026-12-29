@@ -1,5 +1,6 @@
 import { t } from "../i18n/index.js";
 import { saveCloudPosterAsset } from "../ui/cloud-poster.js";
+import { setDrawerOpen, syncDrawerA11y } from "../ui/mobile-drawer.js";
 import { notify } from "../ui/notifications.js";
 import { api } from "./api.js";
 import { channelLabel, ct, formatBytes } from "./copy.js";
@@ -35,18 +36,25 @@ interface DetailAsset {
 
 let currentId: string | null = null;
 let paintToken = 0;
+let releasePlaylistFit: (() => void) | null = null;
 
 export function hideLibraryDetailRail(): void {
     paintToken += 1;
+    stopPlaylistFit();
     document.getElementById("dashbase-library-detail")?.remove();
     currentId = null;
+    syncDrawerA11y();
 }
 
 /** Fills the editor sidebar with title, keywords and playlist membership. */
 export async function showLibraryDetailRail(assetId: string): Promise<void> {
     const token = ++paintToken;
+    stopPlaylistFit();
     currentId = assetId;
     document.body.classList.remove("sidebar-collapsed");
+    // The stacked phone layout puts this panel under the player, not in the trip drawer.
+    setDrawerOpen(false);
+    syncDrawerA11y();
     const panel = ensurePanel();
     panel.replaceChildren();
 
@@ -54,8 +62,13 @@ export async function showLibraryDetailRail(assetId: string): Promise<void> {
     heading.textContent = ct("editDetails");
     const status = document.createElement("p");
     status.className = "dashbase-library-detail-status";
+    status.setAttribute("role", "status");
+    status.setAttribute("aria-live", "polite");
     status.hidden = true;
-    panel.append(heading, status);
+    const head = document.createElement("div");
+    head.className = "dashbase-library-detail-head";
+    head.append(heading, status);
+    panel.append(head);
 
     let asset: DetailAsset;
     let playlists: Playlist[] = [];
@@ -80,6 +93,7 @@ export async function showLibraryDetailRail(assetId: string): Promise<void> {
     const angle = channelLabel(asset.channel);
     if (angle) bits.push(angle);
     meta.textContent = bits.join(" · ");
+    head.append(meta, status);
 
     const title = document.createElement("input");
     title.id = "dashbase-library-title";
@@ -90,7 +104,7 @@ export async function showLibraryDetailRail(assetId: string): Promise<void> {
 
     const description = document.createElement("textarea");
     description.id = "dashbase-library-description";
-    description.rows = 5;
+    description.rows = 3;
     description.maxLength = 4000;
     description.placeholder = ct("description");
     // One stored field: short title line, optional longer text after a blank line.
@@ -110,6 +124,12 @@ export async function showLibraryDetailRail(assetId: string): Promise<void> {
     keywords.placeholder = ct("keywordsHint");
     keywords.autocomplete = "off";
     keywords.value = (asset.tags ?? []).join(", ");
+
+    const details = document.createElement("div");
+    details.className = "dashbase-library-detail-section";
+    details.append(field(ct("title"), title), field(ct("description"), description), field(ct("keywords"), keywords));
+    const scroll = document.createElement("div");
+    scroll.className = "dashbase-library-detail-scroll";
 
     const visibilityField = document.createElement("div");
     visibilityField.className = "dashbase-library-detail-field";
@@ -195,6 +215,9 @@ export async function showLibraryDetailRail(assetId: string): Promise<void> {
             });
     });
     visibilityField.append(visibilityLabel, visibility, visibilityHint, linkRow);
+    const sharing = document.createElement("div");
+    sharing.className = "dashbase-library-detail-section";
+    sharing.append(visibilityField);
 
     const playlistField = document.createElement("div");
     playlistField.className = "dashbase-library-detail-field";
@@ -251,7 +274,7 @@ export async function showLibraryDetailRail(assetId: string): Promise<void> {
 
     const createPlaylistBtn = document.createElement("button");
     createPlaylistBtn.type = "button";
-    createPlaylistBtn.className = "dc-btn dc-btn--ghost dashbase-library-detail-playlist-new";
+    createPlaylistBtn.className = "dc-btn dc-btn--secondary dashbase-library-detail-playlist-new";
     createPlaylistBtn.textContent = ct("newCollection");
     createPlaylistBtn.addEventListener("click", () => {
         void createPlaylistFromPrompt().then(async (created) => {
@@ -270,6 +293,9 @@ export async function showLibraryDetailRail(assetId: string): Promise<void> {
         });
     });
     playlistField.append(playlistLabel, playlistList, createPlaylistBtn);
+    const playlistsSection = document.createElement("div");
+    playlistsSection.className = "dashbase-library-detail-section";
+    playlistsSection.append(playlistField);
 
     const actions = document.createElement("div");
     actions.className = "dashbase-library-detail-actions";
@@ -284,6 +310,8 @@ export async function showLibraryDetailRail(assetId: string): Promise<void> {
     back.addEventListener("click", () => {
         navigate("/library");
     });
+    const secondary = document.createElement("div");
+    secondary.className = "dashbase-library-detail-actions-row";
     const trimStart = asset.overlay?.trimStartSec ?? 0;
     const trimEnd = asset.overlay?.trimEndSec;
     const duration = asset.durationSec;
@@ -309,7 +337,7 @@ export async function showLibraryDetailRail(assetId: string): Promise<void> {
                     status.textContent = ct("error");
                 });
         });
-        actions.append(clear);
+        secondary.append(clear);
     }
     const preview = document.createElement("button");
     preview.type = "button";
@@ -332,18 +360,15 @@ export async function showLibraryDetailRail(assetId: string): Promise<void> {
             },
         );
     });
-    actions.append(preview, save, back);
+    secondary.append(back);
+    actions.append(save, secondary);
 
-    panel.append(
-        meta,
-        field(ct("title"), title),
-        field(ct("description"), description),
-        field(ct("keywords"), keywords),
-        visibilityField,
-        playlistField,
-        status,
-        actions,
-    );
+    // The preview action stays with the form. Pinning it would hide the second
+    // playlist row on a 900px desktop.
+    scroll.append(details, sharing, playlistsSection, preview);
+    panel.append(scroll, actions);
+    stopPlaylistFit();
+    releasePlaylistFit = bindPlaylistRowFit(scroll, playlistList, createPlaylistBtn);
 
     save.addEventListener("click", () => {
         if (token !== paintToken || currentId !== assetId) return;
@@ -390,6 +415,104 @@ function ensurePanel(): HTMLElement {
         sidebar.append(panel);
     }
     return panel;
+}
+
+function stopPlaylistFit(): void {
+    releasePlaylistFit?.();
+    releasePlaylistFit = null;
+}
+
+/** Keeps playlist rows whole: either fully in the panel scrollport, or scrolled inside the list. */
+function bindPlaylistRowFit(scroll: HTMLElement, list: HTMLElement, extra: HTMLElement): () => void {
+    const fit = (): void => fitPlaylistRows(scroll, list, extra);
+    const observer = new ResizeObserver(fit);
+    observer.observe(scroll);
+    observer.observe(list);
+    const mutations = new MutationObserver(fit);
+    mutations.observe(list, { childList: true });
+    scroll.addEventListener("scroll", fit, { passive: true });
+    window.addEventListener("resize", fit);
+    requestAnimationFrame(fit);
+    return () => {
+        observer.disconnect();
+        mutations.disconnect();
+        scroll.removeEventListener("scroll", fit);
+        window.removeEventListener("resize", fit);
+    };
+}
+
+function fitPlaylistRows(scroll: HTMLElement, list: HTMLElement, extra: HTMLElement): void {
+    const clearList = (): void => {
+        if (list.style.maxHeight) list.style.maxHeight = "";
+        if (list.style.overflowY) list.style.overflowY = "";
+    };
+    const clearScroll = (): void => {
+        if (scroll.style.maxHeight) scroll.style.maxHeight = "";
+    };
+    const overflowY = getComputedStyle(scroll).overflowY;
+    if (overflowY !== "auto" && overflowY !== "scroll") {
+        clearList();
+        clearScroll();
+        return;
+    }
+    const rows = [...list.querySelectorAll<HTMLElement>(":scope > .dashbase-library-detail-playlist")];
+    clearList();
+    clearScroll();
+    if (rows.length === 0) return;
+
+    const portOf = (): DOMRect => scroll.getBoundingClientRect();
+    const isPartial = (el: HTMLElement, port: DOMRect): boolean => {
+        const box = el.getBoundingClientRect();
+        const visible = Math.min(box.bottom, port.bottom) - Math.max(box.top, port.top);
+        return visible > 0.5 && visible + 0.5 < box.height;
+    };
+    const isFullyVisible = (el: HTMLElement, port: DOMRect): boolean => {
+        const box = el.getBoundingClientRect();
+        return box.top >= port.top - 0.5 && box.bottom <= port.bottom + 0.5;
+    };
+
+    const rowPartial = (row: HTMLElement, port: DOMRect): boolean => {
+        const box = row.getBoundingClientRect();
+        const listBox = list.getBoundingClientRect();
+        const visible = Math.min(box.bottom, port.bottom, listBox.bottom) - Math.max(box.top, port.top, listBox.top);
+        return visible > 0.5 && visible + 0.5 < box.height;
+    };
+
+    const port = portOf();
+    if (rows.every((row) => !rowPartial(row, port)) && !isPartial(extra, port)) return;
+
+    const available = port.bottom - Math.max(list.getBoundingClientRect().top, port.top);
+    let count = 0;
+    for (let n = 1; n <= rows.length; n += 1) {
+        if (playlistRowsHeight(rows, n) <= available + 0.5) count = n;
+        else break;
+    }
+    const capList = (rowsShown: number): void => {
+        list.style.maxHeight = `${playlistRowsHeight(rows, rowsShown)}px`;
+        list.style.overflowY = rowsShown < rows.length ? "auto" : "";
+    };
+    if (count >= 1 && count < rows.length) capList(count);
+
+    // Prefer a fully visible new-playlist button over one more whole row.
+    while (count > 1 && isPartial(extra, portOf())) {
+        count -= 1;
+        capList(count);
+    }
+    if (count >= 1 && isFullyVisible(extra, portOf()) && rows.every((row) => !rowPartial(row, portOf()))) return;
+
+    // Keep playlist rows in the scroll content. End the port above a leftover sliver
+    // so the pinned actions never cover half a row or half the button.
+    const after = portOf();
+    const sliver = rows.find((row) => rowPartial(row, after)) ?? (isPartial(extra, after) ? extra : null);
+    if (!sliver) return;
+    const edge = Math.max(0, sliver.getBoundingClientRect().top - after.top);
+    if (edge > 0.5) scroll.style.maxHeight = `${edge}px`;
+}
+
+function playlistRowsHeight(rows: HTMLElement[], count: number): number {
+    const first = rows[0]!;
+    const last = rows[count - 1]!;
+    return last.offsetTop + last.offsetHeight - first.offsetTop;
 }
 
 function field(labelText: string, control: HTMLElement): HTMLElement {

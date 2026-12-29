@@ -256,7 +256,11 @@ export async function activateCloudEditor(assetIds: string[]): Promise<void> {
     } catch (err: unknown) {
         if (!stillOpen()) return;
         openedKey = "";
-        status.textContent = err instanceof Error ? err.message : ct("error");
+        log.warn("cloud editor open failed", {
+            err: err instanceof Error ? err.message : "error",
+        });
+        // Script exceptions stay out of the header; our own open errors are already localized.
+        status.textContent = err instanceof Error && err.name !== "TypeError" ? err.message : ct("error");
     } finally {
         hideTripPreparation(prepToken);
     }
@@ -661,12 +665,12 @@ async function openAssets(ids: string[], status: HTMLElement, prepToken: number)
     clearCutPresentation();
     if (canStreamCloudSession(assets) && (await openStreamed(assets, prepToken))) {
         status.textContent = "";
-        await rememberProject(ids);
+        await rememberOpenedProject(ids);
         return;
     }
     await openDownloaded(assets, status, prepToken);
     status.textContent = "";
-    await rememberProject(ids);
+    await rememberOpenedProject(ids);
 }
 
 /**
@@ -797,6 +801,17 @@ async function showOpenedTrip(): Promise<void> {
     await openCloudTrip(tripIdx);
 }
 
+/** Remembers the open session. A missing project list must not fail playback or paint the header. */
+async function rememberOpenedProject(assetIds: string[]): Promise<void> {
+    try {
+        await rememberProject(assetIds);
+    } catch (err: unknown) {
+        log.warn("remember project failed", {
+            err: err instanceof Error ? err.message : "error",
+        });
+    }
+}
+
 function bindCloudPosterSaver(): void {
     setCloudPosterSaver({
         saveChannel: savePosterForChannel,
@@ -847,8 +862,9 @@ function channelForFilename(filename: string): Channel | null {
 
 async function rememberProject(assetIds: string[]): Promise<void> {
     const key = [...assetIds].sort().join(",");
-    const existing = await api<{ projects: { assetIds: string[] }[] }>("/api/projects");
-    const already = existing.projects.some((project) => [...project.assetIds].sort().join(",") === key);
+    const existing = await api<{ projects?: { assetIds?: string[] }[] }>("/api/projects");
+    const projects = Array.isArray(existing.projects) ? existing.projects : [];
+    const already = projects.some((project) => [...(project.assetIds ?? [])].sort().join(",") === key);
     if (already) return;
     await api("/api/projects", {
         method: "POST",
