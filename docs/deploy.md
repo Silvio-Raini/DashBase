@@ -26,8 +26,31 @@ jobs skip in a repository without the Cloudflare secrets.
   deployment must reload before it can load the editor.
 - To go back, rebuild and deploy an earlier commit. Migrations only run
   forward, so check that the older code works with the current schema.
-- Back up PostgreSQL and the `/app/data` volume together. The database refers to
-  the files in that volume.
+- Back up PostgreSQL and the object files together. The database refers to the
+  files under the storage path saved in Settings. The default folder is under
+  `/app/data`; a path outside that volume must be copied as well. Restore on a
+  copy first. See [backup and restore](#backup-and-restore).
+
+## Backup and restore
+
+The full commands are in [self-hosting](self-hosting.md#backup-and-restore).
+The operational sequence is:
+
+1. Stop the app, or otherwise make it unable to write. DashBase has no
+   read-only mode, and the worker writes while the process is running. A proxy
+   that only hides the site from visitors is not enough.
+2. Dump PostgreSQL and copy the object files at that same moment. Include the
+   folder saved in Settings when it lies outside `/app/data`.
+3. Restore the dump and the files together onto a copy of the installation,
+   not onto the only live library. Place the files at the path stored in the
+   dump.
+4. Start the app. Check that `GET /health` returns `200`, sign in, and open a
+   recording from the library.
+
+Database migrations run on every container start and only run forward. An older
+code revision must match the current schema. After a failed restore, keep the
+previous dump and files until the copy has passed the health, sign-in and
+playback checks.
 
 ## Pages project and build
 
