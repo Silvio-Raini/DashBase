@@ -52,7 +52,7 @@ test("copy link is offered only for public or link-only videos", async ({ page, 
 test("copy confirmation stays with the heading, not under the playlists", async ({ page, context }) => {
     await context.grantPermissions(["clipboard-read", "clipboard-write"]);
     await mockApi(page, true, true);
-    await page.goto("/en/#/library");
+    await page.goto("/en/library");
     await waitForView(page);
     await page.locator("#dashbase-platform .media-thumb").click();
 
@@ -72,7 +72,7 @@ test("copy confirmation stays with the heading, not under the playlists", async 
 test("a phone shows library details under the player", async ({ page }) => {
     await page.setViewportSize({ width: 390, height: 844 });
     await mockApi(page, true, true);
-    await page.goto(`/en/#/library?assets=${ASSET_ID}`);
+    await page.goto(`/en/library?assets=${ASSET_ID}`);
     await waitForView(page);
     await expect.poll(() => page.evaluate(() => window.__everydashcam.state.active !== null)).toBe(true);
 
@@ -95,7 +95,7 @@ test("a missing project list does not put a script error in the header", async (
         if (route.request().method() !== "GET") return route.fallback();
         return route.fulfill({ json: {} });
     });
-    await page.goto(`/en/#/library?assets=${ASSET_ID}`);
+    await page.goto(`/en/library?assets=${ASSET_ID}`);
     await waitForView(page);
     await expect.poll(() => page.evaluate(() => window.__everydashcam.state.active !== null)).toBe(true);
     await expect(page.locator(".dashbase-topnav-status")).toHaveText("");
@@ -121,7 +121,7 @@ test("desktop playlist rows stay whole above the pinned actions", async ({ page 
             },
         });
     });
-    await page.goto(`/en/#/library?assets=${ASSET_ID}`);
+    await page.goto(`/en/library?assets=${ASSET_ID}`);
     await waitForView(page);
     const detail = page.locator("#dashbase-library-detail");
     await expect(detail.locator(".dashbase-library-detail-playlist")).toHaveCount(2);
