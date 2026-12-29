@@ -1,5 +1,5 @@
 import { expect, pausePlayback, presetLocalStorage, test } from "../e2e/_fixtures.js";
-import { ASSET_ID, CLIP, mockApi, waitForView } from "./_api.js";
+import { ASSET_ID, CLIP, mockApi, waitForCloudPlayback } from "./_api.js";
 
 test.use({ tolerateConsole: [/Failed to load resource: the server responded with a status of (?:401|503)/] });
 
@@ -33,8 +33,7 @@ async function openLibrary(
     await page.setViewportSize(size);
     await mockApi(page, true, true, CLIP, APPROVED);
     await page.goto(`/en/library?assets=${ASSET_ID}`);
-    await waitForView(page);
-    await expect(page.locator("#player-play")).toBeVisible();
+    await waitForCloudPlayback(page);
     await expect.poll(() => page.evaluate(() => window.__everydashcam?.state?.active != null)).toBe(true);
 }
 
@@ -45,8 +44,7 @@ async function openPending(
     await page.setViewportSize(size);
     await mockApi(page, true, true, CLIP, PENDING);
     await page.goto(`/en/pending?assets=${ASSET_ID}`);
-    await waitForView(page);
-    await expect(page.locator("#player-play")).toBeVisible();
+    await waitForCloudPlayback(page);
     await expect.poll(() => page.evaluate(() => window.__everydashcam?.state?.active != null)).toBe(true);
 }
 
@@ -148,6 +146,27 @@ test("pending review names the burger after the review list and can approve", as
     await page.locator("#player-export").click();
     await expect(page.locator("#export-trim-bar")).toBeVisible();
     await expect(page.locator("#export-panel-actions")).toBeVisible();
+});
+
+test("short landscape pending approve keeps trim and save reachable", async ({ page }) => {
+    await openPending(page, { width: 844, height: 390 });
+    await page.locator("#player-export").click();
+    await expect(page.locator("#export-trim-bar")).toBeVisible();
+    await expect(page.locator("#export-panel-actions")).toBeVisible();
+    const layout = await boxes(page);
+    stackedWithoutOverlap(layout.video, layout.trim, "pending landscape trim under video");
+    stackedWithoutOverlap(layout.trim, layout.bar, "pending landscape trim above bar");
+});
+
+test("narrow library details stay reachable from the burger", async ({ page }) => {
+    await openLibrary(page, { width: 320, height: 700 });
+    await expect(page.locator("#topbar-burger")).toHaveAttribute("aria-label", "Edit details");
+    await page.locator("#topbar-burger").click();
+    await expect(page.locator("#dashbase-library-detail")).toBeVisible();
+    await expect(page.locator(".dashbase-library-detail-actions .dc-btn--primary")).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(page.locator("#sidebar")).not.toHaveAttribute("data-drawer-open", "true");
+    await expect(page.locator("#player-play")).toBeVisible();
 });
 
 test("at 320 px re-cut and approve stay reachable without the overflow menu", async ({ page }) => {

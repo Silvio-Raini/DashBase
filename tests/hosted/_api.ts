@@ -162,6 +162,14 @@ export async function waitForView(page: Page): Promise<void> {
     await expect(page.locator("html")).not.toHaveClass(/is-loading/);
 }
 
+/** Cloud open keeps the player covered until stream metadata is ready. */
+export async function waitForCloudPlayback(page: Page): Promise<void> {
+    await waitForView(page);
+    // Stream open can wait up to 20s for metadata; the default expect timeout is 10s.
+    await expect(page.locator("#trip-preparation")).toBeHidden({ timeout: 30_000 });
+    await expect(page.locator("#player-play")).toBeVisible();
+}
+
 /** Serves the clip with Range support, matching the API so the player can seek. */
 export async function fulfillVideo(route: Route, clip: string): Promise<void> {
     const size = statSync(clip).size;
