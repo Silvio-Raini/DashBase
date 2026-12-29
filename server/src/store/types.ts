@@ -348,6 +348,7 @@ export interface Store {
         id: string,
         patch: Partial<Pick<CollectionRow, "name" | "visibility">>,
     ): Promise<CollectionRow | null>;
+    deleteCollection(userId: string, id: string): Promise<boolean>;
     listCollectionIdsForAsset(userId: string, assetId: string): Promise<string[]>;
     listCollectionAssetIds(collectionId: string): Promise<string[]>;
     addCollectionAsset(userId: string, collectionId: string, assetId: string): Promise<boolean>;

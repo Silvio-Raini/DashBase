@@ -4,8 +4,10 @@ import { channelLabel, countLabel, ct, formatBytes } from "./copy.js";
 import { button, buttonLink, el, ICONS, iconAction, lucide, text } from "./elements.js";
 import { pageEmpty } from "./page-empty.js";
 import {
+    askDeletePlaylist,
     askPlaylistName,
     createPlaylist,
+    deletePlaylist,
     listPlaylists,
     type Playlist,
     type PlaylistVisibility,
@@ -228,9 +230,29 @@ function playlistHead(
         });
     });
     rename.dataset.focusKey = "rename";
+    const removePlaylist = button(ct("deletePlaylist"), () => {
+        void askDeletePlaylist(playlist.name).then(async (confirmed) => {
+            if (!confirmed) return;
+            try {
+                await deletePlaylist(playlist.id);
+                const remaining = sortPlaylists(await listPlaylists());
+                const next = remaining[0];
+                if (readSetting(LAST_KEY) === playlist.id) {
+                    if (next) writeSetting(LAST_KEY, next.id);
+                    else clearSetting(LAST_KEY);
+                }
+                const hash = next ? playlistHash(next.id) : "#/playlists";
+                if (location.hash === hash) host.refresh();
+                else location.hash = hash;
+            } catch {
+                status.textContent = ct("error");
+            }
+        });
+    });
+    removePlaylist.dataset.focusKey = "delete";
 
     const actions = el("div", "playlist-actions");
-    actions.append(...visibilityControls(playlist, nav, status), rename, status);
+    actions.append(...visibilityControls(playlist, nav, status), rename, removePlaylist, status);
     const copy = el("div", "playlist-head-copy");
     copy.append(el("p", "playlist-kind", ct("playlistKind")), name, text("p", facts.join(" · ")), actions);
     head.append(cover(assets), copy);
@@ -431,5 +453,13 @@ function writeSetting(key: string, value: string): void {
         localStorage.setItem(key, value);
     } catch {
         // Private windows can refuse storage; the page then uses its defaults.
+    }
+}
+
+function clearSetting(key: string): void {
+    try {
+        localStorage.removeItem(key);
+    } catch {
+        // Same storage limits as writeSetting.
     }
 }

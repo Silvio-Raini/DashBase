@@ -546,6 +546,11 @@ export function registerLibrary(app: Hono, deps: Deps): void {
         if (!updated) return jsonError(c, 404, "not_found");
         return c.json({ collection: updated });
     });
+    app.delete("/api/collections/:id", async (c) => {
+        const ok = await deps.store.deleteCollection(userId(c), c.req.param("id"));
+        if (!ok) return jsonError(c, 404, "not_found");
+        return c.json({ ok: true });
+    });
     app.post("/api/collections/:id/assets", async (c) => {
         const assetId = stringField(await readBody(c), "assetId");
         const ok = await deps.store.addCollectionAsset(userId(c), c.req.param("id"), assetId);
