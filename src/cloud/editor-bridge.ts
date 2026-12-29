@@ -8,7 +8,8 @@ import {
     setCloudPlaybackWindow,
 } from "../ui/cloud-approve.js";
 import { openCloudTrip } from "../ui/cloud-trip-open.js";
-import { activePlayer, dom, forEachVideoSlot } from "../ui/dom.js";
+import { setCloudPosterSaver } from "../ui/cloud-poster.js";
+import { activePlayer, channelPlayers, dom, forEachVideoSlot } from "../ui/dom.js";
 import {
     exportPanelState,
     notifyExportStateChanged,
@@ -22,14 +23,22 @@ import { activeTrip, state } from "../ui/state.js";
 import { hideTripPreparation, showTripPreparation, updateTripPreparationProgress } from "../ui/trip-preparation.js";
 import { syncTopbarDrawerLabel } from "../ui/mobile-drawer.js";
 import { isRemoteSource, remoteSourceUrl, sourceByteSize } from "../remote-source.js";
-import { tripAllCandidates, type VideoCandidate } from "../trips.js";
+import { frameChannels, tripAllCandidates, type VideoCandidate } from "../trips.js";
+import { videoAttachedFile } from "../ui/player-video-src.js";
+import type { Channel } from "../parsers/types.js";
 import type { I18nKey } from "../i18n/keys.js";
 import { createLogger } from "../log.js";
 import { ApiError, api } from "./api.js";
 import { applyCloudEvents } from "./cloud-events.js";
 import { clipTripEvents, hydrateCloudGps } from "./cloud-gps.js";
 import { clearCutPresentation, isCutPresented, presentCloudTrip } from "./cut-presentation.js";
-import { applyCloudPosters, buildCloudSession, canStreamCloudSession, cloudStreamUrl } from "./cloud-session.js";
+import {
+    applyCloudPosters,
+    buildCloudSession,
+    canStreamCloudSession,
+    cloudStreamUrl,
+    refreshCloudPoster,
+} from "./cloud-session.js";
 import { applyCloudMarkers, bindCloudMarkerSync, clearCloudMarkerSync, serializeTripMarkers } from "./cloud-markers.js";
 import { downloadCloudAsset } from "./cloud-opfs.js";
 import { ct } from "./copy.js";
@@ -92,6 +101,7 @@ export function hideCloudEditorChrome(): void {
     clearCloudMarkerSync();
     hidePendingRail();
     hideLibraryDetailRail();
+    setCloudPosterSaver(null);
     syncTopbarDrawerLabel("topbar.trips");
     notifyExportStateChanged();
 }
@@ -121,6 +131,7 @@ export function resetCloudEditor(): void {
     clearCutPresentation();
     setCloudApprove(null);
     setCloudDownload(null);
+    setCloudPosterSaver(null);
     clearPlaybackWindow();
     silenceEditorVideos();
     hideTripPreparation();
@@ -164,6 +175,7 @@ export async function activateCloudEditor(assetIds: string[]): Promise<void> {
     const session = ++editorSession;
     const stillOpen = (): boolean => session === editorSession;
     const status = ensureProductNav();
+    bindCloudPosterSaver();
     if (!sinkReady) {
         sinkReady = true;
         setDashbaseExportSink(async (blob, filename) => {
@@ -741,6 +753,54 @@ async function showOpenedTrip(): Promise<void> {
     const tripIdx = tripIndexFor(openedFile.name, openedFile.size);
     if (tripIdx < 0) return;
     await openCloudTrip(tripIdx);
+}
+
+function bindCloudPosterSaver(): void {
+    setCloudPosterSaver({
+        saveChannel: savePosterForChannel,
+        saveAsset: savePosterForAsset,
+    });
+}
+
+async function savePosterForAsset(assetId: string): Promise<void> {
+    const asset = openedAssets.find((row) => row.id === assetId);
+    if (!asset) throw new Error("asset missing");
+    const channel = channelForFilename(asset.filename);
+    if (!channel) throw new Error("camera missing");
+    await savePosterForChannel(channel);
+}
+
+async function savePosterForChannel(channel: Channel): Promise<void> {
+    const asset = assetPlayingOn(channel);
+    if (!asset) throw new Error("asset missing");
+    const { captureCameraJpeg } = await import("../ui/player-capture.js");
+    const blob = await captureCameraJpeg(channel);
+    if (!blob) throw new Error("frame missing");
+    await api(`/api/assets/${asset.id}/poster`, {
+        method: "PUT",
+        headers: { "content-type": "image/jpeg" },
+        body: blob,
+    });
+    asset.hasPoster = true;
+    refreshCloudPoster(state.trips, asset.id);
+    log.info("poster replaced", { assetId: asset.id, channel, bytes: blob.size });
+}
+
+function assetPlayingOn(channel: Channel): AssetMeta | null {
+    const file = videoAttachedFile.get(channelPlayers[channel]);
+    if (!file) return null;
+    return openedAssets.find((asset) => asset.filename === file.name) ?? null;
+}
+
+function channelForFilename(filename: string): Channel | null {
+    const trip = activeTrip();
+    if (!trip) return null;
+    for (const frame of trip.frames) {
+        for (const channel of frameChannels(frame)) {
+            if (frame.channels[channel]?.file.name === filename) return channel;
+        }
+    }
+    return null;
 }
 
 async function rememberProject(assetIds: string[]): Promise<void> {

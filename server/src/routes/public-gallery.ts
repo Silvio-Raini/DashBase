@@ -72,7 +72,7 @@ async function streamPublicPoster(c: Context, deps: Deps): Promise<Response> {
         headers: {
             "content-type": "image/jpeg",
             "content-length": String(opened.contentLength),
-            "cache-control": "private, max-age=3600",
+            "cache-control": "private, no-cache",
             "x-content-type-options": "nosniff",
             "x-robots-tag": "noindex, nofollow",
         },
