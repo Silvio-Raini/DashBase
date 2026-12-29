@@ -691,6 +691,7 @@ export const jaDict = {
     "export.trim.clear": "Remove cut",
     "export.trim.cleared": "The cut is gone. Everywhere shows the whole recording again.",
     "export.download": "クリップをダウンロード",
+    "export.retrim": "切り直す",
     // TODO i18n:
     "export.saveToLibrary": "Save to library",
     "export.title": "クリップを保存",

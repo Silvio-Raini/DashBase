@@ -681,6 +681,7 @@ export const esDict = {
     "export.trim.clear": "Remove cut",
     "export.trim.cleared": "The cut is gone. Everywhere shows the whole recording again.",
     "export.download": "Descargar clip",
+    "export.retrim": "Volver a recortar",
     // TODO i18n:
     "export.saveToLibrary": "Save to library",
     "export.title": "Guardar clip",

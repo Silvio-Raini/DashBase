@@ -1698,6 +1698,14 @@
                             <!-- Divider before "Save clip" - visually separates player
                                  settings from the "hand the finished clip over" action. -->
                             <span class="player-bar-divider" aria-hidden="true"></span>
+                            <!-- Compact download for an approved library clip. Hidden
+                                 until that recording is open; the neighboring export
+                                 button stays the primary re-cut / approve action. -->
+                            <button id="player-download" class="player-btn" type="button" hidden
+                                    data-i18n-attr="aria-label:export.download,title:export.download"
+                                    aria-label="Download clip" title="Download clip">
+                                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" x2="12" y1="15" y2="3"/></svg>
+                            </button>
                             <!-- The "Export" button - always present, enabled once a
                                  trip is loaded. Hotkey E. Opens the modal with a range of
                                  "whole trip" by default; if a chart-zoom selection

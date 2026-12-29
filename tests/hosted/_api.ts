@@ -77,6 +77,8 @@ export async function mockApi(
                 return json({ assets: [{ id: ASSET_ID }] });
             case `/api/assets/${ASSET_ID}/content`:
                 return fulfillVideo(route, clip);
+            case `/api/assets/${ASSET_ID}/trim`:
+                return json({ asset });
             case `/api/assets/${ASSET_ID}/gps`:
                 return json({ points: options.gpsPoints ?? [] });
             case "/api/projects":

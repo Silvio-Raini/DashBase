@@ -1,8 +1,10 @@
 import { applyRegroup } from "../ui/apply-regroup.js";
 import {
     type CloudApproveRequest,
+    cloudDownloadIntent,
     setCloudApprove,
     setCloudDownload,
+    setCloudDownloadIntent,
     setCloudPlaybackWindow,
 } from "../ui/cloud-approve.js";
 import { openCloudTrip } from "../ui/cloud-trip-open.js";
@@ -376,10 +378,14 @@ async function refreshPresentedPlayback(): Promise<void> {
     } finally {
         presentingCut = false;
     }
+    // Trim handles follow the stored cut on the original timeline. Notify only
+    // while export is open so library playback is not restarted.
+    if (state.exportModeOpen) notifyExportStateChanged();
 }
 
 function bindDownload(asset: AssetMeta): void {
     const cut = assetCut(asset);
+    const keepDownload = cloudDownloadIntent();
     setCloudDownload(
         {
             original: () => {
@@ -390,6 +396,7 @@ function bindDownload(asset: AssetMeta): void {
         },
         downloadModeRequested(),
     );
+    setCloudDownloadIntent(downloadRequested() || keepDownload);
     if (downloadRequested()) openExportMode();
 }
 

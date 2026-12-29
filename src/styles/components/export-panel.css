@@ -449,8 +449,8 @@ fieldset.export-panel__group {
 }
 
 /* The [hidden] override is required because display:flex would otherwise win
-   the specificity tie against the UA [hidden]{display:none}. Approve hides the
-   download Original/Custom switch with this attribute. */
+   the specificity tie against the UA [hidden]{display:none}. Approve and re-cut
+   hide the download Original/Custom switch with this attribute. */
 .export-panel__segmented[hidden] {
     display: none;
 }

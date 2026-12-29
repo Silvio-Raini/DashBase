@@ -681,6 +681,7 @@ export const frDict = {
     "export.trim.clear": "Remove cut",
     "export.trim.cleared": "The cut is gone. Everywhere shows the whole recording again.",
     "export.download": "Télécharger l’extrait",
+    "export.retrim": "Recouper",
     // TODO i18n:
     "export.saveToLibrary": "Save to library",
     "export.title": "Enregistrer l'extrait",
