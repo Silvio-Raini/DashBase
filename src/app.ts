@@ -117,7 +117,7 @@ import { loadMaplibre } from "./ui/viewer-map-registry.js";
 import { holdTripPreviews, prewarmPreview, schedulePopulateTripPreviews } from "./ui/trip-preview.js";
 import { initMobileDrawer } from "./ui/mobile-drawer.js";
 import { registerRegroupAppliedListener } from "./ui/apply-regroup.js";
-import { setCloudTripOpener } from "./ui/cloud-trip-open.js";
+import { setCloudTripOpener, setCloudTripSeeker } from "./ui/cloud-trip-open.js";
 import {
     applyComposition,
     getTripCurrentTime,
@@ -572,6 +572,10 @@ function openTripFromList(tripIdx: number): Promise<void> {
 }
 
 setCloudTripOpener(openTripFromList);
+setCloudTripSeeker((contentSec) => {
+    if (!state.active) return;
+    openTripAtContentSec(state.active.trip, contentSec);
+});
 
 initSidebar({
     onEditTripMeta: openTripMetaModal,

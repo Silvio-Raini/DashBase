@@ -743,6 +743,13 @@ function syncCloudPanel(purpose: PanelPurpose, simple: boolean): void {
     if (fallbackWarnEl && simple) fallbackWarnEl.hidden = true;
     const title = document.getElementById("export-panel-title");
     if (title) title.textContent = t(cloudPanelTitleKey());
+    if (dom.exportPanel) {
+        if (purpose === "export") delete dom.exportPanel.dataset.purpose;
+        else dom.exportPanel.dataset.purpose = purpose;
+    }
+    // Approve already has the header close; a second Close in the form duplicates it.
+    const cancel = document.getElementById("export-panel-cancel-btn");
+    if (cancel) cancel.hidden = purpose === "approve";
 }
 
 /** Applies the current output kind to the DOM: hides every video control in gpx
