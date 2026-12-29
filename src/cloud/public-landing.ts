@@ -2,6 +2,7 @@ import { ApiError, api } from "./api.js";
 import { ct } from "./copy.js";
 import { appHref, navigate } from "./navigation.js";
 import { pageEmpty } from "./page-empty.js";
+import { createPublicPlayer } from "./public-player.js";
 import "./public-landing.css";
 
 interface PublicVideo {
@@ -114,15 +115,15 @@ async function renderVideo(root: HTMLElement, id: string, token: number): Promis
         page.append(backLink());
         page.append(text("h1", data.video.title));
         if (data.video.description) page.append(text("p", data.video.description));
-        const video = document.createElement("video");
-        video.className = "public-player";
-        video.controls = true;
-        video.playsInline = true;
-        video.preload = "metadata";
-        if (data.video.hasPoster) video.poster = `/api/public/videos/${id}/poster`;
-        video.src = `/api/public/videos/${id}/content`;
-        limitPlayback(video, data.video.trimStartSec, data.video.trimEndSec);
-        page.append(video);
+        page.append(
+            createPublicPlayer({
+                src: `/api/public/videos/${id}/content`,
+                poster: data.video.hasPoster ? `/api/public/videos/${id}/poster` : undefined,
+                durationSec: data.video.durationSec,
+                trimStartSec: data.video.trimStartSec,
+                trimEndSec: data.video.trimEndSec,
+            }),
+        );
         const download = el("button", "dc-btn dc-btn--secondary", ct("download")) as HTMLButtonElement;
         download.type = "button";
         download.addEventListener("click", () => openDownloadChoice(data.video));
@@ -171,24 +172,6 @@ function videoGrid(videos: PublicVideo[]): HTMLElement {
         grid.append(card);
     }
     return grid;
-}
-
-function limitPlayback(
-    video: HTMLVideoElement,
-    start: number | null | undefined,
-    end: number | null | undefined,
-): void {
-    if (start == null || end == null || end - start < 0.2) return;
-    const clamp = (): void => {
-        if (video.currentTime < start - 0.05) video.currentTime = start;
-        if (video.currentTime > end) {
-            video.currentTime = end;
-            video.pause();
-        }
-    };
-    video.addEventListener("loadedmetadata", clamp);
-    video.addEventListener("timeupdate", clamp);
-    video.addEventListener("seeked", clamp);
 }
 
 function openDownloadChoice(video: PublicVideo): void {

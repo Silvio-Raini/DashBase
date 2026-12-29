@@ -5,7 +5,15 @@ import { createAccountPanel } from "./account-panel.js";
 import { ApiError, api } from "./api.js";
 import { type Asset, formatDuration, formatRecordedAt, libraryTitle, recordingDate } from "./asset-display.js";
 import { libraryRouteTracks, visibleDurationSec } from "./visible-cut.js";
-import { channelLabel, cloudLang, countLabel, ct, formatBytes } from "./copy.js";
+import {
+    channelLabel,
+    cloudLang,
+    ct,
+    formatBytes,
+    formatDashboardDuration,
+    formatDistanceKm,
+    formatGigabytes,
+} from "./copy.js";
 import { button, buttonLink, el, ICONS, iconAction, lucide, text } from "./elements.js";
 import { closeRouteMap, openRouteMap } from "./route-map.js";
 import {
@@ -19,6 +27,7 @@ import {
 import { pageEmpty } from "./page-empty.js";
 import { appHref, installNavigation, navigate } from "./navigation.js";
 import { playlistsPage } from "./playlists-page.js";
+import { createPublicPlayer } from "./public-player.js";
 import { readRoute } from "./routes.js";
 import { createSignInForm } from "./sign-in.js";
 import { enqueueUploads } from "./upload-tray.js";
@@ -165,14 +174,32 @@ async function pageBody(page: string, params: URLSearchParams): Promise<HTMLElem
     return dashboardPage();
 }
 
+interface DashboardSummary {
+    videos: number;
+    bytes: number;
+    trips: number;
+    favorites: number;
+    recent: Asset[];
+    uploaded: number;
+    pending: number;
+    processing: number;
+    failed: number;
+    durationSec: number;
+    averageDurationSec: number | null;
+    distanceM: number | null;
+    withGps: number;
+    playlists: number;
+}
+
+interface StatTile {
+    key: string;
+    label: string;
+    value: string;
+    href?: string;
+}
+
 async function dashboardPage(): Promise<HTMLElement> {
-    const summary = await api<{
-        videos: number;
-        bytes: number;
-        trips: number;
-        favorites: number;
-        recent: Asset[];
-    }>("/api/me/summary");
+    const summary = await api<DashboardSummary>("/api/me/summary");
     const notifications = await api<{
         notifications: {
             id: string;
@@ -181,12 +208,62 @@ async function dashboardPage(): Promise<HTMLElement> {
             createdAt: string;
         }[];
     }>("/api/notifications");
-    const page = el("section", "page");
+    const page = el("section", "page dashboard-page");
+    const head = el("div", "workspace-head");
+    const copy = el("div", "");
+    copy.append(text("h1", ct("dashboard")));
+    head.append(copy);
     page.append(
-        workspaceHead(
-            ct("dashboard"),
-            `${countLabel(summary.videos, "videos")} · ${formatBytes(summary.bytes)} · ${countLabel(summary.trips, "tripCount")}`,
-        ),
+        head,
+        statGrid("primary", [
+            { key: "uploaded", label: ct("uploadedVideos"), value: formatDashboardCount(summary.uploaded) },
+            {
+                key: "average-length",
+                label: ct("averageLength"),
+                value: formatDashboardDuration(summary.averageDurationSec),
+            },
+            { key: "storage", label: ct("storageUsed"), value: formatGigabytes(summary.bytes) },
+            {
+                key: "total-duration",
+                label: ct("totalRecordingTime"),
+                value: formatDashboardDuration(summary.durationSec),
+            },
+        ]),
+        statGrid("secondary", [
+            {
+                key: "approved",
+                label: ct("approvedVideos"),
+                value: formatDashboardCount(summary.videos),
+                href: appHref("/library"),
+            },
+            {
+                key: "pending",
+                label: ct("pending"),
+                value: formatDashboardCount(summary.pending),
+                href: appHref("/pending"),
+            },
+            {
+                key: "with-gps",
+                label: ct("withGps"),
+                value: formatDashboardCount(summary.withGps),
+                href: appHref("/map"),
+            },
+            { key: "distance", label: ct("distanceDriven"), value: formatDistanceKm(summary.distanceM) },
+            {
+                key: "playlists",
+                label: ct("collections"),
+                value: formatDashboardCount(summary.playlists),
+                href: appHref("/playlists"),
+            },
+            { key: "processing", label: ct("inProcessing"), value: formatDashboardCount(summary.processing) },
+            {
+                key: "failed",
+                label: ct("failedRecordings"),
+                value: formatDashboardCount(summary.failed),
+                href: appHref("/pending"),
+            },
+        ]),
+        text("h2", ct("recent")),
     );
     if (summary.recent.length > 0) page.append(assetList(summary.recent));
     else page.append(emptyLibrary(buttonLink(appHref("/library"), ct("library"), "primary")));
@@ -201,6 +278,36 @@ async function dashboardPage(): Promise<HTMLElement> {
         page.append(list);
     }
     return page;
+}
+
+function formatDashboardCount(count: number): string {
+    return new Intl.NumberFormat(cloudLang() === "de" ? "de-DE" : "en-GB").format(count);
+}
+
+function statGrid(kind: "primary" | "secondary", tiles: StatTile[]): HTMLElement {
+    const grid = el("div", `stat-grid stat-grid--${kind}`);
+    for (const tile of tiles) grid.append(statTile(tile));
+    return grid;
+}
+
+function statTile(tile: StatTile): HTMLElement {
+    const node = tile.href ? el("a", "stat-tile stat-tile--link") : el("div", "stat-tile");
+    node.dataset.stat = tile.key;
+    if (tile.href && node instanceof HTMLAnchorElement) node.href = tile.href;
+    node.append(el("span", "stat-label", tile.label), statValue(tile.value));
+    return node;
+}
+
+/** Splits a trailing unit so GB and km can sit beside the figure in the muted color. */
+function statValue(formatted: string): HTMLElement {
+    const value = el("span", "stat-value");
+    const match = /^(.*) (GB|km)$/.exec(formatted);
+    if (!match) {
+        value.textContent = formatted;
+        return value;
+    }
+    value.append(document.createTextNode(match[1] ?? ""), el("span", "stat-unit", ` ${match[2]}`));
+    return value;
 }
 
 function emptyLibrary(action: HTMLElement): HTMLElement {
@@ -691,6 +798,7 @@ async function renderShare(token: string): Promise<void> {
                     id: string;
                     filename: string;
                     contentType: string;
+                    durationSec?: number | null;
                     trimStartSec?: number | null;
                     trimEndSec?: number | null;
                 }[];
@@ -702,25 +810,15 @@ async function renderShare(token: string): Promise<void> {
             page.append(text("p", ct("downloadNotProtection")));
             for (const asset of data.share?.assets ?? []) {
                 if (asset.contentType.startsWith("video/")) {
-                    const video = document.createElement("video");
-                    video.controls = true;
-                    video.playsInline = true;
-                    video.src = `/api/public/shares/${encodeURIComponent(token)}/assets/${asset.id}`;
-                    const start = asset.trimStartSec;
-                    const end = asset.trimEndSec;
-                    if (start != null && end != null && end - start >= 0.2) {
-                        const clamp = (): void => {
-                            if (video.currentTime < start - 0.05) video.currentTime = start;
-                            if (video.currentTime > end) {
-                                video.currentTime = end;
-                                video.pause();
-                            }
-                        };
-                        video.addEventListener("loadedmetadata", clamp);
-                        video.addEventListener("timeupdate", clamp);
-                        video.addEventListener("seeked", clamp);
-                    }
-                    page.append(el("h2", "shared-name", asset.filename), video);
+                    page.append(
+                        el("h2", "shared-name", asset.filename),
+                        createPublicPlayer({
+                            src: `/api/public/shares/${encodeURIComponent(token)}/assets/${asset.id}`,
+                            durationSec: asset.durationSec,
+                            trimStartSec: asset.trimStartSec,
+                            trimEndSec: asset.trimEndSec,
+                        }),
+                    );
                 } else {
                     page.append(text("p", asset.filename));
                 }
@@ -854,14 +952,6 @@ function label(caption: string, field: HTMLInputElement): HTMLLabelElement {
     const node = document.createElement("label");
     node.append(text("span", caption), field);
     return node;
-}
-
-function workspaceHead(title: string, detail: string): HTMLElement {
-    const head = el("div", "workspace-head");
-    const copy = el("div", "");
-    copy.append(text("h1", title), text("p", detail));
-    head.append(copy);
-    return head;
 }
 
 function must<T>(value: T | null): T {

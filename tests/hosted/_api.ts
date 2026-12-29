@@ -62,7 +62,7 @@ export async function mockApi(
             case "/api/me/settings":
                 return json({ document: {} });
             case "/api/me/summary":
-                return json({ videos: 0, bytes: 0, trips: 0, favorites: 0, recent: [] });
+                return json(mockSummary(hasClip, asset));
             case "/api/me/passkeys":
                 return json({ rpId: null, userHandle: "", passkeys: [] });
             case "/api/me/sessions":
@@ -100,12 +100,60 @@ export async function mockApi(
     });
 }
 
+/** Empty-account summary, or one ready clip that matches the hosted mock asset. */
+export function mockSummary(
+    hasClip: boolean,
+    asset: {
+        byteSize: number;
+        reviewStatus: "pending" | "approved";
+        hasGps: boolean;
+        durationSec: number | null;
+    },
+): Record<string, unknown> {
+    if (!hasClip) {
+        return {
+            videos: 0,
+            bytes: 0,
+            trips: 0,
+            favorites: 0,
+            recent: [],
+            uploaded: 0,
+            pending: 0,
+            processing: 0,
+            failed: 0,
+            durationSec: 0,
+            averageDurationSec: null,
+            distanceM: null,
+            withGps: 0,
+            playlists: 0,
+        };
+    }
+    const approved = asset.reviewStatus === "approved";
+    const duration = asset.durationSec;
+    return {
+        videos: approved ? 1 : 0,
+        bytes: asset.byteSize,
+        trips: 0,
+        favorites: 0,
+        recent: approved ? [asset] : [],
+        uploaded: 1,
+        pending: approved ? 0 : 1,
+        processing: 0,
+        failed: 0,
+        durationSec: duration ?? 0,
+        averageDurationSec: duration,
+        distanceM: asset.hasGps ? 12_400 : null,
+        withGps: asset.hasGps ? 1 : 0,
+        playlists: 0,
+    };
+}
+
 export async function waitForView(page: Page): Promise<void> {
     await expect(page.locator("html")).not.toHaveClass(/is-loading/);
 }
 
 /** Serves the clip with Range support, matching the API so the player can seek. */
-async function fulfillVideo(route: Route, clip: string): Promise<void> {
+export async function fulfillVideo(route: Route, clip: string): Promise<void> {
     const size = statSync(clip).size;
     const headers = {
         "content-type": "video/mp4",
