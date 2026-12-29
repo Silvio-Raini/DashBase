@@ -28,12 +28,13 @@ export function hidePendingRail(): void {
     currentId = null;
 }
 
-/** Shows every pending recording in the editor sidebar and returns the one to open. */
+/** Shows recordings waiting for review and returns the one to open. */
 export async function showPendingRail(preferred: string | null, nextHooks: RailHooks): Promise<string | null> {
     hooks = nextHooks;
     document.body.classList.add("dashbase-pending");
     const data = await api<{ assets: PendingAsset[] }>("/api/assets?surface=pending");
-    listed = data.assets;
+    // Uploading and processing stay on the upload tray until review can start.
+    listed = data.assets.filter((asset) => asset.status === "ready" || asset.status === "failed");
     const ready = listed.find((asset) => asset.status === "ready");
     // Preferred may be a non-front sibling; map it to the single listed capture row.
     const preferredListed = preferred ? await listedIdForPreferred(preferred, listed) : null;

@@ -257,6 +257,34 @@ describe("cloud API", () => {
         expect(response.status).toBe(200);
     });
 
+    it("lists a pending recording only after processing finishes", async () => {
+        const bag = await readyDeps();
+        const app = createApp(bag);
+        const cookie = await sessionCookie(app);
+        const created = await app.request("/api/uploads", {
+            method: "POST",
+            headers: origin({ cookie }),
+            body: JSON.stringify({ filename: "clip.mp4", contentType: "video/mp4", byteSize: 8 }),
+        });
+        expect(created.status).toBe(200);
+        const upload = (await created.json()) as { uploadId: string; assetId: string };
+        expect(await listIds(app, cookie, "surface=pending")).toEqual([]);
+        await app.request(`/api/uploads/${upload.uploadId}/parts`, {
+            method: "POST",
+            headers: origin({ cookie }),
+            body: JSON.stringify({ partNumber: 1, etag: "etag-1", size: 8 }),
+        });
+        await app.request(`/api/uploads/${upload.uploadId}/complete`, {
+            method: "POST",
+            headers: origin({ cookie }),
+        });
+        const processing = await app.request(`/api/assets/${upload.assetId}`, { headers: origin({ cookie }) });
+        expect(((await processing.json()) as { asset: { status: string } }).asset.status).toBe("processing");
+        expect(await listIds(app, cookie, "surface=pending")).toEqual([]);
+        await bag.store.updateAsset(upload.assetId, { status: "ready", durationSec: 12 }, bag.now().toISOString());
+        expect(await listIds(app, cookie, "surface=pending")).toEqual([upload.assetId]);
+    });
+
     it("approves a stream copy and then deletes the stored objects", async () => {
         const bag = await readyDeps();
         const app = createApp(bag);

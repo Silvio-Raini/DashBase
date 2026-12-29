@@ -406,7 +406,8 @@ class PostgresStore implements Store {
             ${query.surface === "library" ? this.sql`AND ${this.sql.unsafe(LIBRARY_ENTRY)}` : this.sql``}
             ${
                 query.surface === "pending"
-                    ? this.sql`AND a.kind = 'original' AND a.review_status = 'pending'`
+                    ? this
+                          .sql`AND a.kind = 'original' AND a.review_status = 'pending' AND a.status IN ('ready', 'failed')`
                     : this.sql``
             }
             ${
