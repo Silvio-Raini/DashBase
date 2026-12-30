@@ -1,0 +1,334 @@
+import { randomUUID } from "node:crypto";
+import { captureGroupKey, compareChannels } from "./capture-groups.js";
+import type { Deps } from "./deps.js";
+import { acceptUpload, safeFilename } from "./files.js";
+import { channelFromFilename, parseRecordingTimeFromName } from "./recorded-at.js";
+import {
+    type AssetRow,
+    type JobRow,
+    PROCESSING_STEPS,
+    type ProcessingStep,
+    type ProcessingSteps,
+    type ProcessingStepState,
+} from "./store/types.js";
+
+export const INGEST_JOB = "ingest";
+export const GPS_JOB = "gps";
+
+/** How long an announced upload queue holds a capture without a sign of life. */
+export const UPLOAD_BATCH_LEASE_MS = 10 * 60 * 1000;
+
+/** A retry sets `processing` just before it queues the job; leave that gap alone. */
+const ORPHAN_GRACE_MS = 60_000;
+
+const MAX_EXPECTED_FILES = 5000;
+
+const JOB_STEPS: Record<string, ProcessingStep> = { [GPS_JOB]: "gps", playback: "playback", plates: "plates" };
+
+export function stepOfJob(kind: string): ProcessingStep | null {
+    return JOB_STEPS[kind] ?? null;
+}
+
+/** Uploaded recordings stay in `processing` until every step has finished. */
+export function waitsForAllSteps(asset: AssetRow): boolean {
+    return asset.kind === "original" && asset.contentType.startsWith("video/");
+}
+
+/** True while a recording is held back for its processing steps. */
+export function isHeldForProcessing(asset: AssetRow): boolean {
+    return asset.status === "processing" && asset.processingSteps != null;
+}
+
+/** GPS, playback and plate jobs run on ready assets and on held ones past their check. */
+export function canRunFollowUp(asset: AssetRow): boolean {
+    return asset.status === "ready" || (isHeldForProcessing(asset) && asset.error == null);
+}
+
+export function initialSteps(): ProcessingSteps {
+    return Object.fromEntries(PROCESSING_STEPS.map((step) => [step, "waiting"]));
+}
+
+export function isSettled(state: ProcessingStepState | undefined): boolean {
+    return state === "done" || state === "skipped" || state === "failed";
+}
+
+export function failedSteps(asset: AssetRow): ProcessingStep[] {
+    const steps = asset.processingSteps;
+    return steps ? PROCESSING_STEPS.filter((step) => steps[step] === "failed") : [];
+}
+
+export async function markStep(
+    deps: Deps,
+    assetId: string,
+    step: ProcessingStep,
+    state: ProcessingStepState,
+): Promise<void> {
+    await deps.store.setProcessingSteps(assetId, { [step]: state }, "merge");
+}
+
+/** Records that the file check gave up. The capture leaves processing together. */
+export async function markCheckFailed(deps: Deps, assetId: string, error: string): Promise<void> {
+    const steps: ProcessingSteps = Object.fromEntries(PROCESSING_STEPS.map((step) => [step, "skipped"]));
+    await deps.store.updateAsset(assetId, { error }, deps.now().toISOString());
+    await deps.store.setProcessingSteps(assetId, { ...steps, probe: "failed" }, "replace");
+}
+
+export function queuedJob(asset: AssetRow, kind: string, maxAttempts: number, now: string): JobRow {
+    return {
+        id: randomUUID(),
+        userId: asset.userId,
+        assetId: asset.id,
+        kind,
+        status: "queued",
+        attempts: 0,
+        maxAttempts,
+        runAfter: now,
+        lockedAt: null,
+        lockedBy: null,
+        lastError: null,
+        payload: {},
+    };
+}
+
+/** Stores the files still queued in the browser. Names the server would refuse are dropped. */
+export async function announceUploadBatch(
+    deps: Deps,
+    userId: string,
+    batchId: string,
+    expected: unknown,
+): Promise<void> {
+    if (!Array.isArray(expected)) return;
+    const names = new Set<string>();
+    for (const raw of expected.slice(0, MAX_EXPECTED_FILES)) {
+        const name = typeof raw === "string" ? safeFilename(raw) : null;
+        if (name && acceptUpload(name, "application/octet-stream")) names.add(name);
+    }
+    await deps.store.putUploadBatch({
+        userId,
+        batchId,
+        expected: [...names],
+        expiresAt: new Date(deps.now().getTime() + UPLOAD_BATCH_LEASE_MS).toISOString(),
+    });
+}
+
+function clockOf(filename: string): string | null {
+    return parseRecordingTimeFromName(filename)?.toISOString() ?? null;
+}
+
+/** The capture group, also for a camera whose recording time is not stored yet. */
+function groupKey(asset: AssetRow): string {
+    return captureGroupKey(asset.recordedAt ? asset : { ...asset, recordedAt: clockOf(asset.filename) });
+}
+
+function isActive(job: JobRow): boolean {
+    return job.status === "queued" || job.status === "running";
+}
+
+function isVideoName(filename: string): boolean {
+    return acceptUpload(filename, "application/octet-stream")?.startsWith("video/") ?? false;
+}
+
+interface BatchHold {
+    /** Capture groups with a camera still to be uploaded. */
+    groups: Set<string>;
+    /** A GPS file of the batch is still to come or being read. */
+    hasOpenSidecar: boolean;
+}
+
+async function batchHold(deps: Deps, sample: AssetRow, batchId: string): Promise<BatchHold> {
+    const hold: BatchHold = { groups: new Set(), hasOpenSidecar: false };
+    const rows = await deps.store.assetsInBatch(sample.userId, batchId);
+    const arrived = new Set<string>();
+    for (const row of rows) {
+        if (row.status === "uploading") continue;
+        arrived.add(row.filename);
+        if (row.kind === "sidecar" && row.status === "processing") hold.hasOpenSidecar = true;
+    }
+    const batch = await deps.store.getUploadBatch(sample.userId, batchId, deps.now().toISOString());
+    for (const filename of batch?.expected ?? []) {
+        if (arrived.has(filename)) continue;
+        if (!isVideoName(filename)) {
+            hold.hasOpenSidecar = true;
+            continue;
+        }
+        hold.groups.add(groupKey({ ...sample, id: `expected:${filename}`, filename, recordedAt: null, batchId }));
+    }
+    return hold;
+}
+
+interface HeldGroup {
+    key: string;
+    members: AssetRow[];
+    isWaitingForUpload: boolean;
+}
+
+async function heldGroups(deps: Deps, assets: AssetRow[]): Promise<HeldGroup[]> {
+    const groups = new Map<string, HeldGroup>();
+    const holds = new Map<string, BatchHold>();
+    for (const asset of assets) {
+        const key = groupKey(asset);
+        const scoped = `${asset.userId}:${key}`;
+        const group = groups.get(scoped) ?? { key, members: [], isWaitingForUpload: false };
+        group.members.push(asset);
+        groups.set(scoped, group);
+        if (!asset.batchId) continue;
+        const batchKey = `${asset.userId}:${asset.batchId}`;
+        let hold = holds.get(batchKey);
+        if (!hold) {
+            hold = await batchHold(deps, asset, asset.batchId);
+            holds.set(batchKey, hold);
+        }
+        if (hold.hasOpenSidecar || hold.groups.has(key)) group.isWaitingForUpload = true;
+    }
+    return [...groups.values()];
+}
+
+function jobsByAsset(jobs: JobRow[]): Map<string, JobRow[]> {
+    const map = new Map<string, JobRow[]>();
+    for (const job of jobs) {
+        const list = map.get(job.assetId);
+        if (list) list.push(job);
+        else map.set(job.assetId, [job]);
+    }
+    return map;
+}
+
+function latestJob(jobs: JobRow[], kind: string): JobRow | undefined {
+    return jobs.filter((job) => job.kind === kind).at(-1);
+}
+
+/**
+ * Brings stored steps in line with finished jobs. Covers a worker that stopped
+ * between finishing a job and recording its step.
+ */
+function repairedSteps(asset: AssetRow, jobs: JobRow[]): ProcessingSteps {
+    const steps: ProcessingSteps = { ...initialSteps(), ...asset.processingSteps };
+    for (const [kind, step] of Object.entries(JOB_STEPS)) {
+        if (isSettled(steps[step])) continue;
+        const job = latestJob(jobs, kind);
+        if (job?.status === "succeeded") steps[step] = "done";
+        else if (job?.status === "failed") steps[step] = "failed";
+    }
+    return steps;
+}
+
+/**
+ * Releases every capture whose cameras have finished all their steps. Also
+ * restarts recordings left in `processing` without a job. Safe to repeat.
+ */
+export async function settleProcessing(deps: Deps): Promise<void> {
+    const held = (await deps.store.listProcessingAssets()).filter(waitsForAllSteps);
+    if (held.length === 0) return;
+    const jobs = jobsByAsset(await deps.store.listJobsForAssets(held.map((asset) => asset.id)));
+    const now = deps.now().toISOString();
+    const finished = new Set<string>();
+    for (const asset of held) {
+        const own = jobs.get(asset.id) ?? [];
+        if (own.some(isActive)) continue;
+        if (await settleAsset(deps, asset, own, now)) finished.add(asset.id);
+    }
+    if (finished.size === 0) return;
+    for (const group of await heldGroups(deps, held)) {
+        if (group.isWaitingForUpload || !group.members.every((asset) => finished.has(asset.id))) continue;
+        const released = await deps.store.releaseProcessingAssets(
+            group.members.map((asset) => asset.id),
+            now,
+        );
+        for (const asset of released) {
+            await deps.store.insertNotification({
+                id: randomUUID(),
+                userId: asset.userId,
+                kind: asset.status === "failed" ? "asset.failed" : "asset.ready",
+                payload:
+                    asset.status === "failed" ? { assetId: asset.id } : { assetId: asset.id, filename: asset.filename },
+                readAt: null,
+                createdAt: now,
+            });
+        }
+    }
+}
+
+/** True when an asset without active jobs has nothing left to do. */
+async function settleAsset(deps: Deps, asset: AssetRow, jobs: JobRow[], now: string): Promise<boolean> {
+    if (asset.processingSteps && asset.error != null) return true;
+    const check = latestJob(jobs, INGEST_JOB);
+    const isOrphan = Date.parse(now) - Date.parse(asset.updatedAt) >= ORPHAN_GRACE_MS;
+    if (check?.status === "failed") {
+        if (!isOrphan) return false;
+        await markCheckFailed(deps, asset.id, check.lastError ?? "processing failed");
+        return true;
+    }
+    if (!asset.processingSteps || check?.status !== "succeeded") {
+        if (isOrphan) await deps.store.enqueueJob(queuedJob(asset, INGEST_JOB, 5, now));
+        return false;
+    }
+    const steps = repairedSteps(asset, jobs);
+    if (!PROCESSING_STEPS.every((step) => isSettled(steps[step]))) {
+        // The check finished without queuing a step; running it again fills the gap.
+        await deps.store.enqueueJob(queuedJob(asset, INGEST_JOB, 5, now));
+        return false;
+    }
+    const before = asset.processingSteps;
+    if (PROCESSING_STEPS.some((step) => before[step] !== steps[step])) {
+        await deps.store.setProcessingSteps(asset.id, steps, "replace");
+    }
+    return true;
+}
+
+export interface ProcessingView {
+    id: string;
+    filename: string;
+    byteSize: number;
+    status: AssetRow["status"];
+    channel: string | null;
+    /** Shared by the cameras of one capture. */
+    group: string;
+    /** What a finished camera still waits for. */
+    waitingFor: "cameras" | "upload" | null;
+    steps: { step: ProcessingStep; state: ProcessingStepState }[];
+}
+
+function viewOf(asset: AssetRow, waitingFor: ProcessingView["waitingFor"]): ProcessingView {
+    const stored = asset.processingSteps ?? (asset.status === "processing" ? initialSteps() : null);
+    return {
+        id: asset.id,
+        filename: asset.filename,
+        byteSize: asset.byteSize,
+        status: asset.status,
+        channel: asset.channel ?? channelFromFilename(asset.filename),
+        group: groupKey(asset),
+        waitingFor,
+        steps: stored ? PROCESSING_STEPS.map((step) => ({ step, state: stored[step] ?? "waiting" })) : [],
+    };
+}
+
+function isOwnWorkDone(asset: AssetRow): boolean {
+    const steps = asset.processingSteps;
+    return steps != null && PROCESSING_STEPS.every((step) => isSettled(steps[step]));
+}
+
+/** Held recordings of one account, plus the requested ones that have finished since. */
+export async function listProcessing(deps: Deps, userId: string, ids: string[]): Promise<ProcessingView[]> {
+    const held = (await deps.store.listProcessingAssets(userId)).filter(waitsForAllSteps);
+    const views: ProcessingView[] = [];
+    for (const group of await heldGroups(deps, held)) {
+        for (const asset of group.members.sort(compareChannels)) {
+            const waitingFor = !isOwnWorkDone(asset)
+                ? null
+                : group.members.some((member) => !isOwnWorkDone(member))
+                  ? "cameras"
+                  : group.isWaitingForUpload
+                    ? "upload"
+                    : null;
+            views.push(viewOf(asset, waitingFor));
+        }
+    }
+    const seen = new Set(held.map((asset) => asset.id));
+    for (const id of ids) {
+        if (seen.has(id)) continue;
+        seen.add(id);
+        const asset = await deps.store.getAsset(userId, id);
+        if (asset) views.push(viewOf(asset, null));
+    }
+    return views;
+}

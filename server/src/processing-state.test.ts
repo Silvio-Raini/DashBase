@@ -1,0 +1,410 @@
+import { randomUUID } from "node:crypto";
+import { mkdtemp, readFile, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { createApp } from "./app.js";
+import type { Deps } from "./deps.js";
+import { DEV_COOKIE_SECRET, type Env } from "./env.js";
+import { resetRateLimits } from "./http.js";
+import { backfillPlates, runDueJobs } from "./jobs.js";
+import type { AutomaticPlateReading, PlateReader } from "./plates/types.js";
+import { type ProcessingView, queuedJob, UPLOAD_BATCH_LEASE_MS } from "./processing-state.js";
+import { createFsStorage } from "./storage/fs.js";
+import { createStoragePathConfig } from "./storage-path.js";
+import { createMemoryStore } from "./store/memory.js";
+
+const FIXTURES = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../tests/testdata");
+const CLIP = path.join(FIXTURES, "no-gps-h264/clip-no-gps.mp4");
+const HEAVY_CLIP = path.join(FIXTURES, "dashcam-viewer-corpus/MOV_0581.mp4");
+const BATCH = "11111111-1111-4111-8111-111111111111";
+const FRONT = "2026_0601_120000_F.MP4";
+const REAR = "2026_0601_120000_R.MP4";
+const GPX = Buffer.from(
+    `<gpx><trkseg><trkpt lon="13.4" lat="52.5"><time>2026-06-01T12:00:00Z</time></trkpt><trkpt lat="52.6" lon="13.5"><time>2026-06-01T12:00:02Z</time></trkpt></trkseg></gpx>`,
+);
+const READING: AutomaticPlateReading = {
+    number: "B AB 1234",
+    country: "DE",
+    city: "Berlin",
+    confidence: 0.91,
+    startSec: 0.5,
+    endSec: 1.5,
+    boxX: 210,
+    boxY: 225,
+    boxW: 230,
+    boxH: 60,
+};
+
+interface Harness {
+    deps: Deps;
+    owner: string;
+    advance(ms: number): void;
+    call(method: string, route: string, body?: unknown): Promise<Response>;
+    upload(filename: string, bytes: Uint8Array, options?: UploadOptions): Promise<string>;
+    pending(): Promise<{ id: string; status: string; failedSteps: string[] }[]>;
+    processing(ids?: string[]): Promise<ProcessingView[]>;
+    status(id: string): Promise<string | undefined>;
+    drain(): Promise<void>;
+}
+
+interface UploadOptions {
+    kind?: "original" | "sidecar";
+    batchId?: string;
+    expected?: string[];
+}
+
+// Every case runs ffmpeg and the GPS extractors on real files.
+vi.setConfig({ testTimeout: 30_000 });
+
+const dirs: string[] = [];
+
+beforeEach(() => resetRateLimits());
+afterEach(async () => {
+    for (const dir of dirs.splice(0)) await rm(dir, { recursive: true, force: true });
+});
+
+async function harness(reader: PlateReader["readOriginal"] = async () => []): Promise<Harness> {
+    const dir = await mkdtemp(path.join(tmpdir(), "dashbase-processing-"));
+    dirs.push(dir);
+    const env: Env = {
+        databaseUrl: "postgres://unused",
+        publicOrigin: "http://localhost:5173",
+        cookieSecret: DEV_COOKIE_SECRET,
+        cookieSecure: false,
+        sessionTtlSec: 24 * 3600,
+        maxUploadBytes: 8 * 1024 * 1024,
+        trustProxy: false,
+        s3Endpoint: "http://127.0.0.1:9000",
+        s3Region: "us-east-1",
+        s3Bucket: "dashbase",
+        s3AccessKey: "key",
+        s3SecretKey: "secret",
+        port: 8787,
+        worker: false,
+        staticDir: null,
+        dataDir: dir,
+    };
+    let now = Date.parse("2026-06-01T12:00:00.000Z");
+    const deps: Deps = {
+        env,
+        store: createMemoryStore(),
+        storage: createFsStorage(async () => dir),
+        storagePath: createStoragePathConfig({
+            load: async () => dir,
+            save: async () => {},
+            validate: async () => {},
+            seedDefault: true,
+            defaultPath: () => dir,
+        }),
+        now: () => new Date(now),
+        plates: { readOriginal: reader },
+    };
+    const app = createApp(deps);
+    let cookie = "";
+    const call = async (method: string, route: string, body?: unknown): Promise<Response> =>
+        app.request(route, {
+            method,
+            headers: { origin: env.publicOrigin, cookie, "content-type": "application/json" },
+            body: body === undefined ? undefined : JSON.stringify(body),
+        });
+    const setup = await call("POST", "/api/setup", {
+        email: "admin@example.com",
+        username: "operator",
+        password: "long-password",
+    });
+    cookie = (setup.headers.get("set-cookie") ?? "").split(";")[0] ?? "";
+    const owner = (await deps.store.findOperator())!.id;
+    const advance = (ms: number): void => {
+        now += ms;
+    };
+    return {
+        deps,
+        owner,
+        advance,
+        call,
+        async upload(filename, bytes, options = {}) {
+            advance(1000);
+            const { kind = "original", batchId, expected } = options;
+            const created = await call("POST", "/api/uploads", {
+                filename,
+                byteSize: bytes.byteLength,
+                kind,
+                batchId,
+            });
+            const { uploadId, assetId } = (await created.json()) as { uploadId: string; assetId: string };
+            const put = await app.request(`/api/uploads/${uploadId}/part-data/1`, {
+                method: "PUT",
+                headers: { origin: env.publicOrigin, cookie },
+                body: Buffer.from(bytes),
+            });
+            const { etag } = (await put.json()) as { etag: string };
+            await call("POST", `/api/uploads/${uploadId}/parts`, { partNumber: 1, etag, size: bytes.byteLength });
+            const done = await call("POST", `/api/uploads/${uploadId}/complete`, { batchId, expected });
+            expect(done.status).toBe(200);
+            return assetId;
+        },
+        async pending() {
+            return ((await (await call("GET", "/api/assets?surface=pending")).json()) as { assets: [] }).assets;
+        },
+        async processing(ids = []) {
+            const response = await call("GET", `/api/processing?ids=${ids.join(",")}`);
+            return ((await response.json()) as { assets: ProcessingView[] }).assets;
+        },
+        async status(id) {
+            return (await deps.store.getAssetById(id))?.status;
+        },
+        async drain() {
+            for (let i = 0; i < 40; i += 1) {
+                if ((await runDueJobs(deps, 1)) > 0) continue;
+                advance(20_000);
+                if ((await runDueJobs(deps, 1)) === 0) return;
+            }
+            throw new Error("jobs did not drain");
+        },
+    };
+}
+
+/** The same playable clip with a distinct hash. */
+async function clip(tag = 0): Promise<Buffer> {
+    return Buffer.concat([await readFile(CLIP), Buffer.from([0, 0, 0, 9, 0x66, 0x72, 0x65, 0x65, tag])]);
+}
+
+function states(view: ProcessingView | undefined): Record<string, string> {
+    return Object.fromEntries((view?.steps ?? []).map(({ step, state }) => [step, state]));
+}
+
+describe("processing before review", () => {
+    it("lists a recording as pending only after GPS and plates have finished", async () => {
+        let seenDuringPlates: string | undefined;
+        const h = await harness(async () => {
+            seenDuringPlates = states((await h.processing())[0]).plates;
+            return [READING];
+        });
+        const id = await h.upload("clip.mp4", await clip());
+        expect(states((await h.processing())[0])).toEqual({
+            probe: "waiting",
+            poster: "waiting",
+            gps: "waiting",
+            playback: "waiting",
+            plates: "waiting",
+        });
+
+        await runDueJobs(h.deps, 1);
+        expect(states((await h.processing())[0])).toEqual({
+            probe: "done",
+            poster: "done",
+            gps: "waiting",
+            playback: "skipped",
+            plates: "waiting",
+        });
+        expect(await h.pending()).toEqual([]);
+
+        await runDueJobs(h.deps, 1);
+        expect(states((await h.processing())[0]).gps, "no GPS counts as finished").toBe("skipped");
+        expect(await h.pending()).toEqual([]);
+        expect(await h.deps.store.listNotifications(h.owner)).toEqual([]);
+        expect((await h.call("POST", `/api/assets/${id}/approve`, { description: "x" })).status).toBe(409);
+
+        await runDueJobs(h.deps, 1);
+        expect(seenDuringPlates).toBe("running");
+        expect((await h.pending()).map((asset) => asset.id)).toEqual([id]);
+        expect(await h.processing()).toEqual([]);
+        expect(states((await h.processing([id]))[0]).plates).toBe("done");
+        expect(await h.deps.store.listPlateReadings(h.owner, id)).toHaveLength(1);
+        expect((await h.deps.store.listNotifications(h.owner)).map((row) => row.kind)).toEqual(["asset.ready"]);
+    });
+
+    it("waits for the playback copy of a heavy recording", async () => {
+        const h = await harness();
+        const id = await h.upload("heavy.mp4", await readFile(HEAVY_CLIP));
+        await runDueJobs(h.deps, 2);
+        expect(states((await h.processing())[0]).playback).toBe("waiting");
+        await runDueJobs(h.deps, 1);
+        expect(states((await h.processing())[0]).playback).toBe("done");
+        expect(await h.status(id)).toBe("processing");
+        await h.drain();
+        expect(await h.status(id)).toBe("ready");
+    }, 60_000);
+
+    it("releases a recording after a step fails for good and names that step", async () => {
+        let reads = 0;
+        const h = await harness(async () => {
+            reads += 1;
+            throw new Error("boom");
+        });
+        const id = await h.upload("clip.mp4", await clip());
+        await runDueJobs(h.deps, 3);
+        expect(states((await h.processing())[0]).plates).toBe("retrying");
+        expect(await h.pending()).toEqual([]);
+        await h.drain();
+        expect(reads).toBe(3);
+        expect(await h.pending()).toMatchObject([{ id, status: "ready", failedSteps: ["plates"] }]);
+        expect(states((await h.processing([id]))[0]).plates).toBe("failed");
+    });
+
+    it("retries GPS and releases the recording when it keeps failing", async () => {
+        const h = await harness();
+        const id = await h.upload("clip.mp4", await clip());
+        await runDueJobs(h.deps, 1);
+        let tries = 0;
+        h.deps.store.upsertGpsSummary = async () => {
+            tries += 1;
+            throw new Error("write failed");
+        };
+        await h.drain();
+        expect(tries).toBe(3);
+        expect(await h.pending()).toMatchObject([{ id, status: "ready", failedSteps: ["gps"] }]);
+    });
+
+    it("releases the cameras of one capture together", async () => {
+        const h = await harness(async () => [READING]);
+        const rear = await h.upload(REAR, await clip(1));
+        const front = await h.upload(FRONT, await clip(2));
+        const other = await h.upload("other.mp4", await clip(3));
+        await runDueJobs(h.deps, 7);
+        expect(await h.status(rear)).toBe("processing");
+        const views = await h.processing();
+        expect(views.find((view) => view.id === rear)?.waitingFor).toBe("cameras");
+        expect(views.find((view) => view.id === rear)?.group).toBe(views.find((view) => view.id === front)?.group);
+        expect(await h.pending()).toEqual([]);
+        const plates = (await (await h.call("GET", "/api/plates")).json()) as { plates: unknown[] };
+        expect(plates.plates, "plates of held recordings stay hidden").toEqual([]);
+
+        await runDueJobs(h.deps, 1);
+        expect([await h.status(front), await h.status(rear)]).toEqual(["ready", "ready"]);
+        expect(await h.status(other)).toBe("processing");
+        expect((await h.pending()).map((asset) => asset.id)).toEqual([front]);
+    });
+
+    it("waits for a camera the browser still has queued", async () => {
+        const h = await harness();
+        const front = await h.upload(FRONT, await clip(1), { batchId: BATCH, expected: [REAR, "notes.exe"] });
+        const other = await h.upload("other.mp4", await clip(2), { batchId: BATCH, expected: [REAR] });
+        await h.drain();
+        expect(await h.status(other), "an unrelated recording is not held").toBe("ready");
+        expect(await h.status(front)).toBe("processing");
+        expect((await h.processing())[0]?.waitingFor).toBe("upload");
+        const rear = await h.upload(REAR, await clip(3), { batchId: BATCH, expected: [] });
+        await runDueJobs(h.deps, 1);
+        expect(await h.status(front)).toBe("processing");
+        await h.drain();
+        expect([await h.status(front), await h.status(rear)]).toEqual(["ready", "ready"]);
+    });
+
+    it("stops waiting when the queue ends or goes silent", async () => {
+        const h = await harness();
+        const first = await h.upload(FRONT, await clip(1), { batchId: BATCH, expected: [REAR] });
+        await h.drain();
+        expect(await h.status(first)).toBe("processing");
+        expect((await h.call("PUT", `/api/upload-batches/${BATCH}`, { expected: [] })).status).toBe(200);
+        await runDueJobs(h.deps, 1);
+        expect(await h.status(first)).toBe("ready");
+
+        const second = await h.upload("20260601_130000_F.mp4", await clip(2), {
+            batchId: BATCH,
+            expected: ["20260601_130000_R.mp4"],
+        });
+        await h.drain();
+        expect(await h.status(second)).toBe("processing");
+        h.advance(UPLOAD_BATCH_LEASE_MS);
+        await runDueJobs(h.deps, 1);
+        expect(await h.status(second)).toBe("ready");
+    });
+
+    it("reads a GPS file that arrives after its recording", async () => {
+        const h = await harness();
+        const id = await h.upload("clip.mp4", await clip(), { batchId: BATCH, expected: ["track.gpx"] });
+        await h.drain();
+        expect(states((await h.processing())[0]).gps).toBe("skipped");
+        await h.upload("track.gpx", GPX, { kind: "sidecar", batchId: BATCH, expected: [] });
+        await h.drain();
+        expect(await h.status(id)).toBe("ready");
+        expect(states((await h.processing([id]))[0]).gps).toBe("done");
+    });
+
+    it("holds a failed camera with its group and processes it again on retry", async () => {
+        const h = await harness();
+        const rear = await h.upload(REAR, await clip(2), { batchId: BATCH, expected: [FRONT] });
+        const key = (await h.deps.store.getAssetById(rear))!.storageKey;
+        await h.deps.storage.delete(key);
+        await h.drain();
+        expect(states((await h.processing())[0]).probe).toBe("failed");
+        expect(await h.status(rear)).toBe("processing");
+        expect(await h.pending()).toEqual([]);
+
+        const front = await h.upload(FRONT, await clip(1), { batchId: BATCH, expected: [] });
+        await h.drain();
+        expect([await h.status(front), await h.status(rear)]).toEqual(["ready", "failed"]);
+
+        await h.deps.storage.put(key, await clip(2), "video/mp4");
+        expect((await h.call("POST", `/api/assets/${rear}/retry`, {})).status).toBe(200);
+        await h.drain();
+        expect(await h.status(rear)).toBe("ready");
+        expect(states((await h.processing([rear]))[0]).plates).toBe("done");
+    });
+});
+
+describe("recordings from before tracked steps", () => {
+    async function stored(h: Harness, filename: string, status: "processing" | "ready", tag: number) {
+        const id = randomUUID();
+        const bytes = await clip(tag);
+        const at = h.deps.now().toISOString();
+        await h.deps.storage.put(id, bytes, "video/mp4");
+        await h.deps.store.insertAsset({
+            id,
+            userId: h.owner,
+            filename,
+            contentType: "video/mp4",
+            byteSize: bytes.byteLength,
+            storageKey: id,
+            kind: "original",
+            createdAt: at,
+        });
+        await h.deps.store.updateAsset(id, { status }, at);
+        return (await h.deps.store.getAssetById(id))!;
+    }
+
+    it("leaves pending and approved recordings in place while they are read again", async () => {
+        const h = await harness();
+        const pending = await stored(h, FRONT, "ready", 1);
+        const approved = await stored(h, "approved.mp4", "ready", 2);
+        await h.deps.store.updateAsset(approved.id, { reviewStatus: "approved" }, h.deps.now().toISOString());
+        await h.deps.store.enqueueJob(queuedJob(pending, "ingest", 5, h.deps.now().toISOString()));
+        await backfillPlates(h.deps);
+        const rear = await h.upload(REAR, await clip(3));
+        await runDueJobs(h.deps, 2);
+        expect((await h.pending()).map((asset) => asset.id)).toEqual([pending.id]);
+        expect((await h.processing()).map((view) => view.id)).toEqual([rear]);
+
+        // The new upload's plate read goes before the backfill of older recordings.
+        await runDueJobs(h.deps, 2);
+        expect(await h.status(rear)).toBe("ready");
+        await h.drain();
+        expect(await h.deps.store.getAssetById(approved.id)).toMatchObject({
+            status: "ready",
+            reviewStatus: "approved",
+        });
+        expect((await h.pending())[0]?.failedSteps).toEqual([]);
+    });
+
+    it("finishes recordings stuck in processing", async () => {
+        const h = await harness();
+        const at = h.deps.now().toISOString();
+        const queued = await stored(h, "queued.mp4", "processing", 1);
+        await h.deps.store.enqueueJob(queuedJob(queued, "ingest", 5, at));
+        const orphan = await stored(h, "orphan.mp4", "processing", 2);
+        const broken = await stored(h, "broken.mp4", "processing", 3);
+        await h.deps.store.enqueueJob({ ...queuedJob(broken, "ingest", 5, at), status: "failed", lastError: "x" });
+        const crashing = await stored(h, "crashing.mp4", "processing", 4);
+        await h.deps.store.enqueueJob({ ...queuedJob(crashing, "ingest", 5, at), attempts: 5 });
+        h.advance(120_000);
+        await h.drain();
+        expect(await h.status(queued.id)).toBe("ready");
+        expect(await h.status(orphan.id)).toBe("ready");
+        expect(await h.status(broken.id)).toBe("failed");
+        expect(await h.status(crashing.id)).toBe("failed");
+        expect(states((await h.processing([orphan.id]))[0]).plates).toBe("done");
+    });
+});

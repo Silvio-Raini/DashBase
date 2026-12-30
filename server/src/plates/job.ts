@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import type { Deps } from "../deps.js";
+import { canRunFollowUp } from "../processing-state.js";
 import type { AssetRow, JobRow } from "../store/types.js";
 import { localPlateReader } from "./read.js";
 import { PLATES_JOB, PLATES_VERSION } from "./types.js";
@@ -34,7 +35,7 @@ export async function backfillPlates(deps: Deps): Promise<void> {
 export async function platesJob(deps: Deps, job: JobRow): Promise<void> {
     const asset = await deps.store.getAssetById(job.assetId);
     if (asset == null) return;
-    if (asset.status !== "ready" || !asset.contentType.startsWith("video/")) return;
+    if (!canRunFollowUp(asset) || !asset.contentType.startsWith("video/")) return;
     const path = await mediaPath(deps, asset.storageKey);
     const reader = deps.plates ?? localPlateReader;
     let readings: Awaited<ReturnType<typeof reader.readOriginal>>;

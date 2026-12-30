@@ -19,6 +19,7 @@ import type {
     ShareRow,
     Store,
     TripRow,
+    UploadBatchRow,
     UploadPartRow,
     UploadRow,
     UserRow,
@@ -61,6 +62,7 @@ export function createMemoryStore(): Store {
     const projects: ProjectRow[] = [];
     const shares: ShareRow[] = [];
     const jobs: JobRow[] = [];
+    const uploadBatches = new Map<string, UploadBatchRow>();
     const notifications: NotificationRow[] = [];
 
     function visibleAsset(userId: string, id: string): AssetRow | null {
@@ -622,7 +624,9 @@ export function createMemoryStore(): Store {
         },
         async listOwnerPlateReadings(userId) {
             const visible = new Set(
-                assets.filter((row) => row.userId === userId && !row.deletedAt).map((row) => row.id),
+                assets
+                    .filter((row) => row.userId === userId && !row.deletedAt && row.status !== "processing")
+                    .map((row) => row.id),
             );
             return plateReadings.filter((row) => row.userId === userId && visible.has(row.assetId)).map(cloneReading);
         },
@@ -775,14 +779,23 @@ export function createMemoryStore(): Store {
             return true;
         },
         async claimJob(workerId, now) {
+            const rank = (item: JobRow): { tier: number; since: string } => {
+                if (item.kind !== "plates" && item.kind !== "playback") return { tier: 0, since: "" };
+                const asset = assets.find((candidate) => candidate.id === item.assetId);
+                return asset?.status === "processing" ? { tier: 1, since: asset.createdAt } : { tier: 2, since: "" };
+            };
             const row = jobs
                 .filter((item) => item.status === "queued" && item.runAfter <= now)
-                .sort(
-                    (a, b) =>
+                .sort((a, b) => {
+                    const left = rank(a);
+                    const right = rank(b);
+                    return (
+                        left.tier - right.tier ||
+                        left.since.localeCompare(right.since) ||
                         Number(a.kind === "plates") - Number(b.kind === "plates") ||
-                        Number(a.kind === "playback") - Number(b.kind === "playback") ||
-                        a.runAfter.localeCompare(b.runAfter),
-                )[0];
+                        a.runAfter.localeCompare(b.runAfter)
+                    );
+                })[0];
             if (!row) return null;
             row.status = "running";
             row.attempts += 1;
@@ -825,6 +838,46 @@ export function createMemoryStore(): Store {
             }
             return count;
         },
+        async listJobsForAssets(assetIds) {
+            const ids = new Set(assetIds);
+            return jobs.filter((row) => ids.has(row.assetId)).map((row) => ({ ...row }));
+        },
+        async listProcessingAssets(userId) {
+            return assets
+                .filter(
+                    (row) =>
+                        !row.deletedAt &&
+                        row.status === "processing" &&
+                        (userId === undefined || row.userId === userId),
+                )
+                .sort((a, b) => a.createdAt.localeCompare(b.createdAt))
+                .map((row) => ({ ...row }));
+        },
+        async setProcessingSteps(id, steps, mode) {
+            const row = assets.find((item) => item.id === id);
+            if (!row) return;
+            if (mode === "replace") row.processingSteps = steps ? { ...steps } : null;
+            else if (row.processingSteps) row.processingSteps = { ...row.processingSteps, ...steps };
+        },
+        async releaseProcessingAssets(ids, at) {
+            const released: AssetRow[] = [];
+            for (const row of assets) {
+                if (!ids.includes(row.id) || row.deletedAt || row.status !== "processing") continue;
+                row.status = row.error != null ? "failed" : "ready";
+                row.updatedAt = at;
+                released.push({ ...row });
+            }
+            return released;
+        },
+        async putUploadBatch(row) {
+            const key = idKey(row.userId, row.batchId);
+            if (row.expected.length === 0) uploadBatches.delete(key);
+            else uploadBatches.set(key, { ...row, expected: [...row.expected] });
+        },
+        async getUploadBatch(userId, batchId, now) {
+            const row = uploadBatches.get(idKey(userId, batchId));
+            return row && row.expiresAt > now ? { ...row, expected: [...row.expected] } : null;
+        },
         async insertNotification(row) {
             notifications.push(row);
         },
@@ -841,7 +894,9 @@ export function createMemoryStore(): Store {
         },
         async summary(userId) {
             const visible = new Set(
-                assets.filter((row) => row.userId === userId && !row.deletedAt).map((row) => row.id),
+                assets
+                    .filter((row) => row.userId === userId && !row.deletedAt && row.status !== "processing")
+                    .map((row) => row.id),
             );
             return buildSummary({
                 assets: assets.filter((row) => row.userId === userId && !row.deletedAt),

@@ -486,6 +486,11 @@ body.dashbase-pending .sidebar {
     white-space: normal;
 }
 
+.dashbase-pending-row small.dashbase-pending-warning {
+    color: var(--warn-ink);
+    white-space: normal;
+}
+
 .dashbase-pending-row img {
     width: 72px;
     height: 40px;

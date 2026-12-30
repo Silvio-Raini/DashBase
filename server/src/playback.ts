@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import type { Deps } from "./deps.js";
+import { canRunFollowUp } from "./processing-state.js";
 import type { AssetRow, JobRow } from "./store/types.js";
 import { renderPlaybackCopy } from "./trim.js";
 
@@ -56,7 +57,7 @@ export async function backfillPlayback(deps: Deps): Promise<void> {
 
 export async function playbackJob(deps: Deps, job: JobRow): Promise<void> {
     const asset = await deps.store.getAssetById(job.assetId);
-    if (!asset || asset.status !== "ready" || asset.playbackStorageKey) return;
+    if (!asset || !canRunFollowUp(asset) || asset.playbackStorageKey) return;
     const profile = playbackProfile(asset);
     if (!profile) return;
     const key = `${asset.storageKey}.playback.mp4`;
