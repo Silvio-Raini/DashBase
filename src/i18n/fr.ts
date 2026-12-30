@@ -244,6 +244,8 @@ export const frDict = {
     "readout.copied": "Copié",
     "export.opt.analysis": "Afficher l'analyse vidéo dans l'extrait",
     "export.opt.analysis.note": "Reprend les catégories et les couleurs choisies dans le lecteur.",
+    "export.progress.loadingSources": "Chargement des enregistrements depuis la médiathèque...",
+    "export.error.sourcesLoadFailed": "Impossible de charger les enregistrements depuis la médiathèque. Vérifie ta connexion et réessaie.",
     "readout.note.aria": "À propos de ces valeurs",
     "followingDistance.label": "Distance devant",
     "followingDistance.value": "env. {distance}",

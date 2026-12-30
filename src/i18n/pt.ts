@@ -244,6 +244,8 @@ export const ptDict = {
     "readout.copied": "Copiado",
     "export.opt.analysis": "Mostrar a análise de vídeo no clipe",
     "export.opt.analysis.note": "Usa as categorias e as cores que você escolheu no player.",
+    "export.progress.loadingSources": "Carregando gravações da biblioteca...",
+    "export.error.sourcesLoadFailed": "Não foi possível carregar as gravações da biblioteca. Verifique sua conexão e tente novamente.",
     "readout.note.aria": "Sobre estes valores",
     "followingDistance.label": "Distância à frente",
     "followingDistance.value": "cerca de {distance}",

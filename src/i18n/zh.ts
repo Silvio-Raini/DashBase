@@ -243,6 +243,8 @@ export const zhDict = {
     "readout.copied": "已复制",
     "export.opt.analysis": "在片段中显示视频分析",
     "export.opt.analysis.note": "使用你在播放器中选择的类别和颜色。",
+    "export.progress.loadingSources": "正在从媒体库加载录像...",
+    "export.error.sourcesLoadFailed": "无法从媒体库加载录像。请检查网络连接，然后重试。",
     "readout.note.aria": "关于这些数值",
     "followingDistance.label": "前车距离",
     "followingDistance.value": "约 {distance}",

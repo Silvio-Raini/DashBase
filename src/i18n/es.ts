@@ -244,6 +244,8 @@ export const esDict = {
     "readout.copied": "Copiado",
     "export.opt.analysis": "Mostrar el análisis de vídeo en el clip",
     "export.opt.analysis.note": "Usa las categorías y los colores que elegiste en el reproductor.",
+    "export.progress.loadingSources": "Cargando grabaciones de la biblioteca...",
+    "export.error.sourcesLoadFailed": "No se pudieron cargar las grabaciones de la biblioteca. Comprueba tu conexión y vuelve a intentarlo.",
     "readout.note.aria": "Sobre estos valores",
     "followingDistance.label": "Distancia delante",
     "followingDistance.value": "aprox. {distance}",

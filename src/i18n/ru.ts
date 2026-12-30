@@ -249,6 +249,8 @@ export const ruDict = {
     "readout.copied": "Скопировано",
     "export.opt.analysis": "Показывать анализ видео во фрагменте",
     "export.opt.analysis.note": "Используются категории и цвета, выбранные в плеере.",
+    "export.progress.loadingSources": "Загрузка записей из медиатеки...",
+    "export.error.sourcesLoadFailed": "Не получилось загрузить записи из медиатеки. Проверь подключение и попробуй снова.",
     "readout.note.aria": "Об этих значениях",
     "followingDistance.label": "Дистанция",
     "followingDistance.value": "около {distance}",

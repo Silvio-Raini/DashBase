@@ -80,6 +80,17 @@ import { exportPanelState, OVERLAY_STATE_ACCESSORS, type Quality } from "./expor
 import { activeBlurRegions } from "./blur-regions-state.js";
 import { captureAnalysisBurnIn, isAnalysisInExport } from "./export-analysis.js";
 import {
+    type LoadedRemoteSources,
+    loadRemoteSources,
+    probeRemoteSources,
+    rangeHasRemoteSources,
+    remoteExportView,
+    remoteOriginalSize,
+    RemoteSourceLoadError,
+} from "./export-remote-sources.js";
+import { tripHasRemoteSources } from "../remote-source.js";
+import { frameCameraAvailability } from "../camera-availability.js";
+import {
     anyDetectEnabled,
     canObtainDetectRegions,
     captureDetectExportRequest,
@@ -102,6 +113,7 @@ import {
     activeTripHasGps,
     audioChannel,
     audioChannelAt,
+    channelHasAudio,
     mainChannel,
     state,
     visibleChannels,
@@ -164,11 +176,51 @@ export function resolveOutputDims(): OutputDims {
     // another camera's element, whose size can differ (a 4K front, a 1080p
     // rear). That element stands in only while the main one has no metadata;
     // 1920x1080 while neither has.
-    const mainPlayer = channelPlayers[visibleChannels()[0] ?? mainChannel()];
+    const channel = visibleChannels()[0] ?? mainChannel();
+    const shown = shownSourceDims(channel);
+    if (__PORTABLE__ || !state.exportModeOpen) return shown;
+    const trip = activeTrip();
+    if (!trip || !tripHasRemoteSources(trip)) return shown;
+    return originalSourceDims(exportView(trip), channel, shown, panelScope(trip));
+}
+
+function sourceDims(width: number, height: number): OutputDims {
+    const w = ensureEven(width);
+    const h = ensureEven(height);
+    return { width: w, height: h, aspect: { kind: "custom", w, h } };
+}
+
+function shownSourceDims(channel: Channel): OutputDims {
+    const mainPlayer = channelPlayers[channel];
     const v = mainPlayer?.videoWidth ? mainPlayer : dom.player;
-    const sourceW = ensureEven(v?.videoWidth || 1920);
-    const sourceH = ensureEven(v?.videoHeight || 1080);
-    return { width: sourceW, height: sourceH, aspect: { kind: "custom", w: sourceW, h: sourceH } };
+    return sourceDims(v?.videoWidth || 1920, v?.videoHeight || 1080);
+}
+
+/** A streamed camera may play a lighter copy of the original the export reads. */
+function originalSourceDims(trip: Trip, channel: Channel, shown: OutputDims, scope: ExportScope): OutputDims {
+    const size = remoteOriginalSize(trip, channel, scope.startSec, scope.endSec);
+    return size ? sourceDims(size.width, size.height) : shown;
+}
+
+/** What one export covers. */
+interface ExportScope {
+    channels: readonly Channel[];
+    startSec: number;
+    endSec: number;
+}
+
+function panelScope(trip: Trip): ExportScope {
+    const range = exportPanelState.range;
+    return {
+        channels: visibleChannels(),
+        startSec: range ? range.startTripSec : 0,
+        endSec: range ? range.endTripSec : trip.timeline.contentDurationSec,
+    };
+}
+
+/** The trip with what is known about its streamed recordings. */
+function exportView(trip: Trip, isStreamCopy = canStreamCopy()): Trip {
+    return __PORTABLE__ ? trip : remoteExportView(trip, !isStreamCopy);
 }
 
 function clampCustomDim(n: number): number {
@@ -186,13 +238,11 @@ function clampCustomDim(n: number): number {
  * back to the whole trip only when no range is set, which is what a save would
  * export anyway.
  */
-function measureRangeSource(trip: Trip): { bitrate: number; fps: number | null } {
-    const range = exportPanelState.range;
-    const startSec = range ? range.startTripSec : 0;
-    const endSec = range ? range.endTripSec : trip.timeline.contentDurationSec;
+function measureRangeSource(trip: Trip, scope = panelScope(trip)): { bitrate: number; fps: number | null } {
+    const { channels, startSec, endSec } = scope;
     let bitrate = 0;
     let fps: number | null = null;
-    for (const channel of visibleChannels()) {
+    for (const channel of channels) {
         const segments = sliceTripChannelForRange(trip, channel, startSec, endSec);
         bitrate += rangeSourceBitrateBps(segments);
         const channelFps = rangeSourceFps(segments);
@@ -210,11 +260,16 @@ function measureRangeSource(trip: Trip): { bitrate: number; fps: number | null }
  * the control a lie. The device encoder probe still applies afterwards - that
  * one is a hard capability limit, not an opinion about quality.
  */
-function resolveReencodeBitrate(trip: Trip, dims: OutputDims): number {
-    const manualMbps = exportPanelState.manualBitrateMbps;
+function resolveReencodeBitrate(
+    trip: Trip,
+    dims: OutputDims,
+    scope = panelScope(trip),
+    manualMbps = exportPanelState.manualBitrateMbps,
+    quality = exportPanelState.quality,
+): number {
     if (manualMbps !== null) return manualMbps * 1_000_000;
-    const source = measureRangeSource(trip);
-    return reencodeBitrateForQuality(exportPanelState.quality, dims.width, dims.height, source.bitrate, source.fps);
+    const source = measureRangeSource(trip, scope);
+    return reencodeBitrateForQuality(quality, dims.width, dims.height, source.bitrate, source.fps);
 }
 
 /** Corner the mark is burned into, or null when the user opted out. Never gates
@@ -275,12 +330,10 @@ function canStreamCopy(): boolean {
 
 /** Source files of the export range for the visible cameras. Every re-encode
  *  branch decodes exactly these files. */
-function rangeCandidates(trip: Trip): VideoCandidate[] {
-    const range = exportPanelState.range;
-    const startSec = range ? range.startTripSec : 0;
-    const endSec = range ? range.endTripSec : trip.timeline.contentDurationSec;
+function rangeCandidates(trip: Trip, scope = panelScope(trip)): VideoCandidate[] {
+    const { channels, startSec, endSec } = scope;
     const candidates: VideoCandidate[] = [];
-    for (const channel of visibleChannels()) {
+    for (const channel of channels) {
         const files = new Set(sliceTripChannelForRange(trip, channel, startSec, endSec).map((segment) => segment.file));
         for (const candidate of tripCandidatesByChannel(trip, channel)) {
             if (files.has(candidate.file)) candidates.push(candidate);
@@ -306,8 +359,8 @@ export interface UndecodableSource {
  * only stream-copy remains. The panel disables Save with guidance; the save
  * handler backstops.
  */
-function undecodableSource(trip: Trip): UndecodableSource | null {
-    for (const candidate of rangeCandidates(trip)) {
+function undecodableSource(trip: Trip, scope = panelScope(trip)): UndecodableSource | null {
+    for (const candidate of rangeCandidates(trip, scope)) {
         if (!candidate.canPlay) return { codec: candidate.codec, isPlayable: false };
         if (webCodecsDecodeVerdicts.get(webCodecsDecodeKey(candidate)) === false) {
             return { codec: candidate.codec, isPlayable: true };
@@ -334,7 +387,13 @@ export function subscribeExportProbes(listener: () => void): () => void {
 export function refreshExportProbes(): void {
     refreshEncodeCeiling();
     const trip = activeTrip();
-    if (trip && !canStreamCopy()) void probeWebCodecsDecoding(trip);
+    if (!__PORTABLE__ && trip && tripHasRemoteSources(trip)) {
+        probeRemoteSources({ trip, ...panelScope(trip), needsDecode: !canStreamCopy() }, () => {
+            refreshExportProbes();
+            exportProbeListeners.emit();
+        });
+    }
+    if (trip && !canStreamCopy()) void probeWebCodecsDecoding(exportView(trip, false));
 }
 
 /* ------------------------- WebCodecs decode support ------------------------ */
@@ -401,8 +460,8 @@ function probeWebCodecsDecode(candidate: VideoCandidate): Promise<boolean> {
  * synchronously, so a caller can start it before an await and still probe the
  * configuration the export was started with.
  */
-function probeWebCodecsDecoding(trip: Trip): Promise<UndecodableSource | null> {
-    const candidates = rangeCandidates(trip).filter(needsWebCodecsProbe);
+function probeWebCodecsDecoding(trip: Trip, scope = panelScope(trip)): Promise<UndecodableSource | null> {
+    const candidates = rangeCandidates(trip, scope).filter(needsWebCodecsProbe);
     return Promise.all(candidates.map(probeWebCodecsDecode)).then((verdicts) => {
         const index = verdicts.indexOf(false);
         return index === -1 ? null : { codec: candidates[index]!.codec, isPlayable: true };
@@ -568,7 +627,8 @@ function ceilingKey(dims: OutputDims, desiredBitrate: number, frameRate: number)
  * Safe to call repeatedly from syncExportPanel.
  */
 function refreshEncodeCeiling(): void {
-    const trip = activeTrip();
+    const active = activeTrip();
+    const trip = active && exportView(active);
     if (!trip || canStreamCopy()) {
         // Stream-copy or no trip: no encode ceiling applies. Clear so the
         // estimate stops reporting a stale cap from a previous config.
@@ -664,7 +724,8 @@ export interface ExportEstimate {
  * scene content, ~±20%) - the UI prefixes them with "~".
  */
 export function estimateExport(): ExportEstimate | null {
-    const trip = activeTrip();
+    const active = activeTrip();
+    const trip = active && exportView(active);
     if (!trip) return null;
     const range = exportPanelState.range;
     if (!range) return null;
@@ -1006,7 +1067,13 @@ async function runExportFlowInner(hooks: ExportFlowHooks): Promise<void> {
     // The sound camera of the clip's first moment carries the whole clip:
     // switching mid-clip would jump between microphones.
     const startFrame = trip.frames[contentToFrame(trip.timeline, startTripSec).index];
-    const soundChannel = startFrame ? audioChannelAt(startFrame) : audioChannel();
+    let soundChannel = startFrame ? audioChannelAt(startFrame) : audioChannel();
+    const isSoundPicked = composition.audio !== "follow-main" && channelOrder.includes(composition.audio);
+    const soundOrder = startFrame
+        ? frameCameraAvailability(startFrame, channelOrder, composition.mode).order.filter(
+              (ch) => startFrame.channels[ch],
+          )
+        : channelOrder;
     const quality = exportPanelState.quality;
     const encoderPreference = getEncoderPreference();
     const manualBitrateMbps = exportPanelState.manualBitrateMbps;
@@ -1022,14 +1089,20 @@ async function runExportFlowInner(hooks: ExportFlowHooks): Promise<void> {
     const mapConfig = overlays?.map
         ? { ...exportPanelState.overlayMap, marker: { ...markerForMapTheme(exportPanelState.overlayMap) } }
         : null;
-    const dims = resolveOutputDims();
-    const desiredBitrate = resolveReencodeBitrate(trip, dims);
-    const frameRate = resolveOutputFps(measureRangeSource(trip).fps);
+    const scope: ExportScope = { channels: channelOrder, startSec: startTripSec, endSec: endTripSec };
+    const remoteRange =
+        !__PORTABLE__ && rangeHasRemoteSources({ trip, ...scope })
+            ? { trip, ...scope, needsDecode: !canStreamCopy() }
+            : null;
+    const shownDims = remoteRange ? shownSourceDims(channel) : null;
+    let dims = resolveOutputDims();
+    let desiredBitrate = resolveReencodeBitrate(exportView(trip), dims);
+    let frameRate = resolveOutputFps(measureRangeSource(exportView(trip)).fps);
     const sourceUndecodable = undecodableSource(trip);
     // Started before the picker so it probes this configuration; awaited after
     // it, where it cannot spend the click's user activation.
     const webCodecsUndecodable = canStreamCopy() ? Promise.resolve(null) : probeWebCodecsDecoding(trip);
-    const expectedBytes = estimateExport()?.bytes ?? 0;
+    let expectedBytes = estimateExport()?.bytes ?? 0;
     const manualBlurRegions = cloneBlurRegions(activeBlurRegions());
     const detectRequest = captureDetectExportRequest();
     // A checked detection box that cannot run fails the export rather than
@@ -1126,19 +1199,23 @@ async function runExportFlowInner(hooks: ExportFlowHooks): Promise<void> {
     // before the panel's async probe resolved).
     let reencodeBitrate = 0;
     const hardwareAcceleration = encoderAcceleration(encoderPreference);
-    if (!initiallyStreamCopy) {
+    /** False when this run cannot re-encode; the user has been told why. */
+    const runReencodePreflight = async (
+        knownUndecodable: UndecodableSource | null,
+        probedUndecodable: Promise<UndecodableSource | null>,
+    ): Promise<boolean> => {
         // Decode preflight: a source this browser cannot decode makes every
         // re-encode branch impossible. The panel already disables Save with
         // guidance; this backstops a Save clicked before the panel synced or
         // before a WebCodecs probe landed.
-        const undecodable = sourceUndecodable ?? (await webCodecsUndecodable);
+        const undecodable = knownUndecodable ?? (await probedUndecodable);
         if (undecodable) {
             log.warn("re-encode export blocked: source not decodable in this browser", {
                 codec: undecodable.codec,
                 isPlayable: undecodable.isPlayable,
             });
             hooks.onError(undecodable.isPlayable ? "export.error.sourceNotEditable" : "export.error.sourceNotPlayable");
-            return;
+            return false;
         }
         const { resolveEncodableH264 } = await import("../transcode/capabilities.js");
         const encodable = await resolveEncodableH264(
@@ -1159,7 +1236,7 @@ async function runExportFlowInner(hooks: ExportFlowHooks): Promise<void> {
                     ? "export.error.cannotEncodeResolution"
                     : "export.error.encoderUnavailable",
             );
-            return;
+            return false;
         }
         reencodeBitrate = encodable.bitrate;
         if (encodable.degraded) {
@@ -1177,6 +1254,15 @@ async function runExportFlowInner(hooks: ExportFlowHooks): Promise<void> {
         // and only drops audio when no encoder exists at all. The outcome
         // (dropped / Opus fallback) rides back in TranscodeResult and surfaces
         // after the clip saves.
+        return true;
+    };
+    // Streamed recordings are checked once their files are loaded below.
+    if (
+        !initiallyStreamCopy &&
+        !remoteRange &&
+        !(await runReencodePreflight(sourceUndecodable, webCodecsUndecodable))
+    ) {
+        return;
     }
 
     // Picker resolved (not cancelled) - only now switch the UI to the progress
@@ -1315,7 +1401,33 @@ async function runExportFlowInner(hooks: ExportFlowHooks): Promise<void> {
     // Auto blur regions from the detection pass, resolved below before the
     // encode branches read them.
     let detectedBlurRegions: BlurRegion[] = [];
+    let remoteSources: LoadedRemoteSources | null = null;
+    let sourceTrip = trip;
     try {
+        if (!__PORTABLE__ && remoteRange && shownDims) {
+            hooks.onStatus(t("export.progress.loadingSources"));
+            remoteSources = await loadRemoteSources(remoteRange, activeExportController.signal, (fraction) =>
+                hooks.onProgressFill?.(fraction),
+            );
+            hooks.onProgressFill?.(0);
+            hooks.onStatus(t("export.status.preparing"));
+            const loaded = remoteSources.trip;
+            sourceTrip = loaded;
+            if (!isSoundPicked) soundChannel = soundOrder.find((ch) => channelHasAudio(loaded, ch)) ?? soundChannel;
+            if (outputPresetId === "source") dims = originalSourceDims(loaded, channel, shownDims, scope);
+            const source = measureRangeSource(loaded, scope);
+            desiredBitrate = resolveReencodeBitrate(loaded, dims, scope, manualBitrateMbps, quality);
+            frameRate = resolveOutputFps(source.fps);
+            const bitrate = initiallyStreamCopy ? source.bitrate : desiredBitrate;
+            expectedBytes = Math.max(expectedBytes, Math.round((bitrate / 8) * outputDurationSec));
+            if (!initiallyStreamCopy) {
+                const isReady = await runReencodePreflight(
+                    undecodableSource(loaded, scope),
+                    probeWebCodecsDecoding(loaded, scope),
+                );
+                if (!isReady) return;
+            }
+        }
         // Even the empty RAM handle allocates. Keep it after capability probes
         // and inside this catch so allocation failure always reaches the UI.
         mp4Handle ??= createInMemoryFileHandle(fileName, expectedBytes) as unknown as FileSystemFileHandle;
@@ -1425,7 +1537,7 @@ async function runExportFlowInner(hooks: ExportFlowHooks): Promise<void> {
             try {
                 const { exportClip } = await import("../export.js");
                 clipResult = await exportClip({
-                    trip,
+                    trip: sourceTrip,
                     channel,
                     startTripSec,
                     endTripSec,
@@ -1488,14 +1600,14 @@ async function runExportFlowInner(hooks: ExportFlowHooks): Promise<void> {
             const telemetryClip: GpmfClipTimeline = {
                 spans: isSplit
                     ? [{ startSec: startTripSec, endSec: endTripSec }]
-                    : segmentContentSpans(sliceTripChannelForRange(trip, channel, startTripSec, endTripSec)),
+                    : segmentContentSpans(sliceTripChannelForRange(sourceTrip, channel, startTripSec, endTripSec)),
                 speedFactor,
             };
             const injectBeforeCommit: BeforeCommitHook | undefined = withGpmf
                 ? async (openWritable, result) => {
                       if (!result.capturedMoov) return;
                       gpmfInjectedBeforeCommit = await postProcessTelemetry(
-                          trip,
+                          sourceTrip,
                           telemetryClip,
                           outputHandle,
                           withGpmf,
@@ -1514,7 +1626,7 @@ async function runExportFlowInner(hooks: ExportFlowHooks): Promise<void> {
                 transcodeResult = await transcodeSplit(
                     {
                         source: {
-                            trip,
+                            trip: sourceTrip,
                             channels: channelOrder,
                             startTripSec,
                             endTripSec,
@@ -1555,7 +1667,7 @@ async function runExportFlowInner(hooks: ExportFlowHooks): Promise<void> {
                 const bitrate = reencodeBitrate || desiredBitrate;
                 transcodeResult = await transcode(
                     {
-                        source: { trip, channel, startTripSec, endTripSec },
+                        source: { trip: sourceTrip, channel, startTripSec, endTripSec },
                         output: {
                             height: dims.height,
                             aspect: dims.aspect,
@@ -1585,7 +1697,7 @@ async function runExportFlowInner(hooks: ExportFlowHooks): Promise<void> {
             const gpmfInjected: boolean =
                 gpmfInjectedBeforeCommit ??
                 (await postProcessTelemetry(
-                    trip,
+                    sourceTrip,
                     telemetryClip,
                     mp4Handle,
                     withGpmf,
@@ -1633,21 +1745,23 @@ async function runExportFlowInner(hooks: ExportFlowHooks): Promise<void> {
         const failure =
             err instanceof Error && err.name === "OutputDamagedError" && err.cause !== undefined ? err.cause : err;
         const errorKey: I18nKey =
-            failure instanceof Error && failure.name === "WebGpuUnavailableError"
-                ? "export.error.autoBlurUnavailable"
-                : failure instanceof Error && failure.name === "IncompatibleVideoConfigError"
-                  ? "export.error.incompatibleVideo"
-                  : isQuotaExceededError(failure)
-                    ? "export.error.diskFull"
-                    : isAllocationFailure(failure)
-                      ? __PORTABLE__
-                          ? "portable.export.tooLargeForMemory"
-                          : "export.error.tooLargeForMemory"
-                      : isDestinationLostError(failure)
-                        ? "export.error.destinationLost"
-                        : !isSinkFailure(failure) && isSourceReadError(failure)
-                          ? "export.error.sourceReadFailed"
-                          : "export.error.generic";
+            !__PORTABLE__ && failure instanceof RemoteSourceLoadError
+                ? "export.error.sourcesLoadFailed"
+                : failure instanceof Error && failure.name === "WebGpuUnavailableError"
+                  ? "export.error.autoBlurUnavailable"
+                  : failure instanceof Error && failure.name === "IncompatibleVideoConfigError"
+                    ? "export.error.incompatibleVideo"
+                    : isQuotaExceededError(failure)
+                      ? "export.error.diskFull"
+                      : isAllocationFailure(failure)
+                        ? __PORTABLE__
+                            ? "portable.export.tooLargeForMemory"
+                            : "export.error.tooLargeForMemory"
+                        : isDestinationLostError(failure)
+                          ? "export.error.destinationLost"
+                          : !isSinkFailure(failure) && isSourceReadError(failure)
+                            ? "export.error.sourceReadFailed"
+                            : "export.error.generic";
         hooks.onError(errorKey);
         // mediabunny's internal read-orchestrator assert during stream-copy (see
         // isMediabunnyReadAssert): an upstream-side failure class we want to COUNT
@@ -1707,6 +1821,7 @@ async function runExportFlowInner(hooks: ExportFlowHooks): Promise<void> {
         // its job is the error/abort exits, where the buffer would otherwise sit
         // resident until GC and OOM a retry. No-op on the native path (null handle).
         asInMemoryExportHandle(mp4Handle)?.dispose();
+        if (remoteSources) await remoteSources.release();
     }
 }
 

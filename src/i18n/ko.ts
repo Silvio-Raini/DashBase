@@ -253,6 +253,8 @@ export const koDict = {
     "readout.copied": "복사했어요",
     "export.opt.analysis": "클립에 영상 분석 표시",
     "export.opt.analysis.note": "플레이어에서 고른 카테고리와 색상을 사용해요.",
+    "export.progress.loadingSources": "라이브러리에서 녹화를 불러오는 중…",
+    "export.error.sourcesLoadFailed": "라이브러리에서 녹화를 불러오지 못했어요. 연결을 확인한 뒤 다시 시도해 주세요.",
     "readout.note.aria": "이 값에 대해",
     "followingDistance.label": "앞차와의 거리",
     "followingDistance.value": "약 {distance}",

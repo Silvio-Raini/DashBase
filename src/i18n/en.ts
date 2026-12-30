@@ -245,6 +245,8 @@ export const enDict = {
     "readout.copied": "Copied",
     "export.opt.analysis": "Show video analysis in the clip",
     "export.opt.analysis.note": "Uses the categories and colors you chose in the player.",
+    "export.progress.loadingSources": "Loading recordings from the library...",
+    "export.error.sourcesLoadFailed": "Couldn't load the recordings from the library. Check your connection and try again.",
     "readout.note.aria": "About these values",
     "followingDistance.label": "Distance ahead",
     "followingDistance.value": "about {distance}",

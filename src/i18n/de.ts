@@ -242,6 +242,8 @@ export const deDict = {
     "readout.copied": "Kopiert",
     "export.opt.analysis": "Videoanalyse im Clip zeigen",
     "export.opt.analysis.note": "Übernimmt die Kategorien und Farben, die du im Player gewählt hast.",
+    "export.progress.loadingSources": "Aufnahmen werden aus der Mediathek geladen...",
+    "export.error.sourcesLoadFailed": "Die Aufnahmen konnten nicht aus der Mediathek geladen werden. Prüfe deine Verbindung und versuche es erneut.",
     "readout.note.aria": "Über diese Werte",
     "followingDistance.label": "Abstand nach vorn",
     "followingDistance.value": "ca. {distance}",

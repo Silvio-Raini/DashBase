@@ -9,6 +9,7 @@ import type { Trip } from "./trips.js";
 interface RemoteSource {
     url: string;
     byteSize: number;
+    originalUrl: string;
 }
 
 const sources = new WeakMap<File, RemoteSource>();
@@ -18,6 +19,8 @@ export function createRemoteSourceFile(input: {
     filename: string;
     url: string;
     byteSize: number;
+    /** Where the full-quality recording is, when `url` streams a lighter copy of it. */
+    originalUrl?: string;
     contentType?: string;
     lastModified?: number;
 }): File {
@@ -25,7 +28,7 @@ export function createRemoteSourceFile(input: {
         type: input.contentType || "video/mp4",
         lastModified: input.lastModified ?? 0,
     });
-    sources.set(file, { url: input.url, byteSize: input.byteSize });
+    sources.set(file, { url: input.url, byteSize: input.byteSize, originalUrl: input.originalUrl ?? input.url });
     return file;
 }
 
@@ -35,6 +38,11 @@ export function isRemoteSource(file: File): boolean {
 
 export function remoteSourceUrl(file: File): string | null {
     return sources.get(file)?.url ?? null;
+}
+
+/** Full-quality recording behind a placeholder; equals remoteSourceUrl without a lighter copy. */
+export function remoteOriginalUrl(file: File): string | null {
+    return sources.get(file)?.originalUrl ?? null;
 }
 
 /** Real recording size: the placeholder File of a streamed recording is empty. */

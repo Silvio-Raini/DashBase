@@ -1,4 +1,4 @@
-// Test-only analysis data and a recording canvas for the burn-in tests.
+// Test-only analysis data and recordings for the burn-in tests.
 
 import type { Channel } from "../parsers/types.js";
 import type { VideoCandidate } from "../trips.js";

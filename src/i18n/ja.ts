@@ -254,6 +254,8 @@ export const jaDict = {
     "readout.copied": "コピーしました",
     "export.opt.analysis": "クリップに動画解析を表示",
     "export.opt.analysis.note": "プレーヤーで選んだカテゴリーと色を使います。",
+    "export.progress.loadingSources": "ライブラリから録画を読み込み中…",
+    "export.error.sourcesLoadFailed": "ライブラリから録画を読み込めませんでした。接続を確認して、もう一度お試しください。",
     "readout.note.aria": "この数値について",
     "followingDistance.label": "車間距離",
     "followingDistance.value": "約{distance}",

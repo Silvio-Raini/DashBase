@@ -244,6 +244,8 @@ export const plDict = {
     "readout.copied": "Skopiowano",
     "export.opt.analysis": "Pokaż analizę wideo we fragmencie",
     "export.opt.analysis.note": "Używa kategorii i kolorów wybranych w odtwarzaczu.",
+    "export.progress.loadingSources": "Wczytywanie nagrań z biblioteki...",
+    "export.error.sourcesLoadFailed": "Nie udało się wczytać nagrań z biblioteki. Sprawdź połączenie i spróbuj ponownie.",
     "readout.note.aria": "O tych wartościach",
     "followingDistance.label": "Odstęp z przodu",
     "followingDistance.value": "ok. {distance}",
