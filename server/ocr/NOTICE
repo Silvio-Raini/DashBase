@@ -19,8 +19,8 @@ en-ppocrv5-mobile-rec.onnx
 
 General text recognizer from PaddleOCR, Apache License 2.0
 (see LICENSE-APACHE). Copyright (c) PaddlePaddle Authors. The server uses it
-to read the short codes inside the blue bands of a plate and the coordinates
-a camera burned into the picture.
+to read the short codes inside the blue bands of a plate, mixed-case words on
+road signs and the coordinates a camera burned into the picture.
 
 Source: https://github.com/PaddlePaddle/PaddleOCR
 Model: en_PP-OCRv5_mobile_rec
