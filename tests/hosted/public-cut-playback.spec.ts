@@ -35,6 +35,9 @@ async function mockPublicCut(page: Page): Promise<void> {
             });
         }
         if (path === `/api/public/videos/${ASSET_ID}/content`) return fulfillVideo(route, CLIP);
+        if (path === `/api/public/videos/${ASSET_ID}/plates`) {
+            return route.fulfill({ json: { width: 640, height: 360, readings: [] } });
+        }
         return route.fulfill({ status: 404, json: { error: "not_found" } });
     });
     await page.route("**/api/public/shares/**", async (route) => {
@@ -59,6 +62,9 @@ async function mockPublicCut(page: Page): Promise<void> {
             });
         }
         if (path === `/api/public/shares/${SHARE_TOKEN}/assets/${ASSET_ID}`) return fulfillVideo(route, CLIP);
+        if (path === `/api/public/shares/${SHARE_TOKEN}/assets/${ASSET_ID}/plates`) {
+            return route.fulfill({ json: { width: 640, height: 360, readings: [] } });
+        }
         return route.fulfill({ status: 404, json: { error: "not_found" } });
     });
 }

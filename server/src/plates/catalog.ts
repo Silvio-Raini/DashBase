@@ -68,3 +68,27 @@ export function presentReading(row: PlateReadingRow) {
         corrected: row.corrected,
     };
 }
+
+/** Playback hover needs the reading and the original frame size, not owner ids. */
+export function presentPlaybackReading(row: PlateReadingRow) {
+    return {
+        number: row.number,
+        country: row.country,
+        city: row.city,
+        confidence: row.confidence,
+        startSec: row.startSec,
+        endSec: row.endSec,
+        box: { x: row.boxX, y: row.boxY, w: row.boxW, h: row.boxH },
+    };
+}
+
+export function presentPlaybackPlates(
+    asset: { width: number | null; height: number | null },
+    readings: readonly PlateReadingRow[],
+) {
+    return {
+        width: asset.width,
+        height: asset.height,
+        readings: readings.map(presentPlaybackReading),
+    };
+}

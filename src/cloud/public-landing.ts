@@ -122,6 +122,7 @@ async function renderVideo(root: HTMLElement, id: string, token: number): Promis
                 durationSec: data.video.durationSec,
                 trimStartSec: data.video.trimStartSec,
                 trimEndSec: data.video.trimEndSec,
+                platesUrl: `/api/public/videos/${id}/plates`,
             }),
         );
         const download = el("button", "dc-btn dc-btn--secondary", ct("download")) as HTMLButtonElement;

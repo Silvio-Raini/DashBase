@@ -3,6 +3,7 @@ import type { Context, Hono } from "hono";
 import { hashPassword, hashToken, randomToken, signShareGrant, verifyPassword, verifyShareGrant } from "../crypto.js";
 import type { Deps } from "../deps.js";
 import { jsonError, shareCookie } from "../http.js";
+import { presentPlaybackPlates } from "../plates/catalog.js";
 import type { AssetRow, ShareRow } from "../store/types.js";
 import { streamStored } from "../stream-response.js";
 
@@ -25,6 +26,17 @@ export function registerPublicShares(app: Hono, deps: Deps): void {
         const exp = deps.now().getTime() + 4 * 60 * 60 * 1000;
         c.header("Set-Cookie", shareCookie(signShareGrant(deps.env.cookieSecret, share.tokenHash, exp), deps.env));
         return c.json({ ok: true });
+    });
+
+    app.get("/api/public/shares/:token/assets/:assetId/plates", async (c) => {
+        const share = await liveShare(deps, c.req.param("token"));
+        if (!share) return jsonError(c, 404, "not_found");
+        if (share.passwordHash && !grantOk(c, deps, share)) return jsonError(c, 401, "password_required");
+        const asset = await sharedAsset(deps, share, c.req.param("assetId"));
+        if (!asset) return jsonError(c, 404, "not_found");
+        if (asset.status !== "ready") return jsonError(c, 404, "not_found");
+        const readings = await deps.store.listPlateReadings(asset.userId, asset.id);
+        return c.json(presentPlaybackPlates(asset, readings));
     });
 
     app.get("/api/public/shares/:token/assets/:assetId", async (c) => streamShared(c, deps));

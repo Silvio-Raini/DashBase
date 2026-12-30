@@ -1,0 +1,48 @@
+.plate-callout {
+    position: absolute;
+    z-index: 8;
+    display: grid;
+    gap: 4px;
+    min-width: 44px;
+    min-height: 44px;
+    max-width: min(280px, calc(100% - 16px));
+    padding: 8px 10px;
+    border: 1px solid var(--border);
+    border-radius: var(--dc-radius-md);
+    background: color-mix(in srgb, var(--bg-elev) 92%, transparent);
+    color: var(--fg);
+    box-shadow: 0 8px 24px color-mix(in srgb, var(--fg) 18%, transparent);
+    pointer-events: auto;
+}
+
+.plate-callout[hidden] {
+    display: none;
+}
+
+.plate-callout-number {
+    font-weight: 700;
+    letter-spacing: 0.04em;
+}
+
+.plate-callout-origin,
+.plate-callout-city,
+.plate-callout-uncertain {
+    font-size: 0.9rem;
+    line-height: 1.3;
+}
+
+.plate-callout-origin {
+    display: flex;
+    gap: 6px;
+    align-items: center;
+}
+
+.plate-callout-flag {
+    font-size: 1.1rem;
+    line-height: 1;
+}
+
+.public-player-shell .plate-callout,
+.video-tile .plate-callout {
+    max-width: calc(100% - 12px);
+}
