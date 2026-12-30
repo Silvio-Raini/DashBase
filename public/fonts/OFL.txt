@@ -4,6 +4,7 @@ licensed under the SIL Open Font License, Version 1.1. Their copyright notices:
 Copyright (c) 2016 The Inter Project Authors (https://github.com/rsms/inter)
 Copyright 2020 The JetBrains Mono Project Authors (https://github.com/JetBrains/JetBrainsMono)
 Copyright 2018 The Chakra Petch Project Authors (https://github.com/m4rc1e/Chakra-Petch.git)
+Copyright 2017 The Barlow Project Authors (https://github.com/jpt/barlow)
 
 None reserves a Reserved Font Name, so the subset file names in this
 directory do not violate condition 3 below. The full license text follows.

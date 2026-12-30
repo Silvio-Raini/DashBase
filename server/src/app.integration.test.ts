@@ -663,13 +663,12 @@ describe("cloud API", () => {
                 points,
             });
         }
+        await call("POST", `/api/assets/${front}/approve`, { description: "Stadt" });
+        expect((await bag.store.getAssetById(interior))?.reviewStatus).toBe("approved");
         const { plates } = await call("GET", "/api/plates");
         expect(plates.map((plate) => plate.assetCount)).toEqual([1]);
         const seen = await call("GET", `/api/plates/${encodeURIComponent(plates[0]!.key)}/assets`);
         expect(seen.assets.map((asset) => asset.id)).toEqual([front]);
-
-        await call("POST", `/api/assets/${front}/approve`, { description: "Stadt" });
-        expect((await bag.store.getAssetById(interior))?.reviewStatus).toBe("approved");
         expect(await listIds(app, cookie, "surface=library")).toEqual([front]);
         expect((await call("GET", "/api/tracks")).tracks.map((track) => track.assetId)).toEqual([front]);
 

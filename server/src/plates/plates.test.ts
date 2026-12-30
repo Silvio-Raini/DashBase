@@ -195,6 +195,10 @@ async function readyVideo(
     return upload.assetId;
 }
 
+async function approve(bag: Deps, assetId: string): Promise<void> {
+    await bag.store.updateAsset(assetId, { reviewStatus: "approved" }, "2026-06-01T12:00:00.000Z");
+}
+
 async function storedReading(reading: AutomaticPlateReading) {
     const bag = deps({ readOriginal: async () => [reading] });
     const app = createApp(bag);
@@ -229,6 +233,7 @@ describe("plate storage and owner API", () => {
             1,
             "2026-06-01T12:00:00.000Z",
         );
+        await approve(bag, assetId);
         const listed = await app.request("/api/plates", { headers: origin({ cookie }) });
         expect(listed.status).toBe(200);
         const body = (await listed.json()) as {
@@ -246,6 +251,129 @@ describe("plate storage and owner API", () => {
         expect(anonymous.status).toBe(401);
         const publicGallery = await app.request("/api/public/gallery");
         expect(JSON.stringify(await publicGallery.json())).not.toContain("B AB 1234");
+    });
+
+    it("lists only plates of approved recordings and keeps the others stored", async () => {
+        const bag = deps({ readOriginal: async () => [] });
+        const app = createApp(bag);
+        const cookie = await sessionCookie(app);
+        const owner = (await bag.store.findOperator())!.id;
+        const at = "2026-06-01T12:00:00.000Z";
+        const first = await readyVideo(bag, cookie, app);
+        const second = await readyVideo(bag, cookie, app, true);
+        await bag.store.replaceAutomaticPlateReadings(owner, first, [SAMPLE], 1, at);
+        await bag.store.replaceAutomaticPlateReadings(
+            owner,
+            second,
+            [{ ...SAMPLE, city: "Potsdam", confidence: 0.99 }, SAMPLE_SECOND],
+            1,
+            at,
+        );
+        const stored = await bag.store.listPlateReadings(owner, second);
+        const get = (url: string) => app.request(url, { headers: origin({ cookie }) });
+        const listed = async () =>
+            ((await (await get("/api/plates")).json()) as { plates: { number: string }[] }).plates;
+        const videosOf = (reading: AutomaticPlateReading) =>
+            get(`/api/plates/${plateKey(reading.country, reading.number)}/assets`);
+        const videoIds = async (reading: AutomaticPlateReading) =>
+            ((await (await videosOf(reading)).json()) as { assets: { id: string }[] }).assets.map((a) => a.id);
+
+        expect(await listed(), "nothing approved").toEqual([]);
+        expect((await videosOf(SAMPLE)).status).toBe(404);
+
+        await approve(bag, first);
+        expect(await listed(), "one approved").toEqual([
+            expect.objectContaining({
+                number: "B AB 1234",
+                city: "Berlin",
+                confidence: 0.91,
+                assetCount: 1,
+                readingCount: 1,
+            }),
+        ]);
+        expect(await videoIds(SAMPLE)).toEqual([first]);
+        expect((await videosOf(SAMPLE_SECOND)).status).toBe(404);
+
+        const approved = await app.request(`/api/assets/${second}/approve`, {
+            method: "POST",
+            headers: origin({ cookie }),
+            body: JSON.stringify({ description: "Drive" }),
+        });
+        expect(approved.status).toBe(200);
+        expect(await listed(), "both approved").toEqual([
+            expect.objectContaining({ number: "B AB 1234", assetCount: 2, readingCount: 2 }),
+            expect.objectContaining({ number: "M XY 987", assetCount: 1 }),
+        ]);
+        expect((await videoIds(SAMPLE)).sort()).toEqual([first, second].sort());
+
+        const created = await app.request("/api/shares", {
+            method: "POST",
+            headers: origin({ cookie }),
+            body: JSON.stringify({ assetId: second }),
+        });
+        const { token } = (await created.json()) as { token: string };
+        await bag.store.updateAsset(second, { reviewStatus: "pending" }, at);
+        expect(await listed(), "approval withdrawn").toEqual([
+            expect.objectContaining({ number: "B AB 1234", assetCount: 1 }),
+        ]);
+        expect(await videoIds(SAMPLE)).toEqual([first]);
+        expect(await bag.store.listPlateReadings(owner, second)).toEqual(stored);
+        for (const url of [`/api/assets/${second}/plates`, `/api/public/shares/${token}/assets/${second}/plates`]) {
+            expect(await (await get(url)).text(), url).toContain("M XY 987");
+        }
+    });
+
+    it("judges approval per camera and includes approved clips", async () => {
+        const bag = deps({ readOriginal: async () => [] });
+        const app = createApp(bag);
+        const cookie = await sessionCookie(app);
+        const owner = (await bag.store.findOperator())!.id;
+        const at = "2026-06-01T12:00:00.000Z";
+        const add = async (
+            n: number,
+            filename: string,
+            channel: string,
+            extra: { kind?: "export"; batchId?: string; parentAssetId?: string } = {},
+        ) => {
+            const id = `00000000-0000-4000-8000-00000000000${n}`;
+            await bag.store.insertAsset({
+                id,
+                userId: owner,
+                filename,
+                contentType: "video/mp4",
+                byteSize: 8,
+                storageKey: `users/${owner}/assets/${id}/${filename}`,
+                kind: "original",
+                createdAt: at,
+                ...extra,
+            });
+            await bag.store.updateAsset(
+                id,
+                { status: "ready", durationSec: 45, channel, recordedAt: "2025-03-14T10:15:00.000Z" },
+                at,
+            );
+            return id;
+        };
+        const front = await add(1, "2025_0314_101500_004201F.MP4", "front");
+        const rear = await add(2, "2025_0314_101500_004202R.MP4", "rear");
+        const batchId = "00000000-0000-4000-8000-000000000099";
+        const clipFront = await add(3, "clip-f.mp4", "front", { kind: "export", batchId, parentAssetId: front });
+        const clipRear = await add(4, "clip-r.mp4", "rear", { kind: "export", batchId, parentAssetId: front });
+        await bag.store.replaceAutomaticPlateReadings(owner, front, [SAMPLE, SAMPLE_SECOND], 1, at);
+        await bag.store.replaceAutomaticPlateReadings(owner, rear, [SAMPLE], 1, at);
+        await bag.store.replaceAutomaticPlateReadings(owner, clipRear, [SAMPLE], 1, at);
+        for (const id of [rear, clipFront, clipRear]) await approve(bag, id);
+
+        const get = async (url: string) => (await app.request(url, { headers: origin({ cookie }) })).json();
+        const { plates } = (await get("/api/plates")) as { plates: { key: string }[] };
+        expect(plates).toEqual([expect.objectContaining({ number: "B AB 1234", assetCount: 2, readingCount: 2 })]);
+        const { assets } = (await get(`/api/plates/${plates[0]!.key}/assets`)) as {
+            assets: { id: string; readings: { assetId: string }[] }[];
+        };
+        expect(assets.map((asset) => [asset.id, asset.readings.map((row) => row.assetId)])).toEqual([
+            [rear, [rear]],
+            [clipRear, [clipRear]],
+        ]);
     });
 
     it("lets a public or shared player read stored plates without listing them", async () => {
@@ -312,6 +440,7 @@ describe("plate storage and owner API", () => {
         const readingBody = (await readings.json()) as { readings: { number: string; box: { x: number } }[] };
         expect(readingBody.readings).toHaveLength(2);
         expect(readingBody.readings.map((reading) => reading.number).sort()).toEqual(["B AB 1234", "M XY 987"]);
+        await approve(bag, assetId);
         const listed = await app.request("/api/plates", { headers: origin({ cookie }) });
         const body = (await listed.json()) as { plates: { number: string; assetCount: number }[] };
         expect(body.plates.map((plate) => plate.number).sort()).toEqual(["B AB 1234", "M XY 987"]);
@@ -360,6 +489,7 @@ describe("plate storage and owner API", () => {
             autoNumber: "B AB 1234",
             autoConfidence: 0.5,
         });
+        await approve(bag, assetId);
         const listed = await app.request("/api/plates", { headers: origin({ cookie }) });
         const body = (await listed.json()) as { plates: { number: string }[] };
         expect(body.plates.map((plate) => plate.number)).toEqual(["B XY 9999"]);
@@ -615,6 +745,7 @@ describe("plate storage and owner API", () => {
             },
         ]);
 
+        await approve(bag, assetId);
         const english = await get("/api/plates", { "accept-language": "en" });
         expect(english.plates![0]).toMatchObject({
             city: "City of Cologne",

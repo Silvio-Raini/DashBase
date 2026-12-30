@@ -1,7 +1,29 @@
 /* Drawn plates, shared by the plate list and the editor plate dialog. */
+@font-face {
+    font-family: "Barlow Semi Condensed";
+    font-style: normal;
+    font-weight: 600;
+    font-display: swap;
+    src: url("/fonts/barlow-semi-condensed-600-latin-ext.woff2") format("woff2");
+    unicode-range:
+        U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C4, U+2113, U+2C60-2C7F, U+A720-A7FF;
+}
+
+@font-face {
+    font-family: "Barlow Semi Condensed";
+    font-style: normal;
+    font-weight: 600;
+    font-display: swap;
+    src: url("/fonts/barlow-semi-condensed-600-latin.woff2") format("woff2");
+    unicode-range:
+        U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+
 .plate-face {
     display: grid;
+    grid-template-columns: minmax(0, 1fr);
     gap: 6px;
+    justify-items: start;
     min-width: 0;
 }
 
@@ -9,97 +31,45 @@
     justify-items: center;
 }
 
-/* Physical plate paint, not theme tokens: the number must look like the issuing country. */
+/* The size follows the country's plate format, never the length of the number. */
 .plate-badge {
-    display: flex;
-    align-items: stretch;
+    --plate-width: 196px;
+    flex: none;
+    width: calc(var(--plate-width) * var(--plate-scale, 1));
+    max-width: 100%;
+    aspect-ratio: var(--plate-aspect, 520 / 110);
     overflow: hidden;
-    min-height: 36px;
-    border: 2px solid #1a1a1a;
-    border-radius: 4px;
-    background: #f4f4f0;
-    color: #111;
-    font-family: var(--dc-font-ui, var(--dc-font-body));
-    font-weight: 700;
-    letter-spacing: 0.04em;
+    border-radius: 2% / 9%;
+    box-shadow:
+        0 0 0 1px var(--border-strong),
+        var(--dc-shadow-card);
+    font-family: "Barlow Semi Condensed", var(--dc-font-ui);
+    font-weight: 600;
+    letter-spacing: 0;
     line-height: 1;
+    font-kerning: none;
 }
 
 .plate-face--detail .plate-badge {
-    min-height: 52px;
-    font-size: var(--dc-text-xl);
+    --plate-width: 300px;
 }
 
-.plate-badge-band {
-    display: grid;
-    align-content: space-between;
-    justify-items: center;
-    width: 22px;
-    padding: 3px 0 4px;
-    background: #003399;
-    color: #fff;
-    font-size: 9px;
-    font-weight: 700;
-}
-
-.plate-face--detail .plate-badge-band {
-    width: 28px;
-    font-size: 11px;
-}
-
-.plate-badge-stars {
-    width: 12px;
-    height: 12px;
-    border-radius: 50%;
-    background:
-        radial-gradient(circle, #fc0 1.1px, transparent 1.2px) 50% 18% / 100% 100% no-repeat,
-        #003399;
-}
-
-.plate-badge-number {
-    display: grid;
-    flex: 1;
-    place-items: center;
-    padding: 4px 8px;
-    white-space: nowrap;
-}
-
-.plate-badge--de .plate-badge-number,
-.plate-badge--at .plate-badge-number {
-    letter-spacing: 0.08em;
-}
-
-.plate-badge--ch .plate-badge-band {
-    background: #d52b1e;
-}
-
-.plate-badge--ch .plate-badge-stars {
-    background: #d52b1e;
-    box-shadow: inset 0 0 0 3px #fff;
-}
-
-.plate-badge--at {
-    border-color: #c8102e;
-}
-
-.plate-badge--gb {
-    background: #f7d117;
-}
-
-.plate-badge--gb .plate-badge-band {
-    display: none;
-}
-
-.plate-badge--plain .plate-badge-band {
-    display: none;
+.plate-badge svg {
+    display: block;
+    width: 100%;
+    height: 100%;
 }
 
 .plate-face-meta {
     display: flex;
     flex-wrap: wrap;
-    gap: 4px 10px;
+    gap: 2px 10px;
+    min-width: 0;
+    max-width: 100%;
     color: var(--fg-dim);
     font-size: var(--dc-text-sm);
+    line-height: 1.35;
+    overflow-wrap: anywhere;
 }
 
 .plate-face-country {

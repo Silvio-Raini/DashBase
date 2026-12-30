@@ -49,19 +49,29 @@ async function expectReadableNavLabels(page: Page): Promise<void> {
     expect(visibleCount).toBeGreaterThan(1);
 }
 
-async function mockPlates(
-    page: Page,
-    plates: Array<typeof BERLIN & { regionName?: string; parentRegion?: string }> = [BERLIN, MUNICH],
-): Promise<void> {
+interface MockPlate {
+    key: string;
+    number: string;
+    country: string | null;
+    city: string | null;
+    confidence: number;
+    assetCount: number;
+    readingCount: number;
+    regionCode?: string;
+    regionName?: string;
+    parentRegion?: string;
+}
+
+async function mockPlates(page: Page, plates: MockPlate[] = [BERLIN, MUNICH]): Promise<void> {
     await mockApi(page, true, true);
     await page.route("**/api/plates", (route) => route.fulfill({ json: { plates } }));
     await page.route("**/api/plates/*/assets", (route) => {
         const key = decodeURIComponent(new URL(route.request().url()).pathname.split("/")[3] ?? "");
-        if (key !== BERLIN_KEY && key !== MUNICH_KEY)
-            return route.fulfill({ status: 404, json: { error: "not_found" } });
+        const plate = plates.find((item) => item.key === key);
+        if (!plate) return route.fulfill({ status: 404, json: { error: "not_found" } });
         return route.fulfill({
             json: {
-                plate: key === BERLIN_KEY ? BERLIN : MUNICH,
+                plate,
                 assets: [
                     {
                         id: ASSET_ID,
@@ -102,6 +112,57 @@ test("the signed-in menu opens plates and a plate opens its videos", async ({ pa
     await expect(view.locator(".playlist-row")).toHaveCount(1);
     await view.getByRole("link", { name: "M XY 987, Germany, München" }).click();
     await expect(view.getByRole("heading", { level: 2 })).toHaveText("M XY 987");
+});
+
+test("plates keep their country's format and design", async ({ page }) => {
+    await mockPlates(page, [
+        BERLIN,
+        { ...BERLIN, key: "short", number: "B Q 7" },
+        { ...BERLIN, key: "krakow", number: "KR 4XY21", country: "PL", city: null, regionName: "Kraków" },
+        { ...BERLIN, key: "paris", number: "AB-123-CD", country: "FR", city: "Paris", regionCode: "75" },
+        { ...BERLIN, key: "dutch", number: "GH-456-K", country: "NL", city: null },
+        { ...BERLIN, key: "unknown", number: "XY 9876", country: null, city: null },
+    ]);
+    await page.goto("/en/plates");
+    await waitForView(page);
+    const view = page.locator("#dashbase-platform .plates-page");
+    const badge = (number: string) => view.locator(".plate-nav-link", { hasText: number }).locator(".plate-badge");
+
+    const long = await badge("B AB 1234").boundingBox();
+    const short = await badge("B Q 7").boundingBox();
+    expect(long).not.toBeNull();
+    expect(short?.width).toBeCloseTo(long!.width, 0);
+    expect(short?.height).toBeCloseTo(long!.height, 0);
+    expect(long!.width / long!.height).toBeCloseTo(520 / 110, 1);
+    expect(await badge("B AB 1234").evaluate((node) => getComputedStyle(node).fontFamily)).toContain(
+        "Barlow Semi Condensed",
+    );
+    await expect
+        .poll(() =>
+            page.evaluate(() =>
+                [...document.fonts].some((face) => face.family.includes("Barlow") && face.status === "loaded"),
+            ),
+        )
+        .toBe(true);
+
+    await expect(badge("B AB 1234").locator(".plate-badge-code")).toHaveText("D");
+    await expect(badge("KR 4XY21").locator(".plate-badge-code")).toHaveText("PL");
+    await expect(badge("KR 4XY21").locator(".plate-badge-number")).toHaveText("KR 4XY21");
+    await expect(badge("AB-123-CD").locator(".plate-badge-code")).toHaveText(["F", "75"]);
+    await expect(badge("GH-456-K").locator(".plate-badge-ground")).not.toHaveAttribute(
+        "fill",
+        (await badge("B AB 1234").locator(".plate-badge-ground").getAttribute("fill")) ?? "",
+    );
+    await expect(badge("XY 9876")).toHaveClass(/plate-badge--plain/);
+    await expect(badge("XY 9876").locator(".plate-badge-band")).toHaveCount(0);
+
+    await view.getByRole("link", { name: "KR 4XY21, Poland, Kraków" }).click();
+    const cover = view.locator(".plate-cover");
+    await expect(cover.locator(".plate-badge--pl .plate-badge-code")).toHaveText("PL");
+    await expect(cover.locator(".plate-face-city")).toHaveText("Kraków");
+    const frame = await cover.locator(".plate-badge").boundingBox();
+    const drawing = await cover.locator(".plate-badge svg").boundingBox();
+    expect(drawing?.width).toBeCloseTo(frame!.width, 0);
 });
 
 test("plate search finds a number, a country and a city alone", async ({ page }) => {
