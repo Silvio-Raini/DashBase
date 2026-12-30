@@ -1,6 +1,6 @@
 import { createLogger } from "../log.js";
 import { channelLabel, ct, ctName, formatBytes } from "./copy.js";
-import { el, setText } from "./elements.js";
+import { el, lucide, setText } from "./elements.js";
 import { navigate } from "./navigation.js";
 import {
     fetchProcessing,
@@ -18,6 +18,7 @@ import { ensureStoragePathForUpload, storagePathMessage } from "./storage-path.j
 import { ApiError } from "./api.js";
 import { announceQueuedFiles, uploadFile } from "./upload.js";
 import { loadUploadLimit, runUploadQueue, type UploadQueue } from "./upload-queue.js";
+import { loadRememberedTray, type RememberedRecording, saveRememberedTray } from "./upload-tray-memory.js";
 
 /** `processing` and `unprocessed` follow a finished upload on the server. */
 type ItemStatus = "queued" | "uploading" | "processing" | "done" | "duplicate" | "failed" | "unprocessed";
@@ -36,6 +37,8 @@ interface UploadItem {
     attempts: number;
     assetId: string | null;
     processing: ProcessingAsset | null;
+    /** Whether the user opened or closed the steps of a finished recording. */
+    isExpanded: boolean | null;
 }
 
 interface RowView {
@@ -43,6 +46,8 @@ interface RowView {
     meta: HTMLElement;
     fill: HTMLElement;
     size: HTMLElement;
+    line: HTMLElement;
+    stepsToggle: HTMLButtonElement | null;
     steps: HTMLElement | null;
     note: HTMLElement | null;
     retry: HTMLButtonElement | null;
@@ -70,6 +75,7 @@ const ALWAYS_EXPANDED = 3;
 /** Spare rows to hold still in case the first one in view leaves or moves. */
 const ANCHOR_ROWS = 3;
 const DISMISSED_KEY = "dashbase-processing-dismissed";
+const CHEVRON_DOWN = ["m6 9 6 6 6-6"];
 
 const log = createLogger("upload-tray");
 
@@ -90,6 +96,8 @@ let isWatching = false;
 let isListening = false;
 let hasPollFailed = false;
 let dismissed: Set<string> | null = null;
+/** Remembered recordings the server has not answered for yet. */
+let unrestored: RememberedRecording[] = [];
 
 /** True while at least one file is waiting or uploading. */
 export function hasActiveUploads(): boolean {
@@ -120,6 +128,13 @@ export function watchProcessing(isSignedIn: boolean): void {
             if (typeof id !== "string") return;
             dismissedIds().delete(id);
             saveDismissed();
+            const listed = items.find((item) => item.assetId === id && item.status !== "processing");
+            if (listed) {
+                listed.status = "processing";
+                listed.processing = null;
+                listed.ratio = 0;
+                listed.isExpanded = null;
+            }
             collapsed = false;
             isWatching = true;
             void poll();
@@ -128,12 +143,35 @@ export function watchProcessing(isSignedIn: boolean): void {
     if (isSignedIn === isWatching) return;
     isWatching = isSignedIn;
     if (isSignedIn) {
+        const remembered = loadRememberedTray();
+        unrestored = remembered.recordings;
+        if (unrestored.length > 0 && items.length === 0) collapsed = remembered.isCollapsed;
         void poll();
         return;
     }
     window.clearTimeout(pollTimer);
-    items = items.filter((item) => item.status !== "processing" && item.file != null);
+    // The remembered recordings stay stored for the next sign-in in this tab.
+    items = items.filter((item) => item.status !== "processing" && item.file != null && !item.processing);
+    unrestored = [];
     if (tray) paintNow();
+}
+
+/** A finished recording whose steps can be opened again. */
+function hasFinishedSteps(item: UploadItem): boolean {
+    return (item.status === "done" || item.status === "unprocessed") && (item.processing?.steps.length ?? 0) > 0;
+}
+
+function rememberTray(): void {
+    if (!isWatching) return;
+    const listed = items.flatMap((item): RememberedRecording[] => {
+        if (!item.assetId || (item.status !== "processing" && !hasFinishedSteps(item))) return [];
+        return [{ id: item.assetId, isFinished: item.status !== "processing", isExpanded: item.isExpanded }];
+    });
+    const known = new Set(listed.map(({ id }) => id));
+    saveRememberedTray({
+        isCollapsed: collapsed,
+        recordings: [...unrestored.filter(({ id }) => !known.has(id)), ...listed],
+    });
 }
 
 /** Queues files into the bottom-right tray without leaving the current page. */
@@ -156,6 +194,7 @@ export function enqueueUploads(files: readonly File[]): void {
                 attempts: 0,
                 assetId: null,
                 processing: null,
+                isExpanded: null,
             });
         }
         collapsed = false;
@@ -339,8 +378,11 @@ async function poll(): Promise<void> {
     window.clearTimeout(pollTimer);
     const hidden = [...dismissedIds()];
     const ids = [
-        ...items.flatMap((item) => (item.status === "processing" && item.assetId ? [item.assetId] : [])),
-        ...hidden,
+        ...new Set([
+            ...items.flatMap((item) => (item.status === "processing" && item.assetId ? [item.assetId] : [])),
+            ...unrestored.map(({ id }) => id),
+            ...hidden,
+        ]),
     ];
     let hasSettled = false;
     try {
@@ -405,8 +447,7 @@ function applyProcessing(assets: ProcessingAsset[], requested: readonly string[]
         kept.push(item);
     }
     const known = new Set(kept.map((item) => item.assetId));
-    for (const asset of assets) {
-        if (asset.status !== "processing" || known.has(asset.id) || dismissedIds().has(asset.id)) continue;
+    const restore = (asset: ProcessingAsset, isExpanded: boolean | null): void => {
         const item: UploadItem = {
             id: asset.id,
             file: null,
@@ -419,9 +460,25 @@ function applyProcessing(assets: ProcessingAsset[], requested: readonly string[]
             attempts: 0,
             assetId: asset.id,
             processing: null,
+            isExpanded,
         };
         applyStatus(item, asset);
         kept.push(item);
+        known.add(asset.id);
+    };
+    for (const { id, isFinished, isExpanded } of unrestored) {
+        const asset = byId.get(id);
+        if (!asset || known.has(id) || dismissedIds().has(id)) continue;
+        if (asset.status !== "processing") {
+            if (!isFinished) hasSettled = true;
+            if (asset.steps.length === 0) continue;
+        }
+        restore(asset, asset.status === "processing" ? null : isExpanded);
+    }
+    unrestored = [];
+    for (const asset of assets) {
+        if (asset.status !== "processing" || known.has(asset.id) || dismissedIds().has(asset.id)) continue;
+        restore(asset, null);
     }
     let isDismissedChanged = false;
     for (const id of dismissedIds()) {
@@ -439,6 +496,7 @@ function applyProcessing(assets: ProcessingAsset[], requested: readonly string[]
     const after = JSON.stringify(items.map((item) => [item.id, item.status, item.processing]));
     // An unchanged answer needs no repaint.
     if (before !== after) paintNow();
+    else rememberTray();
     return hasSettled;
 }
 
@@ -513,7 +571,9 @@ function ensureTray(): TrayView {
         for (const item of items) {
             if (item.status === "processing" && item.assetId) dismissedIds().add(item.assetId);
         }
+        for (const { id, isFinished } of unrestored) if (!isFinished) dismissedIds().add(id);
         saveDismissed();
+        unrestored = [];
         items = [];
         batchId = null;
         paintNow();
@@ -524,7 +584,9 @@ function ensureTray(): TrayView {
     const body = el("div", "dashbase-upload-tray-body");
     const foot = el("div", "dashbase-upload-tray-foot");
     const openPending = trayButton("dc-btn dc-btn--primary", "pending", () => {
-        items = items.filter((row) => row.status === "failed" || row.status === "processing");
+        items = items.filter((row) => row.status === "failed" || row.status === "processing" || hasFinishedSteps(row));
+        // Finished recordings stay within reach without covering the player.
+        if (items.some(hasFinishedSteps)) collapsed = true;
         paintNow();
         navigate("/pending");
     });
@@ -612,6 +674,7 @@ function restoreScroll(body: HTMLElement, anchors: readonly ScrollAnchor[], move
 
 function paintNow(): void {
     const { root, title, local, toggle, dismiss, body, hint, rows, foot, openPending } = ensureTray();
+    rememberTray();
     if (items.length === 0) {
         root.hidden = true;
         body.replaceChildren();
@@ -720,8 +783,10 @@ function createRow(item: UploadItem): RowView {
     const fill = el("i", "");
     bar.append(fill);
     const size = el("small", "");
-    node.append(name, meta, bar, size);
-    return { node, meta, fill, size, steps: null, note: null, retry: null };
+    const line = el("div", "dashbase-upload-tray-line");
+    line.append(size);
+    node.append(name, meta, bar, line);
+    return { node, meta, fill, size, line, stepsToggle: null, steps: null, note: null, retry: null };
 }
 
 function paintProgress(view: RowView, item: UploadItem): void {
@@ -737,7 +802,10 @@ function paintRow(view: RowView, item: UploadItem, isGrouped: boolean, isExpande
     const camera = isGrouped ? channelLabel(item.processing?.channel) : null;
     setText(view.size, camera ? `${camera} · ${formatBytes(item.size)}` : formatBytes(item.size));
 
-    const details = item.processing ? processingDetails(item.processing, isExpanded) : null;
+    const isFoldable = hasFinishedSteps(item);
+    const isOpen = isFoldable ? areStepsOpen(item) : isExpanded;
+    paintStepsToggle(view, item, isFoldable, isOpen);
+    const details = item.processing ? processingDetails(item.processing, isOpen) : null;
     if (item.processing && details) {
         if (!view.steps) {
             view.steps = el("ul", "dashbase-processing-steps");
@@ -777,11 +845,38 @@ function paintRow(view: RowView, item: UploadItem, isGrouped: boolean, isExpande
     }
 }
 
+/** A cleanly finished recording folds its steps away; a failed step stays in view. */
+function areStepsOpen(item: UploadItem): boolean {
+    const asset = item.processing;
+    return item.isExpanded ?? (asset?.status === "ready" && hasFailedStep(asset));
+}
+
+function paintStepsToggle(view: RowView, item: UploadItem, isFoldable: boolean, isOpen: boolean): void {
+    if (!isFoldable) {
+        view.stepsToggle?.remove();
+        view.stepsToggle = null;
+        return;
+    }
+    if (!view.stepsToggle) {
+        view.stepsToggle = trayButton("dashbase-processing-toggle", `steps:${item.id}`, () => {
+            item.isExpanded = !areStepsOpen(item);
+            paintNow();
+        });
+        view.stepsToggle.append(el("span", ""), lucide(CHEVRON_DOWN));
+        view.line.append(view.stepsToggle);
+    }
+    const toggle = view.stepsToggle;
+    toggle.setAttribute("aria-expanded", isOpen ? "true" : "false");
+    toggle.setAttribute("aria-label", ctName("processingStepsLabel", item.name));
+    if (toggle.firstElementChild instanceof HTMLElement) setText(toggle.firstElementChild, ct("processingStepsToggle"));
+}
+
 /** Null when the row shows no steps. */
 function processingDetails(asset: ProcessingAsset, isExpanded: boolean): { note: string | null } | null {
-    if (asset.steps.length === 0) return null;
-    if (asset.status === "ready") return hasFailedStep(asset) ? { note: ct("processingStepFailedNote") } : null;
-    if (asset.status !== "processing" || !isExpanded) return null;
+    if (asset.steps.length === 0 || !isExpanded) return null;
+    if (asset.status === "ready") return { note: hasFailedStep(asset) ? ct("processingStepFailedNote") : null };
+    if (asset.status === "failed") return { note: null };
+    if (asset.status !== "processing") return null;
     if (!asset.waitingFor) return { note: null };
     return { note: ct(asset.waitingFor === "cameras" ? "processingWaitingCameras" : "processingWaitingUpload") };
 }

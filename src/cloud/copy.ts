@@ -122,6 +122,7 @@ export type CloudKey =
     | "processingTrayFinishedWithErrors"
     | "processingTrayHint"
     | "processingStepsLabel"
+    | "processingStepsToggle"
     | "processingStepProbe"
     | "processingStepPoster"
     | "processingStepGps"
@@ -322,6 +323,7 @@ const en: Record<CloudKey, string> = {
     processingTrayFinishedWithErrors: "Finished with errors",
     processingTrayHint: "Recordings appear under Pending once every step has finished.",
     processingStepsLabel: "Processing steps for {name}",
+    processingStepsToggle: "Steps",
     processingStepProbe: "Video details",
     processingStepPoster: "Thumbnail",
     processingStepGps: "GPS track",
@@ -610,6 +612,7 @@ const de: Record<CloudKey, string> = {
     processingTrayFinishedWithErrors: "Mit Fehlern fertig",
     processingTrayHint: "Aufnahmen erscheinen unter Ausstehend, sobald alle Schritte fertig sind.",
     processingStepsLabel: "Verarbeitungsschritte für {name}",
+    processingStepsToggle: "Schritte",
     processingStepProbe: "Videodaten",
     processingStepPoster: "Vorschaubild",
     processingStepGps: "GPS-Track",
