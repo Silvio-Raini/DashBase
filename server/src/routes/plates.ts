@@ -106,6 +106,33 @@ export function registerPlates(app: Hono, deps: Deps): void {
             key: plateKey(updated.country, updated.number),
         });
     });
+
+    // Other recordings' sightings come in the query: some proxies drop a DELETE body.
+    app.delete("/api/assets/:id/plates/:readingId", async (c) => {
+        const owner = userId(c);
+        const asset = await deps.store.getAsset(owner, c.req.param("id"));
+        if (!asset) return jsonError(c, 404, "not_found");
+        const alsoIds = alsoReadingIds(c.req.queries("alsoReadingIds"));
+        if (!alsoIds) return jsonError(c, 400, "invalid_plate");
+        const readingId = c.req.param("readingId");
+        const targets = [{ assetId: asset.id, readingId }];
+        if (alsoIds.length > 0) {
+            const spread = await sameVehicleElsewhere(deps, owner, asset.id, readingId, alsoIds);
+            if (!spread) return jsonError(c, 404, "not_found");
+            for (const id of spread.others) {
+                const other = spread.sightings.find((row) => row.id === id);
+                if (other) targets.push({ assetId: other.assetId, readingId: id });
+            }
+        }
+        const at = deps.now().toISOString();
+        const deleted: string[] = [];
+        for (const target of targets) {
+            const ids = await deps.store.deletePlateReading(owner, target.assetId, target.readingId, at);
+            if (ids.length === 0 && target.readingId === readingId) return jsonError(c, 404, "not_found");
+            deleted.push(...ids);
+        }
+        return c.json({ deleted });
+    });
 }
 
 /** The capture of every asset these readings were found in, in the readings' order. */
@@ -143,7 +170,7 @@ function alsoReadingIds(value: unknown): string[] | null {
 }
 
 /**
- * One reading per other recording of the same vehicle, for a correction that
+ * One reading per other recording of the same vehicle, for a change that
  * spans the cameras and files open together. Null when an id does not fit.
  */
 async function sameVehicleElsewhere(

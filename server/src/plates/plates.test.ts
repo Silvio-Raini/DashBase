@@ -11,8 +11,10 @@ import type { ObjectStorage } from "../storage/s3.js";
 import { createStoragePathConfig } from "../storage-path.js";
 import { plateKey } from "./catalog.js";
 import { closePlateDetector } from "./detect.js";
-import { backfillPlates } from "./job.js";
+import { backfillPlates, enqueuePlates } from "./job.js";
 import { closePlateOcr } from "./ocr.js";
+import { automaticRow } from "./rows.js";
+import { suppressedReadings, suppressionOf } from "./suppress.js";
 import { readOriginal } from "./read.js";
 import { type AutomaticPlateReading, PLATES_VERSION, type PlateReader } from "./types.js";
 
@@ -852,6 +854,144 @@ describe("plate storage and owner API", () => {
         expect((await bag.store.listPlateReadings(owner, assetId))[0]!.number).toBe("K AB 1234");
     });
 
+    describe("deleting a plate", () => {
+        const at = "2026-06-01T12:00:00.000Z";
+        const SIGN: AutomaticPlateReading = {
+            ...DETAILED,
+            number: "TEMPTIN",
+            rawPlate: "TEMPTIN",
+            country: null,
+            countryCode: null,
+            city: null,
+            regionCode: null,
+            regionName: null,
+            parentRegion: null,
+            isActiveCode: null,
+            confidence: 0.5,
+        };
+
+        async function setup(readings: AutomaticPlateReading[]) {
+            const reader = { next: readings, reads: 0 };
+            const bag = deps({
+                readOriginal: async () => {
+                    reader.reads += 1;
+                    return reader.next;
+                },
+            });
+            const app = createApp(bag);
+            const cookie = await sessionCookie(app);
+            const assetId = await readyVideo(bag, cookie, app);
+            const owner = (await bag.store.findOperator())!.id;
+            await bag.store.replaceAutomaticPlateReadings(owner, assetId, readings, PLATES_VERSION - 1, at);
+            const list = (id = assetId) => bag.store.listPlateReadings(owner, id);
+            const remove = (readingId: string, query = "", id = assetId) =>
+                app.request(`/api/assets/${id}/plates/${readingId}${query}`, {
+                    method: "DELETE",
+                    headers: origin({ cookie }),
+                });
+            return { bag, app, cookie, assetId, owner, reader, list, remove };
+        }
+
+        it("removes the plate everywhere and keeps it out of later re-reads", async () => {
+            const { bag, app, cookie, assetId, owner, reader, list, remove } = await setup([SIGN, SAMPLE_SECOND]);
+            await bag.store.updateAsset(assetId, { visibility: "public", reviewStatus: "approved" }, at);
+            const [sign] = await list();
+            const removed = await remove(sign!.id);
+            expect(removed.status).toBe(200);
+            expect(await removed.json()).toEqual({ deleted: [sign!.id] });
+
+            const expectGone = async () => {
+                expect((await list()).map((row) => row.number)).toEqual(["M XY 987"]);
+                for (const url of [
+                    "/api/plates",
+                    `/api/assets/${assetId}/plates`,
+                    `/api/public/videos/${assetId}/plates`,
+                ]) {
+                    const body = JSON.stringify(await (await app.request(url, { headers: origin({ cookie }) })).json());
+                    expect(body, url).toContain("M XY 987");
+                    expect(body, url).not.toContain("TEMPTIN");
+                    expect(body, url).not.toContain("QX 4711");
+                }
+            };
+            await expectGone();
+            expect((await remove(sign!.id)).status).toBe(404);
+
+            // The stored scan is older than the reader, as after a version bump.
+            reader.next = [{ ...SIGN, number: "QX 4711", rawPlate: "QX4711", trackId: "t7" }, SAMPLE_SECOND];
+            await backfillPlates(bag);
+            await runDueJobs(bag, 1);
+            expect(reader.reads).toBe(1);
+            await expectGone();
+
+            reader.next = [SIGN, SAMPLE_SECOND];
+            await enqueuePlates(bag, (await bag.store.getAsset(owner, assetId))!);
+            await runDueJobs(bag, 1);
+            expect(reader.reads).toBe(2);
+            await expectGone();
+
+            await bag.store.replaceAutomaticPlateReadings(owner, assetId, [SIGN], PLATES_VERSION + 1, at);
+            expect(await list()).toEqual([]);
+        });
+
+        it("holds when the owner deletes while a re-read is running", async () => {
+            const { bag, assetId, owner, list, remove } = await setup([SIGN]);
+            const [sign] = await list();
+            bag.plates = {
+                readOriginal: async () => {
+                    expect((await remove(sign!.id)).status).toBe(200);
+                    return [SIGN];
+                },
+            };
+            await backfillPlates(bag);
+            await runDueJobs(bag, 1);
+            expect(await bag.store.listVideosNeedingPlates(PLATES_VERSION)).toEqual([]);
+            expect(await list(assetId)).toEqual([]);
+        });
+
+        it("removes every sighting of the vehicle, also a corrected one", async () => {
+            const later = { ...DETAILED, startSec: 8, endSec: 9, boxHistory: [] };
+            const { bag, app, cookie, assetId, owner, list, remove } = await setup([DETAILED, later, SAMPLE_SECOND]);
+            const rear = await readyVideo(bag, cookie, app, true);
+            await bag.store.replaceAutomaticPlateReadings(owner, rear, [DETAILED, SAMPLE_SECOND], 1, at);
+            const [first, second] = await list();
+            const [rearFirst, rearOther] = await list(rear);
+            await bag.store.correctPlateReading(owner, first!.id, { number: "HH XY 12" }, at);
+            await bag.store.correctPlateReading(owner, rearFirst!.id, { number: "HH XY 12" }, at);
+
+            expect((await remove(first!.id, `?alsoReadingIds=${rearOther!.id}`)).status).toBe(404);
+            expect((await remove(rearFirst!.id)).status, "reading of another recording").toBe(404);
+            expect(await list()).toHaveLength(3);
+
+            const removed = await remove(first!.id, `?alsoReadingIds=${rearFirst!.id}`);
+            expect(await removed.json()).toEqual({ deleted: [first!.id, second!.id, rearFirst!.id] });
+            for (const id of [assetId, rear]) {
+                expect((await list(id)).map((row) => row.number)).toEqual(["M XY 987"]);
+                await bag.store.replaceAutomaticPlateReadings(owner, id, [DETAILED, SAMPLE_SECOND], PLATES_VERSION, at);
+                expect((await list(id)).map((row) => row.number)).toEqual(["M XY 987"]);
+            }
+        });
+
+        it("refuses visitors and other accounts", async () => {
+            const { bag, app, assetId, list, remove } = await setup([SIGN]);
+            await bag.store.updateAsset(assetId, { visibility: "public", reviewStatus: "approved" }, at);
+            const [sign] = await list();
+            const anonymous = await app.request(`/api/assets/${assetId}/plates/${sign!.id}`, {
+                method: "DELETE",
+                headers: origin(),
+            });
+            expect(anonymous.status).toBe(401);
+            const open = await app.request(`/api/public/videos/${assetId}/plates/${sign!.id}`, {
+                method: "DELETE",
+                headers: origin(),
+            });
+            expect(open.status).toBeGreaterThanOrEqual(400);
+            const stranger = "99999999-9999-4999-8999-999999999999";
+            expect(await bag.store.deletePlateReading(stranger, assetId, sign!.id, at)).toEqual([]);
+            expect((await remove("unknown")).status).toBe(404);
+            expect(await list()).toHaveLength(1);
+        });
+    });
+
     it("stores a plate read failure without the plate text", async () => {
         const reader: PlateReader = {
             readOriginal: async () => {
@@ -925,5 +1065,10 @@ describe("local plate reader", () => {
         expect(numbers.some((number) => number.includes("BAB1234"))).toBe(true);
         expect(numbers.some((number) => number.includes("MXY987"))).toBe(true);
         expect(new Set(readings.map((reading) => Math.round(reading.boxX))).size).toBeGreaterThanOrEqual(2);
+        const [first, second] = readings as [AutomaticPlateReading, AutomaticPlateReading];
+        const at = "2026-06-01T12:00:00.000Z";
+        const deleted = suppressionOf(automaticRow("u", "a", first, at), at);
+        const misread = { ...first, number: "QX 4711", rawPlate: "QX4711" };
+        expect([...suppressedReadings([misread, second], [deleted])]).toEqual([misread]);
     }, 90_000);
 });

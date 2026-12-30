@@ -473,6 +473,8 @@ export const koDict = {
     "player.preview.useCamera": "Use {camera} as preview image", // TODO i18n:
     "player.preview.saved": "Preview image saved", // TODO i18n:
     "player.preview.failed": "Couldn't save the preview image. Try again.", // TODO i18n:
+    "player.plate.deleted": "번호판을 삭제했습니다",
+    "player.plate.deleteFailed": "번호판을 삭제하지 못했습니다. 다시 시도하세요.",
     "player.loop.off": "주행 반복",
     "player.loop.on": "반복 켜짐",
     "player.loop.advance": "모든 주행 재생",

@@ -464,6 +464,8 @@ export const plDict = {
     "player.preview.useCamera": "Use {camera} as preview image", // TODO i18n:
     "player.preview.saved": "Preview image saved", // TODO i18n:
     "player.preview.failed": "Couldn't save the preview image. Try again.", // TODO i18n:
+    "player.plate.deleted": "Tablica rejestracyjna usunięta",
+    "player.plate.deleteFailed": "Nie udało się usunąć tablicy rejestracyjnej. Spróbuj ponownie.",
     "player.loop.off": "Zapętl przejazd",
     "player.loop.on": "Pętla włączona",
     "player.loop.advance": "Odtwarzaj wszystkie przejazdy",

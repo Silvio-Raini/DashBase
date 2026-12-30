@@ -465,6 +465,8 @@ export const enDict = {
     "player.preview.useCamera": "Use {camera} as preview image",
     "player.preview.saved": "Preview image saved",
     "player.preview.failed": "Couldn't save the preview image. Try again.",
+    "player.plate.deleted": "License plate deleted",
+    "player.plate.deleteFailed": "Couldn't delete the license plate. Try again.",
     "player.loop.off": "Loop trip",
     "player.loop.on": "Loop on",
     "player.loop.advance": "Play all trips",
