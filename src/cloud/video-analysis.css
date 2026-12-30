@@ -46,12 +46,8 @@
 .view-menu-popover.analysis-panel {
     width: 300px;
     gap: 0;
-}
-
-.analysis-panel.is-below {
-    top: 100%;
-    bottom: auto;
-    margin: var(--dc-space-1) 0 0;
+    overflow-y: auto;
+    overscroll-behavior: contain;
 }
 
 .analysis-panel > * {

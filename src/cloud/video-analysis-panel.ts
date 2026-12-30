@@ -3,6 +3,7 @@
 
 import { t } from "../i18n/index.js";
 import type { I18nKey } from "../i18n/keys.js";
+import { initPlayerPopoverPosition } from "../ui/player-popover.js";
 import { createPopover } from "../ui/popover-lifecycle.js";
 import { type AnalysisColorKey, type AnalysisSettings, CATEGORY_TOGGLES } from "../video-analysis/settings.js";
 import {
@@ -48,11 +49,6 @@ const LANE_LABELS: Record<LaneDirection, I18nKey> = {
     same: "videoAnalysis.lane.same",
     opposite: "videoAnalysis.lane.opposite",
 };
-
-const EDGE_PX = 8;
-const GAP_PX = 4;
-/** With less room above the button the panel opens below it. */
-const MIN_ROOM_PX = 360;
 
 /** What one overlay adds to the options. */
 export interface AnalysisOptions {
@@ -103,10 +99,6 @@ function bindPanel(): { refill: () => void; unbind: () => void } {
     let refresh: Array<() => void> = [];
     let wasFolded = false;
 
-    const place = (): void => {
-        if (!panel.hidden) placePanel(panel, opener());
-    };
-    const resized = new ResizeObserver(place);
     const popover = createPopover({
         button,
         panel,
@@ -118,13 +110,8 @@ function bindPanel(): { refill: () => void; unbind: () => void } {
             refreshAnalysisPaint();
             refresh = fill(panel, mergedOptions());
             panel.hidden = false;
-            place();
-            resized.observe(panel);
-            window.addEventListener("resize", place);
         },
         hide: () => {
-            resized.disconnect();
-            window.removeEventListener("resize", place);
             panel.hidden = true;
             refresh = [];
             if (panel.parentElement !== wrap) wrap.append(panel);
@@ -144,6 +131,8 @@ function bindPanel(): { refill: () => void; unbind: () => void } {
     });
     folding.observe(wrap, { attributes: true, attributeFilter: ["data-overflow-hidden"] });
     const cleanups = [
+        // The viewer clips whatever reaches past it, so the panel opens upward like the other menus.
+        initPlayerPopoverPosition(opener, panel),
         subscribeAnalysis(sync),
         subscribeAnalysisSettings(() => {
             for (const run of refresh) run();
@@ -165,24 +154,6 @@ function bindPanel(): { refill: () => void; unbind: () => void } {
             panel.replaceChildren();
         },
     };
-}
-
-/** Opens upward like the other player menus, or downward where the bar sits high on a phone. */
-function placePanel(panel: HTMLElement, anchor: HTMLElement): void {
-    // On a phone the overflow button's wrapper is static and the panel hangs on the bar.
-    const at = (panel.offsetParent ?? anchor).getBoundingClientRect();
-    const left = EDGE_PX;
-    const right = window.innerWidth - EDGE_PX;
-    const above = at.top - GAP_PX - EDGE_PX;
-    const below = window.innerHeight - at.bottom - GAP_PX - EDGE_PX;
-    const isBelow = above < MIN_ROOM_PX && below > above;
-    panel.classList.toggle("is-below", isBelow);
-    panel.style.maxWidth = `${Math.max(0, right - left)}px`;
-    panel.style.maxHeight = `${Math.max(0, isBelow ? below : above)}px`;
-    panel.style.translate = "0px";
-    const rect = panel.getBoundingClientRect();
-    const x = Math.max(left, Math.min(rect.left, right - rect.width));
-    panel.style.translate = `${x - rect.left}px`;
 }
 
 /** Builds the rows and returns what brings them in line with the settings. */

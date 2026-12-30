@@ -316,10 +316,22 @@ test.describe("phone", () => {
         await menu.getByRole("button", { name: "Optionen für die Videoanalyse" }).tap();
         const panel = page.locator(PANEL);
         await expect(panel).toBeVisible();
+        await page.locator(".layout").evaluate((layout) => {
+            layout.scrollTop = 120;
+        });
+        await expect
+            .poll(() =>
+                panel.evaluate((el) => {
+                    const { left, top, right, bottom } = el.getBoundingClientRect();
+                    return [top + 4, bottom - 4].every((y) =>
+                        el.contains(document.elementFromPoint((left + right) / 2, y)),
+                    );
+                }),
+            )
+            .toBe(true);
         const box = (await panel.boundingBox())!;
         expect(box.x).toBeGreaterThanOrEqual(0);
         expect(box.x + box.width).toBeLessThanOrEqual(390);
-        expect(box.y).toBeGreaterThanOrEqual(0);
         await shot(page, "video-analysis-options-phone");
 
         await option(page, "showPedestrians").tap();
