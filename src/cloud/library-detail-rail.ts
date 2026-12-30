@@ -4,7 +4,7 @@ import { setDrawerOpen, syncDrawerA11y } from "../ui/mobile-drawer.js";
 import { notify } from "../ui/notifications.js";
 import { api } from "./api.js";
 import { formatDuration } from "./asset-display.js";
-import { confirmCloudDelete, confirmRemoveFromPlaylist, recordingSubject } from "./confirm-delete.js";
+import { confirmCloudDelete, recordingSubject } from "./confirm-delete.js";
 import { channelLabel, ct, formatBytes } from "./copy.js";
 import { appUrl, navigate } from "./navigation.js";
 import {
@@ -247,7 +247,9 @@ export async function showLibraryDetailRail(assetId: string): Promise<void> {
             const box = document.createElement("input");
             box.type = "checkbox";
             box.checked = membership.has(item.id);
-            const saveMembership = (on: boolean): void => {
+            box.addEventListener("change", () => {
+                if (token !== paintToken || currentId !== assetId) return;
+                const on = box.checked;
                 status.hidden = false;
                 status.textContent = ct("saving");
                 const request = on ? addAssetToPlaylist(item.id, assetId) : removeAssetFromPlaylist(item.id, assetId);
@@ -263,20 +265,6 @@ export async function showLibraryDetailRail(assetId: string): Promise<void> {
                         box.checked = !on;
                         status.textContent = ct("error");
                     });
-            };
-            box.addEventListener("change", () => {
-                if (token !== paintToken || currentId !== assetId) return;
-                if (box.checked) {
-                    saveMembership(true);
-                    return;
-                }
-                // The box stays ticked until the removal is confirmed.
-                box.checked = true;
-                void confirmRemoveFromPlaylist(asset, item.name, box).then((isConfirmed) => {
-                    if (!isConfirmed || token !== paintToken || currentId !== assetId) return;
-                    box.checked = false;
-                    saveMembership(false);
-                });
             });
             const name = document.createElement("span");
             name.textContent = item.name;

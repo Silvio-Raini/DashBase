@@ -113,7 +113,7 @@ test("deleting a pending recording asks first", async ({ page }) => {
     await expect.poll(() => deleted).toEqual([`/api/assets/${ASSET_ID}`]);
 });
 
-test("unticking a playlist in the details asks first", async ({ page }) => {
+test("unticking a playlist in the details applies at once", async ({ page }) => {
     await mockApi(page, true, true);
     const deleted = await recordDeletes(page);
     await page.route("**/api/collections", (route) =>
@@ -124,13 +124,9 @@ test("unticking a playlist in the details asks first", async ({ page }) => {
     const box = page.locator("#dashbase-library-detail").getByRole("checkbox", { name: "Alps" });
     await box.check();
     await expect(page.locator(".dashbase-library-detail-status")).toHaveText("Saved");
-    await expectSafeCancel(page, box, deleted);
-    await expect(box).toBeChecked();
-    await box.click();
-    await expect(confirmation(page)).toContainText("Alps");
-    await acceptDelete(page);
-    await expect(box).not.toBeChecked();
+    await box.uncheck();
     await expect.poll(() => deleted).toEqual([`/api/collections/alps/assets/${ASSET_ID}`]);
+    await expect(confirmation(page)).toHaveCount(0);
 });
 
 test("removing a passkey and revoking a session ask above the settings", async ({ page }) => {

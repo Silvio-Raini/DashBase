@@ -2,7 +2,6 @@ import { activePlayer } from "../ui/dom.js";
 import { formatTime } from "../ui/format.js";
 import { activateModal, deactivateModal, wireBackdropDismiss } from "../ui/modal-helper.js";
 import { api } from "./api.js";
-import { confirmCloudDelete } from "./confirm-delete.js";
 import { channelLabel, ct, ctName, formatPercent } from "./copy.js";
 import { type ButtonVariant, button, el, ICONS, iconAction, lucide } from "./elements.js";
 import { NAVIGATE_EVENT } from "./navigation.js";
@@ -572,18 +571,7 @@ function startEditing(current: PlateSession, plate: ListedVehicle): void {
         });
     const form = plateForm(current, reading.id, reading, ct("savePlate"), (fields) => patch(fields, ct("saved")));
     if (reading.restorable) {
-        const restore = button(ct("restorePlate"), (opener) => {
-            void confirmCloudDelete({
-                title: ct("restorePlateTitle"),
-                subject: reading.number,
-                detail: reading.city ?? undefined,
-                body: ct("restorePlateBody"),
-                confirmLabel: ct("remove"),
-                opener,
-            }).then((isConfirmed) => {
-                if (isConfirmed && current.dialog === dialog) void patch({ corrected: false }, ct("plateRestored"));
-            });
-        });
+        const restore = button(ct("restorePlate"), () => void patch({ corrected: false }, ct("plateRestored")));
         restore.className = "dc-btn dc-btn--ghost dashbase-plate-restore";
         restore.prepend(lucide(ICONS.restore));
         form.actions.prepend(restore);

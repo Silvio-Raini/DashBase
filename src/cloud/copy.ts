@@ -260,8 +260,6 @@ export type CloudKey =
     | "removeFromPlaylistBody"
     | "clearTrimTitle"
     | "clearTrimBody"
-    | "restorePlateTitle"
-    | "restorePlateBody"
     | "revokeSessionTitle"
     | "revokeSessionBody";
 
@@ -539,8 +537,6 @@ const en: Record<CloudKey, string> = {
     clearTrimTitle: "Remove cut?",
     clearTrimBody:
         "The saved cut will be removed. The whole recording will show everywhere again, including on shared links.",
-    restorePlateTitle: "Delete correction?",
-    restorePlateBody: "Your correction of this plate will be deleted. DashBase then uses the automatic reading again.",
     revokeSessionTitle: "Revoke session?",
     revokeSessionBody: "This device will be signed out. To sign in there again, you need your password or a passkey.",
 };
@@ -820,8 +816,6 @@ const de: Record<CloudKey, string> = {
     clearTrimTitle: "Schnitt entfernen?",
     clearTrimBody:
         "Der gespeicherte Schnitt wird entfernt. Überall ist dann wieder die ganze Aufnahme zu sehen, auch über geteilte Links.",
-    restorePlateTitle: "Korrektur löschen?",
-    restorePlateBody: "Deine Korrektur dieses Kennzeichens wird gelöscht. Danach gilt wieder die automatische Lesung.",
     revokeSessionTitle: "Sitzung widerrufen?",
     revokeSessionBody:
         "Dieses Gerät wird abgemeldet. Um dich dort wieder anzumelden, brauchst du dein Passwort oder einen Passkey.",
