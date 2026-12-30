@@ -61,6 +61,7 @@ docker compose up -d --build
 | `DASHBASE_COOKIE_SECRET` | ≥ 32 random characters, not a documented development value |
 | `DASHBASE_TRUST_PROXY` | `1` behind a reverse proxy |
 | `DASHBASE_COOKIE_SECURE` | `1` with HTTPS |
+| `DASHBASE_UPLOAD_LIMIT` | Optional, see [uploads in the local network](#uploads-in-the-local-network) |
 | `DASHBASE_LAN_UPLOAD_LIMIT` | Optional, see [uploads in the local network](#uploads-in-the-local-network) |
 | `DASHBASE_TRUSTED_PROXIES` | Optional, see [uploads in the local network](#uploads-in-the-local-network) |
 
@@ -302,16 +303,17 @@ address.
 
 ## Uploads in the local network
 
-The browser uploads five files at once. When the server recognizes a direct
-connection from its local network, it allows more, and the upload list shows
-**Local**. This suits split DNS, where one domain points to the server at home
-and to a tunnel or CDN elsewhere.
+By default the browser uploads three files at once. When the server recognizes a
+direct connection from its local network, it allows eight, and the upload list
+shows **Local**. This suits split DNS, where one domain points to the server at
+home and to a tunnel or CDN elsewhere.
 
-`DASHBASE_LAN_UPLOAD_LIMIT` sets that number from 1 to 32. Empty uses the default
-in `server/src/upload-limit.ts`; `5` turns the increase off.
-`docker-compose.yml` passes this variable and `DASHBASE_TRUSTED_PROXIES` on.
+`DASHBASE_UPLOAD_LIMIT` sets the general number and `DASHBASE_LAN_UPLOAD_LIMIT`
+the local one, each from 1 to 32. Empty uses the defaults in
+`server/src/upload-limit.ts`; equal values turn the increase off.
+`docker-compose.yml` passes both variables and `DASHBASE_TRUSTED_PROXIES` on.
 
-The server asks for all of the following and otherwise keeps five:
+The server asks for all of the following and otherwise uses the general number:
 
 - The request carries no Cloudflare header (`CF-*`) and no marker of another CDN
   or tunnel, such as `CDN-Loop`.
@@ -324,8 +326,9 @@ The server asks for all of the following and otherwise keeps five:
   private address, carries no proxy headers, and the public address uses `http:`.
 
 The browser goes beyond five only over HTTP/2 or HTTP/3, which most reverse
-proxies offer with HTTPS. Over HTTP/1.1 it keeps five, so that other requests
-still get a connection.
+proxies offer with HTTPS. Over HTTP/1.1 it runs at most five, so that other
+requests still get a connection. When the browser cannot ask the server, it
+runs three.
 
 Things to check when the upload list does not show **Local** at home:
 

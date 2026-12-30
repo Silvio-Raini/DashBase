@@ -1,6 +1,6 @@
 import { missingEnvError } from "./config-error.js";
 import { parseNetworks } from "./local-network.js";
-import { DEFAULT_LAN_UPLOAD_LIMIT, MAX_LAN_UPLOAD_LIMIT } from "./upload-limit.js";
+import { DEFAULT_LAN_UPLOAD_LIMIT, DEFAULT_UPLOAD_LIMIT, MAX_UPLOAD_LIMIT } from "./upload-limit.js";
 
 export interface Env {
     databaseUrl: string;
@@ -10,6 +10,8 @@ export interface Env {
     sessionTtlSec: number;
     maxUploadBytes: number;
     trustProxy: boolean;
+    /** Concurrent uploads outside the local network. */
+    uploadLimit?: number;
     /** Concurrent uploads for a direct connection in the local network. */
     lanUploadLimit?: number;
     /** Proxy addresses or CIDR ranges for local network detection; empty accepts any local peer. */
@@ -84,7 +86,8 @@ export function loadEnv(source: NodeJS.ProcessEnv = process.env): Env {
         sessionTtlSec: numberEnv(source.DASHBASE_SESSION_TTL_SEC, 60 * 60 * 24 * 14),
         maxUploadBytes: numberEnv(source.DASHBASE_MAX_UPLOAD_BYTES, 20 * 1024 * 1024 * 1024),
         trustProxy: source.DASHBASE_TRUST_PROXY === "1" || source.DASHBASE_TRUST_PROXY === "true",
-        lanUploadLimit: lanUploadLimitEnv(optional(source, "DASHBASE_LAN_UPLOAD_LIMIT")),
+        uploadLimit: uploadLimitEnv(source, "DASHBASE_UPLOAD_LIMIT", DEFAULT_UPLOAD_LIMIT),
+        lanUploadLimit: uploadLimitEnv(source, "DASHBASE_LAN_UPLOAD_LIMIT", DEFAULT_LAN_UPLOAD_LIMIT),
         trustedProxies: trustedProxiesEnv(optional(source, "DASHBASE_TRUSTED_PROXIES")),
         s3Endpoint,
         s3Region: source.S3_REGION || "us-east-1",
@@ -114,14 +117,12 @@ function numberEnv(value: string | undefined, fallback: number): number {
     return parsed;
 }
 
-function lanUploadLimitEnv(value: string): number {
-    if (!value) return DEFAULT_LAN_UPLOAD_LIMIT;
+function uploadLimitEnv(source: NodeJS.ProcessEnv, name: string, fallback: number): number {
+    const value = optional(source, name);
+    if (!value) return fallback;
     const parsed = Number(value);
-    if (!/^\d+$/.test(value) || parsed < 1 || parsed > MAX_LAN_UPLOAD_LIMIT) {
-        throw missingEnvError(
-            ["DASHBASE_LAN_UPLOAD_LIMIT"],
-            [`Use a whole number from 1 to ${MAX_LAN_UPLOAD_LIMIT}, or leave it empty.`],
-        );
+    if (!/^\d+$/.test(value) || parsed < 1 || parsed > MAX_UPLOAD_LIMIT) {
+        throw missingEnvError([name], [`Use a whole number from 1 to ${MAX_UPLOAD_LIMIT}, or leave it empty.`]);
     }
     return parsed;
 }

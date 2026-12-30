@@ -53,13 +53,13 @@ describe("upload limit", () => {
         expect(await loadUploadLimit()).toEqual({ limit: 10, isLocal: true });
     });
 
-    it("keeps five uploads on a remote connection", async () => {
-        stubServer(async () => Response.json({ limit: 5, isLocal: false }));
-        expect(await loadUploadLimit()).toEqual({ limit: 5, isLocal: false });
+    it("takes the remote limit from the server", async () => {
+        stubServer(async () => Response.json({ limit: 2, isLocal: false }));
+        expect(await loadUploadLimit()).toEqual({ limit: 2, isLocal: false });
     });
 
-    it("falls back to five when the server gives no usable answer", async () => {
-        const fallback = { limit: 5, isLocal: false };
+    it("falls back to three when the server gives no usable answer", async () => {
+        const fallback = { limit: 3, isLocal: false };
         stubServer(async () => Response.json({ error: "not_found" }, { status: 404 }));
         expect(await loadUploadLimit()).toEqual(fallback);
         stubServer(async () => {
@@ -78,22 +78,24 @@ describe("upload limit", () => {
             expect(readUploadLimit(body, protocol), protocol).toEqual({ limit: 5, isLocal: true });
         }
         expect(readUploadLimit({ limit: 3, isLocal: true }, "http/1.1").limit).toBe(3);
+        expect(readUploadLimit({ limit: 8, isLocal: false }, "http/1.1").limit).toBe(5);
+        expect(readUploadLimit({ limit: 8, isLocal: false }, "h2").limit).toBe(8);
     });
 });
 
 describe("upload queue", () => {
     it("runs up to the limit and starts the next file when one finishes", async () => {
-        const h = harness(["a", "b", "c", "d", "e", "f", "g"].map(video), 5);
-        expect(h.running()).toEqual(["a", "b", "c", "d", "e"]);
-        await h.finish("c");
-        expect(h.running()).toEqual(["a", "b", "d", "e", "f"]);
-        for (const name of ["a", "b", "d", "e", "f", "g"]) await h.finish(name);
+        const h = harness(["a", "b", "c", "d", "e"].map(video), 3);
+        expect(h.running()).toEqual(["a", "b", "c"]);
+        await h.finish("b");
+        expect(h.running()).toEqual(["a", "c", "d"]);
+        for (const name of ["a", "c", "d", "e"]) await h.finish(name);
         await h.queue.drained;
-        expect(h.started).toHaveLength(7);
+        expect(h.started).toHaveLength(5);
     });
 
     it("finishes every GPS file before the first recording starts", async () => {
-        const h = harness([video("a"), sidecar("x"), video("b"), sidecar("y")], 5);
+        const h = harness([video("a"), sidecar("x"), video("b"), sidecar("y")], 3);
         expect(h.running()).toEqual(["x", "y"]);
         await h.finish("x");
         expect(h.running(), "recordings wait for the last GPS file").toEqual(["y"]);
