@@ -460,6 +460,8 @@ export interface Store {
     claimJob(workerId: string, now: string): Promise<JobRow | null>;
     finishJob(id: string, at: string): Promise<void>;
     failJob(id: string, error: string, at: string, retryAt: string | null): Promise<void>;
+    /** Refreshes a running job lock so a long plate scan is not claimed twice. */
+    touchJob(id: string, workerId: string, at: string): Promise<void>;
     requeueStaleJobs(now: string, staleBefore: string): Promise<number>;
 
     insertNotification(row: NotificationRow): Promise<void>;

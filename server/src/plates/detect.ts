@@ -1,4 +1,4 @@
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import {
@@ -15,24 +15,38 @@ import {
 type OrtModule = typeof import("onnxruntime-web/wasm");
 type OrtSession = Awaited<ReturnType<OrtModule["InferenceSession"]["create"]>>;
 
+const PLATE_MODEL_FILE = /^yolo26n-plate-640-fp16(?:\.[a-f0-9]{64})?\.onnx$/;
+
 let sessionPromise: Promise<{ ort: OrtModule; session: OrtSession }> | null = null;
 
 export function plateModelPath(): string | null {
+    const explicit = process.env.DASHBASE_PLATE_MODEL;
+    if (explicit) return readableFile(explicit);
+    const staticDir = process.env.DASHBASE_STATIC_DIR?.trim();
+    // Production serves the Vite build, which keeps only the hashed model name.
+    if (staticDir) return findPlateModelInDir(resolve(staticDir, "models/plate"));
     const here = dirname(fileURLToPath(import.meta.url));
-    const candidates = [
-        process.env.DASHBASE_PLATE_MODEL,
-        resolve(here, "../../../public/models/plate/yolo26n-plate-640-fp16.onnx"),
-        resolve(here, "../../../web/models/plate/yolo26n-plate-640-fp16.onnx"),
-        process.env.DASHBASE_STATIC_DIR
-            ? resolve(process.env.DASHBASE_STATIC_DIR, "models/plate/yolo26n-plate-640-fp16.onnx")
-            : null,
-        resolve(process.cwd(), "public/models/plate/yolo26n-plate-640-fp16.onnx"),
-        resolve(process.cwd(), "../public/models/plate/yolo26n-plate-640-fp16.onnx"),
+    const directories = [
+        resolve(here, "../../../public/models/plate"),
+        resolve(here, "../../../web/models/plate"),
+        resolve(process.cwd(), "public/models/plate"),
+        resolve(process.cwd(), "../public/models/plate"),
+        resolve(process.cwd(), "web/models/plate"),
     ];
-    for (const candidate of candidates) {
-        if (candidate && existsSync(candidate)) return candidate;
+    for (const directory of directories) {
+        const found = findPlateModelInDir(directory);
+        if (found) return found;
     }
     return null;
+}
+
+/** Fails when the worker cannot read a plate model from the files it will load. */
+export function assertReadablePlateModel(): string {
+    const path = plateModelPath();
+    if (!path) throw new Error("plate model missing");
+    const bytes = readFileSync(path);
+    if (bytes.byteLength === 0) throw new Error("plate model missing");
+    return path;
 }
 
 async function loadSession(): Promise<{ ort: OrtModule; session: OrtSession } | null> {
@@ -70,4 +84,26 @@ export async function detectPlates(rgb: Uint8Array, frameW: number, frameH: numb
     return suppressOverlaps(detections, PLATE_DEDUPE_IOU).filter(
         (box) => box.w >= 16 && box.h >= 8 && box.x + box.w > 0 && box.y + box.h > 0,
     );
+}
+
+function findPlateModelInDir(directory: string): string | null {
+    if (!existsSync(directory)) return null;
+    const names = readdirSync(directory)
+        .filter((name) => PLATE_MODEL_FILE.test(name))
+        .sort((a, b) => Number(b === "yolo26n-plate-640-fp16.onnx") - Number(a === "yolo26n-plate-640-fp16.onnx"));
+    for (const name of names) {
+        const path = readableFile(resolve(directory, name));
+        if (path) return path;
+    }
+    return null;
+}
+
+function readableFile(path: string): string | null {
+    try {
+        const stat = statSync(path);
+        if (!stat.isFile() || stat.size <= 0) return null;
+        return path;
+    } catch {
+        return null;
+    }
 }

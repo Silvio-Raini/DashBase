@@ -786,6 +786,11 @@ export function createMemoryStore(): Store {
             const row = jobs.find((item) => item.id === id);
             if (row) row.status = "succeeded";
         },
+        async touchJob(id, workerId, at) {
+            const row = jobs.find((item) => item.id === id);
+            if (row == null || row.status !== "running" || row.lockedBy !== workerId) return;
+            row.lockedAt = at;
+        },
         async failJob(id, error, at, retryAt) {
             const row = jobs.find((item) => item.id === id);
             if (!row) return;

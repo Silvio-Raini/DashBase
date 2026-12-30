@@ -1016,6 +1016,12 @@ class PostgresStore implements Store {
         await this.sql`UPDATE processing_jobs SET status = 'succeeded', updated_at = ${at} WHERE id = ${id}`;
     }
 
+    async touchJob(id: string, workerId: string, at: string) {
+        await this.sql`
+            UPDATE processing_jobs SET locked_at = ${at}, updated_at = ${at}
+            WHERE id = ${id} AND status = 'running' AND locked_by = ${workerId}`;
+    }
+
     async failJob(id: string, error: string, at: string, retryAt: string | null) {
         if (retryAt) {
             await this.sql`

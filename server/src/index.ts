@@ -12,6 +12,7 @@ import {
     runDueJobs,
 } from "./jobs.js";
 import { backfillPlayback } from "./playback.js";
+import { assertReadablePlateModel } from "./plates/detect.js";
 import { createPostgresStore } from "./store/postgres.js";
 import { createFsStorage } from "./storage/fs.js";
 import { mountStaticSite } from "./static-site.js";
@@ -66,6 +67,19 @@ async function main(): Promise<void> {
     });
 
     if (env.worker) {
+        try {
+            assertReadablePlateModel();
+        } catch {
+            throw new ConfigError(
+                [
+                    "DashBase cannot start — plate model is missing.",
+                    "DashBase kann nicht starten — das Kennzeichenmodell fehlt.",
+                    "",
+                    "The production build keeps models/plate/yolo26n-plate-640-fp16.<sha256>.onnx under DASHBASE_STATIC_DIR.",
+                    "Der Produktions-Build legt models/plate/yolo26n-plate-640-fp16.<sha256>.onnx unter DASHBASE_STATIC_DIR ab.",
+                ].join("\n"),
+            );
+        }
         void backfillRecordedAt(deps).catch((err: unknown) => {
             console.error("recorded-at backfill failed", err instanceof Error ? err.message : "error");
         });

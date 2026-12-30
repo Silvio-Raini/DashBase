@@ -12,17 +12,29 @@ import { readRenderPayload } from "./render.js";
 import type { AssetRow, GpsPoint, JobRow } from "./store/types.js";
 import { renderBlurredRange, streamCopyRange } from "./trim.js";
 
+/** Refresh interval for a running job lock. Shorter than the stale-job window. */
+export const JOB_LOCK_HEARTBEAT_MS = 60_000;
+
+/** A running job whose lock is older than this is treated as abandoned. */
+export const JOB_STALE_MS = 90 * 60 * 1000;
+
+const WORKER_ID = "dashbase-worker";
+
 export async function runDueJobs(deps: Deps, limit = 2): Promise<number> {
     const now = deps.now().toISOString();
     // Longer than the slowest ffmpeg timeout, so a running encode is not started twice.
-    const staleBefore = new Date(deps.now().getTime() - 90 * 60 * 1000).toISOString();
+    const staleBefore = new Date(deps.now().getTime() - JOB_STALE_MS).toISOString();
     await deps.store.requeueStaleJobs(now, staleBefore);
     await expireUploads(deps, now);
     let ran = 0;
     for (let i = 0; i < limit; i += 1) {
-        const job = await deps.store.claimJob("dashbase-worker", deps.now().toISOString());
+        const job = await deps.store.claimJob(WORKER_ID, deps.now().toISOString());
         if (!job) break;
         ran += 1;
+        const heartbeat = setInterval(() => {
+            void deps.store.touchJob(job.id, WORKER_ID, deps.now().toISOString()).catch(() => {});
+        }, JOB_LOCK_HEARTBEAT_MS);
+        heartbeat.unref?.();
         try {
             if (job.kind === "render") await renderJob(deps, job);
             else if (job.kind === PLAYBACK_JOB) await playbackJob(deps, job);
@@ -51,6 +63,8 @@ export async function runDueJobs(deps: Deps, limit = 2): Promise<number> {
                     createdAt: deps.now().toISOString(),
                 });
             }
+        } finally {
+            clearInterval(heartbeat);
         }
     }
     return ran;
