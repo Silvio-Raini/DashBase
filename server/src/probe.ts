@@ -33,14 +33,32 @@ export async function probeMedia(url: string): Promise<ProbeResult | null> {
     }
 }
 
+/** One frame a second in, or the first frame of a clip shorter than that. */
 export async function posterJpeg(url: string): Promise<Uint8Array | null> {
+    const frame = await frameJpeg(url, "1");
+    if (frame && frame.byteLength > 0) return frame;
+    const first = await frameJpeg(url, "0");
+    return first && first.byteLength > 0 ? first : null;
+}
+
+/** False on a host without ffmpeg and ffprobe, where media steps cannot run. */
+export async function hasMediaTools(): Promise<boolean> {
+    try {
+        await Promise.all(["ffprobe", "ffmpeg"].map((tool) => execFileAsync(tool, ["-version"], { timeout: 10_000 })));
+        return true;
+    } catch (err) {
+        return !isMissing(err);
+    }
+}
+
+async function frameJpeg(url: string, atSec: string): Promise<Uint8Array | null> {
     try {
         const { stdout } = await execFileAsync(
             "ffmpeg",
             [
                 "-y",
                 "-ss",
-                "1",
+                atSec,
                 "-i",
                 url,
                 "-frames:v",

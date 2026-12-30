@@ -69,11 +69,12 @@ Passkeys work on `http://localhost:5173`, not on an IP address.
 
 After a multipart upload completes, the API hashes the object and keeps one
 original per SHA-256 in that account. A Postgres-backed job checks the object
-size, hashes the bytes again and marks the asset ready. When `ffprobe` and `ffmpeg`
+size and hashes the bytes again. When `ffprobe` and `ffmpeg`
 are on `PATH`, the job also stores duration, frame size and one JPEG poster.
-It then reads the GPS data from the recording or its sidecar files with the
-editor's extractors, stores the full track, queues a plate scan of the original
-and queues the lighter playback copy. The plate scan uses the local detector
+It then queues jobs that read the GPS data from the recording or its sidecar
+files with the editor's extractors and store the full track, make the lighter
+playback copy and scan the original for plates. The asset becomes ready once
+all of them have finished. The plate scan uses the local detector
 and OCR files; it does not call a recognition service. The worker loads the
 hashed plate model from `DASHBASE_STATIC_DIR` and refuses to start when that
 file is missing. The OCR models and the region index ship with the server,

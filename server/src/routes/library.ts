@@ -6,6 +6,7 @@ import { discardDuplicateUpload, storedOriginalForHash } from "../duplicate-uplo
 import { acceptUpload, contentDisposition, planParts, safeFilename } from "../files.js";
 import { jsonError, parseRange, readBody, stringField } from "../http.js";
 import { isJpeg, MAX_POSTER_BYTES, posterStorageKeyFor } from "../poster.js";
+import { announceUploadBatch, failedSteps, listProcessing } from "../processing-state.js";
 import { captureStemFromFilename } from "../recorded-at.js";
 import { isFsStorage } from "../storage/fs.js";
 import type { AssetRow } from "../store/types.js";
@@ -228,7 +229,16 @@ export function registerLibrary(app: Hono, deps: Deps): void {
         if (parts.length !== partCount || parts.reduce((sum, part) => sum + part.size, 0) !== upload.byteSize) {
             return jsonError(c, 400, "incomplete_upload");
         }
+        const body = await readBody(c);
         await deps.storage.completeMultipart(asset.storageKey, upload.s3UploadId, parts);
+        // A resumed upload joins the queue it is finished in.
+        const batchId = asset.kind === "export" ? null : (uuidOrNull(body.batchId) ?? asset.batchId);
+        if (batchId && Array.isArray(body.expected)) {
+            if (batchId !== asset.batchId)
+                await deps.store.updateAsset(asset.id, { batchId }, deps.now().toISOString());
+            // Before the commit, so the worker never sees this file without its queue.
+            await announceUploadBatch(deps, upload.userId, batchId, body.expected);
+        }
         if (asset.kind === "original") {
             const head = await deps.storage.head(asset.storageKey);
             if (head && head.size === asset.byteSize) {
@@ -243,6 +253,24 @@ export function registerLibrary(app: Hono, deps: Deps): void {
         }
         const committed = await deps.store.commitUpload(upload.userId, upload.id, deps.now().toISOString());
         return c.json({ asset: committed ? presentAsset(committed) : null });
+    });
+
+    // Refreshes or ends the announcement of files still queued in the browser.
+    app.put("/api/upload-batches/:id", async (c) => {
+        const batchId = uuidOrNull(c.req.param("id"));
+        const body = await readBody(c);
+        if (!batchId || !Array.isArray(body.expected)) return jsonError(c, 400, "invalid_upload");
+        await announceUploadBatch(deps, userId(c), batchId, body.expected);
+        return c.json({ ok: true });
+    });
+
+    app.get("/api/processing", async (c) => {
+        const ids = (c.req.query("ids") ?? "")
+            .split(",")
+            .map(uuidOrNull)
+            .filter((id): id is string => id != null)
+            .slice(0, 100);
+        return c.json({ assets: await listProcessing(deps, userId(c), ids) });
     });
 
     app.post("/api/uploads/:id/abort", async (c) => {
@@ -304,6 +332,7 @@ export function registerLibrary(app: Hono, deps: Deps): void {
         if (!asset) return jsonError(c, 404, "not_found");
         if (asset.status !== "failed") return jsonError(c, 409, "not_failed");
         const now = deps.now().toISOString();
+        await deps.store.setProcessingSteps(asset.id, null, "replace");
         await deps.store.updateAsset(asset.id, { status: "processing", error: null }, now);
         await deps.store.enqueueJob({
             id: randomUUID(),
@@ -808,6 +837,7 @@ export function presentAsset(asset: AssetRow) {
         maxSpeedMps: asset.maxSpeedMps,
         hasPoster: Boolean(asset.posterStorageKey),
         hasPlayback: Boolean(asset.playbackStorageKey),
+        failedSteps: asset.status === "ready" ? failedSteps(asset) : [],
         reviewStatus: asset.reviewStatus,
         description: asset.description,
         overlay: asset.overlay,

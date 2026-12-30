@@ -417,13 +417,20 @@ a.stat-tile--link:focus-visible {
     flex-direction: column;
     gap: 0;
     width: min(360px, calc(100vw - 24px));
-    max-height: min(420px, calc(100vh - 80px));
+    max-height: min(520px, calc(100vh - 80px));
     overflow: hidden;
     border: 1px solid var(--border-strong);
     border-radius: var(--dc-radius-md);
     background: var(--bg-elev);
     box-shadow: var(--dc-shadow-md, 0 8px 28px rgb(0 0 0 / 28%));
     color: var(--fg);
+}
+
+/* The display values on these parts beat the browser's own [hidden] rule. */
+#dashbase-upload-tray[hidden],
+.dashbase-upload-tray-body[hidden],
+.dashbase-upload-tray-foot[hidden] {
+    display: none;
 }
 
 .dashbase-upload-tray-head {
@@ -509,7 +516,8 @@ a.stat-tile--link:focus-visible {
     font-size: var(--dc-text-xs, 12px);
 }
 
-.dashbase-upload-tray-row[data-status="failed"] .dashbase-upload-tray-meta {
+.dashbase-upload-tray-row[data-status="failed"] .dashbase-upload-tray-meta,
+.dashbase-upload-tray-row[data-status="unprocessed"] .dashbase-upload-tray-meta {
     color: var(--danger, #e35);
 }
 
@@ -536,7 +544,8 @@ a.stat-tile--link:focus-visible {
     background: var(--accent);
 }
 
-.dashbase-upload-tray-row[data-status="failed"] .dashbase-upload-tray-bar > i {
+.dashbase-upload-tray-row[data-status="failed"] .dashbase-upload-tray-bar > i,
+.dashbase-upload-tray-row[data-status="unprocessed"] .dashbase-upload-tray-bar > i {
     background: var(--danger, #e35);
 }
 
@@ -550,7 +559,113 @@ a.stat-tile--link:focus-visible {
     display: flex;
     flex-shrink: 0;
     justify-content: flex-end;
-    padding: 0 12px 12px;
+    padding: 4px 12px 12px;
+}
+
+.dashbase-processing-hint,
+.dashbase-processing-note {
+    grid-column: 1 / -1;
+    margin: 0;
+    color: var(--fg-dim);
+    font-size: var(--dc-text-sm);
+    line-height: 1.4;
+}
+
+.dashbase-processing-note {
+    margin-top: 4px;
+}
+
+.dashbase-upload-tray-row[data-status="processing"] + .dashbase-upload-tray-row {
+    padding-top: 10px;
+    border-top: 1px solid var(--border);
+}
+
+.dashbase-processing-steps {
+    display: grid;
+    grid-column: 1 / -1;
+    gap: 4px;
+    margin: 6px 0 0;
+    padding: 0;
+    list-style: none;
+}
+
+.dashbase-processing-step {
+    display: grid;
+    grid-template-columns: 14px minmax(0, 1fr) auto;
+    gap: 8px;
+    align-items: center;
+    color: var(--fg-dim);
+    font-size: var(--dc-text-md);
+    line-height: 1.4;
+}
+
+.dashbase-processing-step svg {
+    width: 14px;
+    height: 14px;
+    color: var(--fg-mute);
+}
+
+.dashbase-processing-step-state {
+    color: var(--fg-mute);
+    text-align: right;
+}
+
+.dashbase-processing-step[data-state="running"],
+.dashbase-processing-step[data-state="retrying"] {
+    color: var(--fg);
+    font-weight: 600;
+}
+
+.dashbase-processing-step[data-state="running"] svg,
+.dashbase-processing-step[data-state="running"] .dashbase-processing-step-state {
+    color: var(--accent-ink);
+}
+
+.dashbase-processing-step[data-state="retrying"] svg,
+.dashbase-processing-step[data-state="retrying"] .dashbase-processing-step-state {
+    color: var(--warn-ink);
+}
+
+.dashbase-processing-step[data-state="done"] svg {
+    color: var(--ok);
+}
+
+.dashbase-processing-step[data-state="failed"] svg,
+.dashbase-processing-step[data-state="failed"] .dashbase-processing-step-state {
+    color: var(--err-ink);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+    .dashbase-processing-step[data-state="running"] svg {
+        animation: dashbase-processing-spin 1.2s linear infinite;
+    }
+}
+
+@keyframes dashbase-processing-spin {
+    to {
+        transform: rotate(360deg);
+    }
+}
+
+@media (max-width: 600px) {
+    #dashbase-upload-tray {
+        right: 8px;
+        bottom: max(8px, env(safe-area-inset-bottom));
+        left: 8px;
+        width: auto;
+        max-height: min(60vh, calc(100vh - 80px));
+    }
+
+    .dashbase-upload-tray-icon {
+        width: 40px;
+        height: 40px;
+    }
+
+    .dashbase-processing-step,
+    .dashbase-processing-hint,
+    .dashbase-processing-note {
+        font-size: var(--dc-text-md);
+    }
 }
 
 .media-groups {

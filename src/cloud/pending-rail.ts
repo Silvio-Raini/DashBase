@@ -2,7 +2,8 @@ import { syncEmptyState } from "../ui/empty-state.js";
 import { syncDrawerA11y } from "../ui/mobile-drawer.js";
 import { ApiError, api } from "./api.js";
 import { ct, formatBytes } from "./copy.js";
-import { appHref, navigate } from "./navigation.js";
+import { appHref, NAVIGATE_EVENT, navigate } from "./navigation.js";
+import { failedStepsLabel, PROCESSING_SETTLED_EVENT, PROCESSING_STARTED_EVENT } from "./processing-steps.js";
 
 export interface PendingAsset {
     id: string;
@@ -13,6 +14,7 @@ export interface PendingAsset {
     durationSec: number | null;
     description?: string;
     error?: string | null;
+    failedSteps?: string[];
 }
 
 interface RailHooks {
@@ -27,6 +29,7 @@ let currentId: string | null = null;
 export function hidePendingRail(): void {
     document.body.classList.remove("dashbase-pending", "dashbase-pending-queue");
     document.getElementById("dashbase-pending-list")?.remove();
+    window.removeEventListener(PROCESSING_SETTLED_EVENT, onProcessingSettled);
     currentId = null;
     syncDrawerA11y();
 }
@@ -35,9 +38,8 @@ export function hidePendingRail(): void {
 export async function showPendingRail(preferred: string | null, nextHooks: RailHooks): Promise<string | null> {
     hooks = nextHooks;
     document.body.classList.add("dashbase-pending");
-    const data = await api<{ assets: PendingAsset[] }>("/api/assets?surface=pending");
-    // Uploading and processing stay on the upload tray until review can start.
-    listed = data.assets.filter((asset) => asset.status === "ready" || asset.status === "failed");
+    listed = await fetchPending();
+    window.addEventListener(PROCESSING_SETTLED_EVENT, onProcessingSettled);
     const ready = listed.find((asset) => asset.status === "ready");
     // Preferred may be a non-front sibling; map it to the single listed capture row.
     const preferredListed = preferred ? await listedIdForPreferred(preferred, listed) : null;
@@ -48,6 +50,41 @@ export async function showPendingRail(preferred: string | null, nextHooks: RailH
     // Only ready clips open in the editor; failed ones stay selectable in the list.
     const selected = currentId ? listed.find((asset) => asset.id === currentId) : null;
     return selected?.status === "ready" ? selected.id : null;
+}
+
+async function fetchPending(): Promise<PendingAsset[]> {
+    const data = await api<{ assets: PendingAsset[] }>("/api/assets?surface=pending");
+    // Uploading and processing stay on the upload tray until review can start.
+    return data.assets.filter((asset) => asset.status === "ready" || asset.status === "failed");
+}
+
+function onProcessingSettled(): void {
+    void refreshPending();
+}
+
+/** Adds recordings that finished processing while this list was open. */
+async function refreshPending(): Promise<void> {
+    let next: PendingAsset[];
+    try {
+        next = await fetchPending();
+    } catch {
+        // The list catches up on the next visit.
+        return;
+    }
+    if (!document.getElementById("dashbase-pending-list")) return;
+    listed = next;
+    const ready = listed.find((asset) => asset.status === "ready");
+    const requested = new URLSearchParams(location.search).get("assets");
+    if (!currentId && requested && listed.some((asset) => asset.id === requested && asset.status === "ready")) {
+        // A retried recording is back at the address that is already open.
+        window.dispatchEvent(new Event(NAVIGATE_EVENT));
+        return;
+    }
+    if (!currentId && ready && !requested) {
+        navigate(`/pending?assets=${encodeURIComponent(ready.id)}`, { replace: true });
+        return;
+    }
+    paint();
 }
 
 async function listedIdForPreferred(preferred: string, listed: PendingAsset[]): Promise<string | null> {
@@ -137,6 +174,13 @@ function row(asset: PendingAsset): HTMLLIElement {
     else if (asset.description) bits.push(asset.description);
     meta.textContent = bits.join(" · ");
     copy.append(name, meta);
+    const failedSteps = failedStepsLabel(asset.failedSteps);
+    if (failedSteps) {
+        const warning = document.createElement("small");
+        warning.className = "dashbase-pending-warning";
+        warning.textContent = failedSteps;
+        copy.append(warning);
+    }
     open.append(copy);
     open.addEventListener("click", () => {
         if (asset.id === currentId && asset.status === "ready") return;
@@ -185,7 +229,12 @@ async function retryAsset(id: string, button: HTMLButtonElement): Promise<void> 
             body: "{}",
         });
         const next = result.asset;
-        if (next) {
+        if (next?.status === "processing") {
+            listed = listed.filter((asset) => asset.id !== id);
+            if (currentId === id) currentId = null;
+            paint();
+            window.dispatchEvent(new CustomEvent(PROCESSING_STARTED_EVENT, { detail: id }));
+        } else if (next) {
             listed = listed.map((asset) => (asset.id === id ? { ...asset, ...next } : asset));
             paint();
             if (next.status === "ready") navigate(`/pending?assets=${encodeURIComponent(id)}`);

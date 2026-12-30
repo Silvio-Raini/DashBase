@@ -1,0 +1,228 @@
+import type { Page } from "@playwright/test";
+
+import { expect, presetLocalStorage, test } from "../e2e/_fixtures.js";
+import { ASSET_ID, mockApi, waitForView } from "./_api.js";
+
+const REAR_ID = "3f8fad5b-d9cb-469f-a165-70867728950b";
+const STEPS = ["probe", "poster", "gps", "playback", "plates"];
+
+interface MockProcessing {
+    id: string;
+    filename: string;
+    byteSize: number;
+    status: "processing" | "ready" | "failed";
+    channel: string | null;
+    group: string;
+    waitingFor: "cameras" | "upload" | null;
+    steps: { step: string; state: string }[];
+}
+
+test.use({ tolerateConsole: [/Failed to load resource: the server responded with a status of (?:401|503)/] });
+
+test.beforeEach(async ({ page }) => {
+    await presetLocalStorage(page);
+});
+
+function steps(...states: string[]): MockProcessing["steps"] {
+    return STEPS.map((step, index) => ({ step, state: states[index] ?? "waiting" }));
+}
+
+function recording(overrides: Partial<MockProcessing> = {}): MockProcessing {
+    return {
+        id: ASSET_ID,
+        filename: "2026_0601_120000_F.MP4",
+        byteSize: 200_000_000,
+        status: "processing",
+        channel: "front",
+        group: "stem:2026_0601_120000_",
+        waitingFor: null,
+        steps: steps("done", "done", "skipped", "skipped", "running"),
+        ...overrides,
+    };
+}
+
+/** Serves the processing list and a pending list that fills once the recording is ready. */
+async function mockProcessing(page: Page, initial: MockProcessing[]) {
+    const server = { assets: initial, completions: [] as { expected?: string[] }[] };
+    await mockApi(page, true, true, undefined, { reviewStatus: "pending" });
+    await page.route("**/api/processing**", (route) => {
+        const ids = (new URL(route.request().url()).searchParams.get("ids") ?? "").split(",");
+        return route.fulfill({
+            json: { assets: server.assets.filter((asset) => asset.status === "processing" || ids.includes(asset.id)) },
+        });
+    });
+    await page.route("**/api/assets?*", (route) => {
+        if (new URL(route.request().url()).searchParams.get("surface") !== "pending") return route.fallback();
+        const ready = server.assets.filter((asset) => asset.id === ASSET_ID && asset.status === "ready");
+        return route.fulfill({
+            json: {
+                assets: ready.map((asset) => ({
+                    id: asset.id,
+                    filename: asset.filename,
+                    status: "ready",
+                    kind: "original",
+                    reviewStatus: "pending",
+                    byteSize: asset.byteSize,
+                    hasPoster: false,
+                    durationSec: 10,
+                    failedSteps: asset.steps.filter(({ state }) => state === "failed").map(({ step }) => step),
+                })),
+            },
+        });
+    });
+    await page.route("**/api/uploads**", (route) => {
+        const request = route.request();
+        const path = new URL(request.url()).pathname;
+        if (request.method() === "GET") return route.fulfill({ json: { uploads: [] } });
+        if (path === "/api/uploads") {
+            const { filename } = request.postDataJSON() as { filename: string };
+            const id = filename.includes("_R") ? REAR_ID : ASSET_ID;
+            return route.fulfill({
+                json: { uploadId: id, assetId: id, partSize: 8 * 1024 * 1024, partCount: 1, filename },
+            });
+        }
+        if (path.endsWith("/part-url")) return route.fulfill({ json: { url: "/api/uploads/bytes" } });
+        if (request.method() === "PUT") return route.fulfill({ json: { etag: "etag-1" } });
+        if (path.endsWith("/complete")) {
+            server.completions.push(request.postDataJSON() as { expected?: string[] });
+            const id = path.split("/")[3]!;
+            server.assets.push(
+                id === REAR_ID
+                    ? recording({ id, filename: "2026_0601_120000_R.MP4", channel: "rear", steps: steps("running") })
+                    : recording(),
+            );
+        }
+        return route.fulfill({ json: { ok: true } });
+    });
+    return server;
+}
+
+test("an upload shows each processing step and reaches pending when all have finished", async ({ page }) => {
+    const server = await mockProcessing(page, []);
+    await page.goto("/de/library");
+    await waitForView(page);
+    await page
+        .locator('.library-tools input[type="file"]')
+        .first()
+        .setInputFiles([
+            { name: "2026_0601_120000_F.MP4", mimeType: "video/mp4", buffer: Buffer.alloc(1024) },
+            { name: "2026_0601_120000_R.MP4", mimeType: "video/mp4", buffer: Buffer.alloc(1024) },
+        ]);
+    const tray = page.locator("#dashbase-upload-tray");
+    const rows = tray.locator('.dashbase-upload-tray-row[data-status="processing"]');
+    await expect(rows).toHaveCount(2);
+    expect(server.completions.map((body) => body.expected)).toEqual([["2026_0601_120000_R.MP4"], []]);
+    await expect(tray.locator(".dashbase-upload-tray-head strong")).toHaveText("Aufnahmen in Verarbeitung (2)");
+    const front = rows.first();
+    await expect(front).toContainText("Vorderansicht");
+    await expect(front.locator(".dashbase-processing-step")).toHaveText([
+        "VideodatenFertig",
+        "VorschaubildFertig",
+        "GPS-TrackKeine GPS-Daten",
+        "WiedergabekopieNicht nötig",
+        "KennzeichenLäuft…",
+    ]);
+    await expect(tray.getByRole("button", { name: "Ausstehend" })).toHaveCount(0);
+
+    await page.locator('.dashbase-topnav a[href="/de/pending"]').click();
+    await waitForView(page);
+    await expect(rows).toHaveCount(2);
+    await expect(page.locator(".dashbase-pending-row")).toHaveCount(0);
+
+    server.assets[0] = recording({
+        waitingFor: "cameras",
+        steps: steps("done", "done", "skipped", "skipped", "done"),
+    });
+    await expect(front).toContainText("Wartet auf die anderen Kameras");
+
+    server.assets = server.assets.map((asset) => ({
+        ...asset,
+        status: "ready",
+        waitingFor: null,
+        steps: steps("done", "done", "skipped", "skipped", "done"),
+    }));
+    await expect(tray.locator(".dashbase-upload-tray-head strong")).toHaveText("Bereit zur Prüfung");
+    await expect(page.locator(".dashbase-pending-row")).toContainText("2026_0601_120000_F.MP4");
+    await expect(page).toHaveURL(new RegExp(`assets=${ASSET_ID}`));
+});
+
+test("a step that failed for good stays visible in the list and on the pending recording", async ({ page }) => {
+    const server = await mockProcessing(page, [recording()]);
+    await page.goto("/en/pending");
+    await waitForView(page);
+    const tray = page.locator("#dashbase-upload-tray");
+    await expect(tray.locator('[data-step="plates"]')).toContainText("In progress…");
+    server.assets = [recording({ status: "ready", steps: steps("done", "done", "done", "skipped", "failed") })];
+    await expect(tray.locator(".dashbase-upload-tray-head strong")).toHaveText("Finished with errors");
+    await expect(tray.locator('[data-step="plates"]')).toHaveText("PlatesFailed");
+    await expect(tray).toContainText("You can still review this recording.");
+    await expect(page.locator(".dashbase-pending-warning")).toHaveText("Failed: Plates");
+});
+
+test("processing survives a reload, fits a phone and stays closed once dismissed", async ({ page }) => {
+    await page.setViewportSize({ width: 360, height: 740 });
+    await mockProcessing(page, [
+        recording({ steps: steps("done", "failed", "retrying", "skipped", "waiting") }),
+        recording({ id: REAR_ID, filename: "2026_0601_120000_R.MP4", channel: "rear" }),
+    ]);
+    await page.goto("/de/library");
+    await waitForView(page);
+    const tray = page.locator("#dashbase-upload-tray");
+    await expect(tray.locator('[data-step="gps"]').first()).toContainText("Neuer Versuch");
+    const box = (await tray.boundingBox())!;
+    expect(box.x).toBeGreaterThanOrEqual(0);
+    expect(box.x + box.width).toBeLessThanOrEqual(360);
+    expect(box.y + box.height).toBeLessThanOrEqual(740);
+    const body = tray.locator(".dashbase-upload-tray-body");
+    expect(await body.evaluate((node) => node.scrollWidth <= node.clientWidth)).toBe(true);
+
+    await tray.getByRole("button", { name: "Uploads einklappen" }).click();
+    await expect(body).toBeHidden();
+    await tray.getByRole("button", { name: "Uploads ausklappen" }).click();
+    await expect(body).toBeVisible();
+
+    await tray.locator('[data-focus="dismiss"]').click();
+    await expect(tray).toBeHidden();
+    const polled = page.waitForResponse("**/api/processing**");
+    await page.reload();
+    await polled;
+    await waitForView(page);
+    await expect(tray).toBeHidden();
+});
+
+test("a retried recording moves to the processing list and comes back when done", async ({ page }) => {
+    const server = await mockProcessing(page, []);
+    let isFailed = true;
+    await page.route("**/api/assets?*", (route) => {
+        if (!isFailed || new URL(route.request().url()).searchParams.get("surface") !== "pending") {
+            return route.fallback();
+        }
+        return route.fulfill({
+            json: {
+                assets: [
+                    {
+                        id: ASSET_ID,
+                        filename: "2026_0601_120000_F.MP4",
+                        status: "failed",
+                        byteSize: 1000,
+                        hasPoster: false,
+                        durationSec: null,
+                        error: "timeout",
+                    },
+                ],
+            },
+        });
+    });
+    await page.route(`**/api/assets/${ASSET_ID}/retry`, (route) => {
+        isFailed = false;
+        server.assets = [recording()];
+        return route.fulfill({ json: { asset: { id: ASSET_ID, status: "processing" } } });
+    });
+    await page.goto(`/en/pending?assets=${ASSET_ID}`);
+    await waitForView(page);
+    await page.getByRole("button", { name: "Try again" }).first().click();
+    await expect(page.locator('#dashbase-upload-tray [data-step="plates"]')).toBeVisible();
+    await expect(page.locator(".dashbase-pending-row")).toHaveCount(0);
+    server.assets = [recording({ status: "ready", steps: steps("done", "done", "done", "skipped", "done") })];
+    await expect(page.locator(".dashbase-pending-row")).toHaveAttribute("aria-current", "true");
+});

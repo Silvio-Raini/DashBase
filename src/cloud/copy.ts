@@ -115,6 +115,27 @@ export type CloudKey =
     | "uploadTrayExpand"
     | "uploadTrayRetry"
     | "uploadDuplicate"
+    | "processingTrayActive"
+    | "processingTrayFinished"
+    | "processingTrayFinishedWithErrors"
+    | "processingTrayHint"
+    | "processingStepsLabel"
+    | "processingStepProbe"
+    | "processingStepPoster"
+    | "processingStepGps"
+    | "processingStepPlayback"
+    | "processingStepPlates"
+    | "processingStateWaiting"
+    | "processingStateRunning"
+    | "processingStateRetrying"
+    | "processingStateDone"
+    | "processingStateSkipped"
+    | "processingStateNoGps"
+    | "processingStateFailed"
+    | "processingWaitingCameras"
+    | "processingWaitingUpload"
+    | "processingStepFailedNote"
+    | "processingFailedSteps"
     | "partUploadFailed"
     | "channelFront"
     | "channelRear"
@@ -275,6 +296,27 @@ const en: Record<CloudKey, string> = {
     uploadTrayExpand: "Expand uploads",
     uploadTrayRetry: "Retry",
     uploadDuplicate: "This video is already in your library.",
+    processingTrayActive: "Processing recordings ({name})",
+    processingTrayFinished: "Ready for review",
+    processingTrayFinishedWithErrors: "Finished with errors",
+    processingTrayHint: "Recordings appear under Pending once every step has finished.",
+    processingStepsLabel: "Processing steps for {name}",
+    processingStepProbe: "Video details",
+    processingStepPoster: "Thumbnail",
+    processingStepGps: "GPS track",
+    processingStepPlayback: "Playback copy",
+    processingStepPlates: "Plates",
+    processingStateWaiting: "Waiting",
+    processingStateRunning: "In progress…",
+    processingStateRetrying: "Trying again",
+    processingStateDone: "Done",
+    processingStateSkipped: "Not needed",
+    processingStateNoGps: "No GPS data",
+    processingStateFailed: "Failed",
+    processingWaitingCameras: "Waiting for the other cameras",
+    processingWaitingUpload: "Waiting for related uploads",
+    processingStepFailedNote: "You can still review this recording.",
+    processingFailedSteps: "Failed: {name}",
     partUploadFailed: "Upload interrupted. Retry to continue from the last part.",
     channelFront: "Front",
     channelRear: "Rear",
@@ -520,6 +562,27 @@ const de: Record<CloudKey, string> = {
     uploadTrayExpand: "Uploads ausklappen",
     uploadTrayRetry: "Erneut versuchen",
     uploadDuplicate: "Dieses Video ist schon in deiner Mediathek.",
+    processingTrayActive: "Aufnahmen in Verarbeitung ({name})",
+    processingTrayFinished: "Bereit zur Prüfung",
+    processingTrayFinishedWithErrors: "Mit Fehlern fertig",
+    processingTrayHint: "Aufnahmen erscheinen unter Ausstehend, sobald alle Schritte fertig sind.",
+    processingStepsLabel: "Verarbeitungsschritte für {name}",
+    processingStepProbe: "Videodaten",
+    processingStepPoster: "Vorschaubild",
+    processingStepGps: "GPS-Track",
+    processingStepPlayback: "Wiedergabekopie",
+    processingStepPlates: "Kennzeichen",
+    processingStateWaiting: "Wartet",
+    processingStateRunning: "Läuft…",
+    processingStateRetrying: "Neuer Versuch",
+    processingStateDone: "Fertig",
+    processingStateSkipped: "Nicht nötig",
+    processingStateNoGps: "Keine GPS-Daten",
+    processingStateFailed: "Fehlgeschlagen",
+    processingWaitingCameras: "Wartet auf die anderen Kameras",
+    processingWaitingUpload: "Wartet auf zugehörige Uploads",
+    processingStepFailedNote: "Du kannst die Aufnahme trotzdem prüfen.",
+    processingFailedSteps: "Fehlgeschlagen: {name}",
     partUploadFailed: "Upload unterbrochen. Erneut versuchen setzt am letzten Teil fort.",
     channelFront: "Vorderansicht",
     channelRear: "Heckansicht",

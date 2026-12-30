@@ -3,13 +3,26 @@ import type { Deps } from "./deps.js";
 import { discardDuplicateAsset, storedOriginalForHash } from "./duplicate-upload.js";
 import { extractStoredTelemetry, type StoredEvent } from "./gps-file.js";
 import { clipTrackFromParent, maxMeasuredSpeedMps, parseGpsText, trackDistanceM } from "./gps-text.js";
-import { enqueuePlayback, PLAYBACK_JOB, playbackJob } from "./playback.js";
+import { enqueuePlayback, PLAYBACK_JOB, playbackJob, playbackProfile } from "./playback.js";
 import { backfillPlates, enqueuePlates, platesJob } from "./plates/job.js";
 import { PLATES_JOB } from "./plates/types.js";
-import { posterJpeg, probeMedia } from "./probe.js";
+import { hasMediaTools, posterJpeg, probeMedia } from "./probe.js";
+import {
+    canRunFollowUp,
+    GPS_JOB,
+    initialSteps,
+    isHeldForProcessing,
+    isSettled,
+    markCheckFailed,
+    markStep,
+    queuedJob,
+    settleProcessing,
+    stepOfJob,
+    waitsForAllSteps,
+} from "./processing-state.js";
 import { channelFromFilename, recordingTimeFromFilename } from "./recorded-at.js";
 import { readRenderPayload } from "./render.js";
-import type { AssetRow, GpsPoint, JobRow } from "./store/types.js";
+import type { AssetRow, GpsPoint, JobRow, ProcessingSteps, ProcessingStepState } from "./store/types.js";
 import { renderBlurredRange, streamCopyRange } from "./trim.js";
 
 /** Refresh interval for a running job lock. Shorter than the stale-job window. */
@@ -20,12 +33,15 @@ export const JOB_STALE_MS = 90 * 60 * 1000;
 
 const WORKER_ID = "dashbase-worker";
 
+const GPS_ATTEMPTS = 3;
+
 export async function runDueJobs(deps: Deps, limit = 2): Promise<number> {
     const now = deps.now().toISOString();
     // Longer than the slowest ffmpeg timeout, so a running encode is not started twice.
     const staleBefore = new Date(deps.now().getTime() - JOB_STALE_MS).toISOString();
     await deps.store.requeueStaleJobs(now, staleBefore);
     await expireUploads(deps, now);
+    await settleProcessing(deps);
     let ran = 0;
     for (let i = 0; i < limit; i += 1) {
         const job = await deps.store.claimJob(WORKER_ID, deps.now().toISOString());
@@ -35,20 +51,39 @@ export async function runDueJobs(deps: Deps, limit = 2): Promise<number> {
             void deps.store.touchJob(job.id, WORKER_ID, deps.now().toISOString()).catch(() => {});
         }, JOB_LOCK_HEARTBEAT_MS);
         heartbeat.unref?.();
+        const step = stepOfJob(job.kind);
         try {
+            // Only a job that took the worker down with it gets claimed past its limit.
+            if (job.attempts > job.maxAttempts) throw new Error("processing was interrupted");
+            const target = step ? await deps.store.getAssetById(job.assetId) : null;
+            const isTracked = target != null && isHeldForProcessing(target);
+            if (step && isTracked) await markStep(deps, job.assetId, step, "running");
+            let outcome: ProcessingStepState = "done";
             if (job.kind === "render") await renderJob(deps, job);
             else if (job.kind === PLAYBACK_JOB) await playbackJob(deps, job);
             else if (job.kind === PLATES_JOB) await platesJob(deps, job);
+            else if (job.kind === GPS_JOB) outcome = await gpsJob(deps, job);
             else await processJob(deps, job.assetId);
+            if (step && isTracked) await markStep(deps, job.assetId, step, outcome);
             await deps.store.finishJob(job.id, deps.now().toISOString());
         } catch (err) {
             const raw = err instanceof Error ? err.message : "processing failed";
             const message = job.kind === PLATES_JOB ? "plate read failed" : raw;
             const delayMs = Math.min(15 * 60 * 1000, 2000 * 2 ** Math.max(0, job.attempts - 1));
             const retryAt = new Date(deps.now().getTime() + delayMs).toISOString();
+            const isFinal = job.attempts >= job.maxAttempts;
+            const target = await deps.store.getAssetById(job.assetId);
+            if (step) {
+                // GPS, playback and plate reads leave the original in place.
+                if (target && isHeldForProcessing(target)) {
+                    await markStep(deps, job.assetId, step, isFinal ? "failed" : "retrying");
+                }
+                if (job.kind === GPS_JOB && isFinal) console.error("gps extraction failed", job.assetId, message);
+            } else if (isFinal && target && isHeldCheck(job, target)) {
+                await markCheckFailed(deps, job.assetId, message.slice(0, 500));
+            }
             await deps.store.failJob(job.id, message.slice(0, 500), deps.now().toISOString(), retryAt);
-            // Playback and plate reads leave a ready original in place.
-            if (job.attempts >= job.maxAttempts && job.kind !== PLAYBACK_JOB && job.kind !== PLATES_JOB) {
+            if (isFinal && !step && !(target && isHeldCheck(job, target))) {
                 await deps.store.updateAsset(
                     job.assetId,
                     { status: "failed", error: message.slice(0, 500) },
@@ -66,13 +101,50 @@ export async function runDueJobs(deps: Deps, limit = 2): Promise<number> {
         } finally {
             clearInterval(heartbeat);
         }
+        await settleProcessing(deps);
     }
     return ran;
+}
+
+/** A check that runs again on an asset that is already ready keeps it ready. */
+function isHeldCheck(job: JobRow, asset: AssetRow): boolean {
+    return job.kind !== "render" && asset.status === "processing" && waitsForAllSteps(asset);
+}
+
+async function gpsJob(deps: Deps, job: JobRow): Promise<ProcessingStepState> {
+    const asset = await deps.store.getAssetById(job.assetId);
+    if (!asset || !canRunFollowUp(asset)) return "skipped";
+    await storeGps(deps, asset);
+    const stored = await deps.store.getAssetById(asset.id);
+    return stored?.hasGps ? "done" : "skipped";
+}
+
+/** Queues the steps that follow the file check. Steps already settled stay as they are. */
+async function queueFollowUps(deps: Deps, asset: AssetRow, hasTools: boolean): Promise<void> {
+    const steps = asset.processingSteps ?? {};
+    const skipped: ProcessingSteps = {};
+    const now = deps.now().toISOString();
+    if (!isSettled(steps.gps)) await deps.store.enqueueJob(queuedJob(asset, GPS_JOB, GPS_ATTEMPTS, now));
+    if (!isSettled(steps.playback)) {
+        if (asset.playbackStorageKey) skipped.playback = "done";
+        else if (!hasTools || !playbackProfile(asset)) skipped.playback = "skipped";
+        else await enqueuePlayback(deps, asset);
+    }
+    if (!isSettled(steps.plates)) {
+        if (!hasTools) skipped.plates = "skipped";
+        else await enqueuePlates(deps, asset);
+    }
+    if (Object.keys(skipped).length > 0) await deps.store.setProcessingSteps(asset.id, skipped, "merge");
 }
 
 async function processJob(deps: Deps, assetId: string): Promise<void> {
     const asset = await deps.store.getAssetById(assetId);
     if (!asset) throw new Error("asset missing");
+    const isHeld = asset.status === "processing" && waitsForAllSteps(asset);
+    if (isHeld) {
+        await deps.store.setProcessingSteps(asset.id, { ...initialSteps(), ...asset.processingSteps }, "replace");
+        await markStep(deps, asset.id, "probe", "running");
+    }
     const head = await deps.storage.head(asset.storageKey);
     if (!head) throw new Error("object missing");
     if (head.size !== asset.byteSize) throw new Error("stored size does not match the upload");
@@ -86,24 +158,33 @@ async function processJob(deps: Deps, assetId: string): Promise<void> {
     let width: number | null = null;
     let height: number | null = null;
     let posterStorageKey: string | null = null;
+    const hasTools = isHeld ? await hasMediaTools() : true;
     if (asset.contentType.startsWith("video/")) {
         const media = await mediaInput(deps, asset.storageKey);
         const probe = await probeMedia(media);
         durationSec = probe?.durationSec ?? null;
         width = probe?.width ?? null;
         height = probe?.height ?? null;
+        if (isHeld) {
+            await deps.store.setProcessingSteps(
+                asset.id,
+                { probe: probe ? "done" : hasTools ? "failed" : "skipped", poster: "running" },
+                "merge",
+            );
+        }
         const poster = await posterJpeg(media);
         if (poster) {
             posterStorageKey = `${asset.storageKey}.poster.jpg`;
             await deps.storage.put(posterStorageKey, poster, "image/jpeg");
         }
+        if (isHeld) await markStep(deps, asset.id, "poster", poster ? "done" : hasTools ? "failed" : "skipped");
     }
     const recordedAt = asset.recordedAt ?? (await recordingIsoFromName(asset.filename));
     const channel = asset.channel ?? channelFromFilename(asset.filename);
     await deps.store.updateAsset(
         asset.id,
         {
-            status: "ready",
+            status: isHeld ? "processing" : "ready",
             sha256,
             durationSec,
             width,
@@ -115,6 +196,11 @@ async function processJob(deps: Deps, assetId: string): Promise<void> {
         },
         deps.now().toISOString(),
     );
+    if (isHeld) {
+        const checked = await deps.store.getAssetById(asset.id);
+        if (checked) await queueFollowUps(deps, checked, hasTools);
+        return;
+    }
     await deps.store.insertNotification({
         id: randomUUID(),
         userId: asset.userId,
@@ -125,6 +211,7 @@ async function processJob(deps: Deps, assetId: string): Promise<void> {
     });
     try {
         await storeGps(deps, asset);
+        if (asset.kind === "sidecar") await rereadHeldGps(deps, asset);
     } catch (err) {
         // A missing track still leaves the recording pending. The file itself is intact.
         console.error("gps extraction failed", asset.id, err instanceof Error ? err.message : "error");
@@ -133,6 +220,17 @@ async function processJob(deps: Deps, assetId: string): Promise<void> {
     if (ready) {
         await enqueuePlates(deps, ready);
         await enqueuePlayback(deps, ready);
+    }
+}
+
+/** A GPS file that arrives after a held recording's GPS step makes that step run again. */
+async function rereadHeldGps(deps: Deps, sidecar: AssetRow): Promise<void> {
+    for (const target of await gpsTargets(deps, sidecar)) {
+        if (!isHeldForProcessing(target) || !canRunFollowUp(target)) continue;
+        const state = target.processingSteps?.gps;
+        if (state !== "skipped" && state !== "failed") continue;
+        await deps.store.enqueueJob(queuedJob(target, GPS_JOB, GPS_ATTEMPTS, deps.now().toISOString()));
+        await markStep(deps, target.id, "gps", "waiting");
     }
 }
 
@@ -208,23 +306,18 @@ export async function backfillGps(deps: Deps): Promise<void> {
 
 async function storeGps(deps: Deps, asset: AssetRow): Promise<void> {
     if (await storeGpsFromParent(deps, asset)) return;
-    const chunks: Uint8Array[] = [];
-    if (!asset.contentType.startsWith("video/")) {
-        chunks.push(await readLimited(deps, asset.storageKey, SIDECAR_LIMIT));
-    }
-    if (asset.batchId) {
-        const siblings = await deps.store.assetsInBatch(asset.userId, asset.batchId);
-        for (const sibling of siblings) {
-            if (sibling.id === asset.id || sibling.kind !== "sidecar") continue;
-            chunks.push(await readLimited(deps, sibling.storageKey, SIDECAR_LIMIT));
-        }
-    }
-    let points: GpsPoint[] = chunks.flatMap((chunk) => parseGpsText(chunk));
+    let points: GpsPoint[] = await sidecarPoints(deps, asset);
     let events: StoredEvent[] = [];
     let examinedVideo = false;
     if (points.length === 0 && asset.contentType.startsWith("video/")) {
         ({ points, events } = await extractStoredTelemetry(deps, asset));
         examinedVideo = true;
+        // A GPS file that arrived during the read wins, as it would have before it.
+        const late = await sidecarPoints(deps, asset);
+        if (late.length > 0) {
+            points = late;
+            events = [];
+        }
     }
     if (points.length === 0) {
         // A re-read keeps a track that came from elsewhere, e.g. the browser.
@@ -235,6 +328,23 @@ async function storeGps(deps: Deps, asset: AssetRow): Promise<void> {
     if (targets.length === 0) return;
     if (points.length === 0 && !examinedVideo) return;
     await writePoints(deps, targets, points, events);
+}
+
+async function sidecarPoints(deps: Deps, asset: AssetRow): Promise<GpsPoint[]> {
+    const chunks: Uint8Array[] = [];
+    if (!asset.contentType.startsWith("video/")) {
+        chunks.push(await readLimited(deps, asset.storageKey, SIDECAR_LIMIT));
+    }
+    if (asset.batchId) {
+        const siblings = await deps.store.assetsInBatch(asset.userId, asset.batchId);
+        for (const sibling of siblings) {
+            if (sibling.id === asset.id || sibling.kind !== "sidecar") continue;
+            // An unfinished upload has no stored object yet.
+            if (sibling.status === "uploading") continue;
+            chunks.push(await readLimited(deps, sibling.storageKey, SIDECAR_LIMIT));
+        }
+    }
+    return chunks.flatMap((chunk) => parseGpsText(chunk));
 }
 
 /**

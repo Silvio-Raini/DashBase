@@ -38,6 +38,8 @@ let editorSurface: EditorRoute["surface"] | null = null;
 /** Serialize route sync so public overlay and platform cannot race. */
 let syncQueue: Promise<void> = Promise.resolve();
 let onViewReady: (() => void) | null = null;
+/** Session state of the current product route; null where processing is not shown. */
+let isProductSession: boolean | null = null;
 
 /** Starts the DashBase router and resolves once the first target view is ready. */
 export function bootDashbaseHost(options: HostOptions): Promise<void> {
@@ -75,12 +77,14 @@ function markViewReady(): void {
 }
 
 async function syncRoute(): Promise<void> {
+    isProductSession = null;
     try {
         await showRoute();
     } finally {
         // Uploads live on document.body and must outlive every route.
-        const { pinUploadTray } = await import("./upload-tray.js");
+        const { pinUploadTray, watchProcessing } = await import("./upload-tray.js");
         pinUploadTray();
+        if (isProductSession !== null) watchProcessing(isProductSession);
     }
     markViewReady();
 }
@@ -123,6 +127,7 @@ async function showRoute(): Promise<void> {
         route = resolveRoute("/login");
         closeEditorSurface();
     }
+    if (!isLocal) isProductSession = isSignedIn;
     setBrandHref(isSignedIn || isLocal ? appHref("/dashboard") : appHref("/"));
     if (document.title !== "DashBase") document.title = "DashBase";
     // Login and share pages have no product links for signed-out visitors.

@@ -22,11 +22,20 @@ interface OpenUploads {
 
 const PART_ATTEMPTS = 4;
 
+/** Tells the server which files of the batch are still queued, so a capture waits for them. */
+export async function announceQueuedFiles(batchId: string, expected: readonly string[]): Promise<void> {
+    await api(`/api/upload-batches/${encodeURIComponent(batchId)}`, {
+        method: "PUT",
+        body: JSON.stringify({ expected }),
+    });
+}
+
 export async function uploadFile(
     file: File,
     kind: "original" | "export" | "sidecar",
     onProgress: (ratio: number) => void,
     batchId?: string,
+    queuedFiles?: () => readonly string[],
 ): Promise<string> {
     if (!(await ensureStoragePathForUpload())) {
         throw new ApiError(409, "storage_path_required");
@@ -73,7 +82,8 @@ export async function uploadFile(
         sent += blob.size;
         onProgress(sent / file.size);
     }
-    await api(`/api/uploads/${created.uploadId}/complete`, { method: "POST", body: "{}" });
+    const completion = batchId && queuedFiles ? { batchId, expected: queuedFiles() } : {};
+    await api(`/api/uploads/${created.uploadId}/complete`, { method: "POST", body: JSON.stringify(completion) });
     return created.assetId;
 }
 

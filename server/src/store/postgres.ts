@@ -14,7 +14,9 @@ import type {
     PlateReadingRow,
     PasskeyChallengeRow,
     PasskeyRow,
+    ProcessingSteps,
     Store,
+    UploadBatchRow,
     UploadRow,
     UserPatch,
 } from "./types.js";
@@ -100,6 +102,7 @@ const ASSET = `
     playback_byte_size AS "playbackByteSize",
     status,
     error,
+    processing_steps AS "processingSteps",
     duration_sec AS "durationSec",
     width,
     height,
@@ -117,6 +120,12 @@ const ASSET = `
     created_at AS "createdAt",
     updated_at AS "updatedAt",
     deleted_at AS "deletedAt"
+`;
+
+const JOB = `
+    id, user_id AS "userId", asset_id AS "assetId", kind, status, attempts,
+    max_attempts AS "maxAttempts", run_after AS "runAfter", locked_at AS "lockedAt",
+    locked_by AS "lockedBy", last_error AS "lastError", payload
 `;
 
 function asVisibility(value: unknown): AssetRow["visibility"] {
@@ -141,6 +150,7 @@ function assetOf(row: Record<string, unknown>): AssetRow {
         playbackByteSize: num(row.playbackByteSize),
         status: row.status as AssetRow["status"],
         error: (row.error as string | null) ?? null,
+        processingSteps: (row.processingSteps as ProcessingSteps | null) ?? null,
         durationSec: num(row.durationSec),
         width: num(row.width),
         height: num(row.height),
@@ -1003,15 +1013,18 @@ class PostgresStore implements Store {
             UPDATE processing_jobs SET status = 'running', attempts = attempts + 1, locked_at = ${now},
                 locked_by = ${workerId}, updated_at = ${now}
             WHERE id = (
-                SELECT id FROM processing_jobs
-                WHERE status = 'queued' AND run_after <= ${now}
-                ORDER BY (kind = 'plates'), (kind = 'playback'), run_after
-                FOR UPDATE SKIP LOCKED
+                SELECT j.id FROM processing_jobs j
+                LEFT JOIN media_assets a ON a.id = j.asset_id AND a.status = 'processing'
+                WHERE j.status = 'queued' AND j.run_after <= ${now}
+                ORDER BY
+                    CASE WHEN j.kind NOT IN ('plates', 'playback') THEN 0 WHEN a.id IS NOT NULL THEN 1 ELSE 2 END,
+                    CASE WHEN j.kind IN ('plates', 'playback') THEN a.created_at END,
+                    (j.kind = 'plates'),
+                    j.run_after
+                FOR UPDATE OF j SKIP LOCKED
                 LIMIT 1
             )
-            RETURNING id, user_id AS "userId", asset_id AS "assetId", kind, status, attempts,
-                max_attempts AS "maxAttempts", run_after AS "runAfter", locked_at AS "lockedAt",
-                locked_by AS "lockedBy", last_error AS "lastError", payload`;
+            RETURNING ${this.sql.unsafe(JOB)}`;
         return rows[0] ? jobOf(rows[0]) : null;
     }
 
@@ -1046,6 +1059,70 @@ class PostgresStore implements Store {
             WHERE status = 'running' AND locked_at IS NOT NULL AND locked_at <= ${staleBefore}
             RETURNING id`;
         return rows.length;
+    }
+
+    async listJobsForAssets(assetIds: string[]) {
+        if (assetIds.length === 0) return [];
+        const rows = await this.sql<Record<string, unknown>[]>`
+            SELECT ${this.sql.unsafe(JOB)} FROM processing_jobs
+            WHERE asset_id IN ${this.sql(assetIds)}
+            ORDER BY created_at, updated_at`;
+        return rows.map(jobOf);
+    }
+
+    async listProcessingAssets(userId?: string) {
+        const rows = await this.sql<Record<string, unknown>[]>`
+            SELECT ${this.sql.unsafe(ASSET)} FROM media_assets
+            WHERE deleted_at IS NULL AND status = 'processing'
+            ${userId === undefined ? this.sql`` : this.sql`AND user_id = ${userId}`}
+            ORDER BY created_at`;
+        return rows.map(assetOf);
+    }
+
+    async setProcessingSteps(id: string, steps: ProcessingSteps | null, mode: "replace" | "merge") {
+        if (mode === "merge") {
+            await this.sql`
+                UPDATE media_assets SET processing_steps = processing_steps || ${this.sql.json(asJson(steps ?? {}))}
+                WHERE id = ${id} AND processing_steps IS NOT NULL`;
+            return;
+        }
+        await this.sql`
+            UPDATE media_assets
+            SET processing_steps = ${steps ? this.sql.json(asJson(steps)) : null}
+            WHERE id = ${id}`;
+    }
+
+    async releaseProcessingAssets(ids: string[], at: string) {
+        if (ids.length === 0) return [];
+        const rows = await this.sql<Record<string, unknown>[]>`
+            UPDATE media_assets
+            SET status = CASE WHEN error IS NOT NULL THEN 'failed' ELSE 'ready' END, updated_at = ${at}
+            WHERE id IN ${this.sql(ids)} AND status = 'processing' AND deleted_at IS NULL
+            RETURNING ${this.sql.unsafe(ASSET)}`;
+        return rows.map(assetOf);
+    }
+
+    async putUploadBatch(row: UploadBatchRow) {
+        if (row.expected.length === 0) {
+            await this.sql`DELETE FROM upload_batches WHERE user_id = ${row.userId} AND batch_id = ${row.batchId}`;
+            return;
+        }
+        await this.sql`
+            INSERT INTO upload_batches (user_id, batch_id, expected, expires_at)
+            VALUES (${row.userId}, ${row.batchId}, ${this.sql.json(asJson(row.expected))}, ${row.expiresAt})
+            ON CONFLICT (user_id, batch_id) DO UPDATE SET expected = EXCLUDED.expected, expires_at = EXCLUDED.expires_at`;
+    }
+
+    async getUploadBatch(userId: string, batchId: string, now: string) {
+        const rows = await this.sql<{ expected: unknown; expiresAt: Date }[]>`
+            SELECT expected, expires_at AS "expiresAt" FROM upload_batches
+            WHERE user_id = ${userId} AND batch_id = ${batchId} AND expires_at > ${now}`;
+        const row = rows[0];
+        if (!row) return null;
+        const expected = Array.isArray(row.expected)
+            ? row.expected.filter((name): name is string => typeof name === "string")
+            : [];
+        return { userId, batchId, expected, expiresAt: iso(row.expiresAt) ?? "" };
     }
 
     async insertNotification(row: Parameters<Store["insertNotification"]>[0]) {
@@ -1115,7 +1192,7 @@ class PostgresStore implements Store {
         const rows = await this.sql<Record<string, unknown>[]>`
             SELECT ${this.sql.unsafe(PLATE)} FROM plate_readings r
             JOIN media_assets a ON a.id = r.asset_id
-            WHERE r.user_id = ${userId} AND a.deleted_at IS NULL
+            WHERE r.user_id = ${userId} AND a.deleted_at IS NULL AND a.status <> 'processing'
             ORDER BY r.number, r.start_sec`;
         return rows.map(plateOf);
     }

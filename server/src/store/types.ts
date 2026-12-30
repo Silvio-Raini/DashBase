@@ -3,6 +3,21 @@ export type AssetKind = "original" | "export" | "poster" | "sidecar";
 export type ReviewStatus = "pending" | "approved";
 export type Visibility = "private" | "unlisted" | "public";
 
+/** Processing steps of an uploaded recording, in the order they are shown. */
+export const PROCESSING_STEPS = ["probe", "poster", "gps", "playback", "plates"] as const;
+export type ProcessingStep = (typeof PROCESSING_STEPS)[number];
+/** `skipped` means the step does not apply to this file. */
+export type ProcessingStepState = "waiting" | "running" | "retrying" | "done" | "skipped" | "failed";
+export type ProcessingSteps = Partial<Record<ProcessingStep, ProcessingStepState>>;
+
+/** Files a browser still has queued for one upload batch. */
+export interface UploadBatchRow {
+    userId: string;
+    batchId: string;
+    expected: string[];
+    expiresAt: string;
+}
+
 export interface GpsPoint {
     lat: number;
     lon: number;
@@ -89,7 +104,10 @@ export interface AssetRow {
     playbackStorageKey: string | null;
     playbackByteSize: number | null;
     status: AssetStatus;
+    /** While `processing`, a set error marks a failed check that waits for the other cameras. */
     error: string | null;
+    /** Absent or null when the asset was not processed with tracked steps. */
+    processingSteps?: ProcessingSteps | null;
     durationSec: number | null;
     width: number | null;
     height: number | null;
@@ -468,13 +486,31 @@ export interface Store {
     putInstanceSetting(key: string, value: string, at: string): Promise<void>;
 
     enqueueJob(row: JobRow): Promise<boolean>;
-    /** Takes playback jobs after ingest, and plate jobs last. */
+    /**
+     * Takes ingest and GPS jobs first, then playback and plate jobs of assets
+     * still in `processing`, oldest asset first. Backfills come last.
+     */
     claimJob(workerId: string, now: string): Promise<JobRow | null>;
     finishJob(id: string, at: string): Promise<void>;
     failJob(id: string, error: string, at: string, retryAt: string | null): Promise<void>;
     /** Refreshes a running job lock so a long plate scan is not claimed twice. */
     touchJob(id: string, workerId: string, at: string): Promise<void>;
     requeueStaleJobs(now: string, staleBefore: string): Promise<number>;
+    /** Every job of these assets, oldest first. */
+    listJobsForAssets(assetIds: string[]): Promise<JobRow[]>;
+
+    /** Assets in `processing`, oldest first; all accounts when `userId` is omitted. */
+    listProcessingAssets(userId?: string): Promise<AssetRow[]>;
+    /** Replaces the tracked steps, or merges `steps` into them. */
+    setProcessingSteps(id: string, steps: ProcessingSteps | null, mode: "replace" | "merge"): Promise<void>;
+    /**
+     * Moves these assets out of `processing` in one write: to `failed` when an
+     * error is set, otherwise to `ready`. Returns the rows this call moved.
+     */
+    releaseProcessingAssets(ids: string[], at: string): Promise<AssetRow[]>;
+    /** An empty `expected` list removes the announcement. */
+    putUploadBatch(row: UploadBatchRow): Promise<void>;
+    getUploadBatch(userId: string, batchId: string, now: string): Promise<UploadBatchRow | null>;
 
     insertNotification(row: NotificationRow): Promise<void>;
     listNotifications(userId: string): Promise<NotificationRow[]>;
