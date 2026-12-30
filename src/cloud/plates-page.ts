@@ -9,6 +9,7 @@ import { plateBadge, plateCountryName } from "./plate-badge.js";
 import { plateMatchesQuery } from "./plate-search.js";
 import { readRoute } from "./routes.js";
 import "./playlists-page.css";
+import "./plate-badge.css";
 import "./plates-page.css";
 
 export interface PlateSummary {

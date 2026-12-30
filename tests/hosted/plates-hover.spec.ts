@@ -198,9 +198,9 @@ test.describe("phone tap", () => {
         const munich = await pointOnPlate(page, "#player", MUNICH.box);
         await page.touchscreen.tap(munich.x, munich.y);
         await expect(callout).toContainText("M XY 987");
-        await page.locator("#dashbase-plate-editor-title").tap();
+        await page.locator(".dashbase-library-detail-head h2").tap();
         await expect(callout).toBeHidden();
-        // Reaching that title below the recording details scrolls the player away.
+        // Reaching that title in the recording details scrolls the player away.
         await page.locator("#player").scrollIntoViewIfNeeded();
         const berlin = await pointOnPlate(page, "#player", BERLIN.box);
         await page.touchscreen.tap(berlin.x, berlin.y);

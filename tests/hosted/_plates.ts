@@ -1,4 +1,4 @@
-import type { Page } from "@playwright/test";
+import type { Locator, Page } from "@playwright/test";
 import { expect } from "../e2e/_fixtures.js";
 
 /** Viewport point at the center of a plate box in a 640×360 frame. */
@@ -39,4 +39,23 @@ export async function waitForVideo(page: Page, selector: string): Promise<void> 
             }, selector),
         )
         .toBeGreaterThan(0);
+}
+
+/** Opens the plate dialog from the editor sidebar. */
+export async function openPlateDialog(page: Page): Promise<Locator> {
+    await page.locator("#dashbase-plate-opener").click();
+    const dialog = page.locator("#dashbase-plate-editor");
+    await expect(dialog).toBeVisible();
+    return dialog;
+}
+
+export async function closePlateDialog(page: Page): Promise<void> {
+    const dialog = page.locator("#dashbase-plate-editor");
+    await dialog.locator(".dashbase-plate-close").click();
+    await expect(dialog).toHaveCount(0);
+}
+
+export async function editPlate(row: Locator): Promise<void> {
+    await row.locator(".dashbase-plate-edit").click();
+    await expect(row.locator("form")).toBeVisible();
 }

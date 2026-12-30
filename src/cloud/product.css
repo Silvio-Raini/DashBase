@@ -234,7 +234,7 @@ body.dashbase-library-detail .dashbase-library-detail-rail textarea {
     overscroll-behavior: contain;
 }
 
-/* The plate editor sits below this full-width list, so scrolling past the
+/* The preview action sits below this full-width list, so scrolling past the
    last row has to carry on into the panel. */
 .dashbase-library-detail-scroll .dashbase-library-detail-playlists {
     overscroll-behavior: auto;

@@ -1,6 +1,7 @@
 import type { Page } from "@playwright/test";
 import { expect, presetLocalStorage, test } from "../e2e/_fixtures.js";
 import { ASSET_ID, CLIP, mockApi, waitForCloudPlayback, waitForView } from "./_api.js";
+import { closePlateDialog, editPlate, openPlateDialog } from "./_plates.js";
 
 const READING = {
     id: "11111111-1111-4111-8111-111111111111",
@@ -20,11 +21,12 @@ test.beforeEach(async ({ page }) => {
     await presetLocalStorage(page);
 });
 
-async function expectDetailsAbovePlates(page: Page): Promise<void> {
+async function expectDetailsWithPlates(page: Page): Promise<void> {
     const detail = page.locator("#dashbase-library-detail");
-    const host = detail.locator(".dashbase-library-detail-scroll > :last-child");
-    await expect(host).toHaveId("dashbase-plate-editor-host");
-    await expect(host.locator("#dashbase-plate-editor")).toHaveCount(1);
+    const host = detail.locator(".dashbase-library-detail-head + #dashbase-plate-editor-host");
+    await expect(host.locator("#dashbase-plate-opener")).toBeVisible();
+    await expect(page.locator("#dashbase-plate-opener")).toHaveCount(1);
+    await expect(detail.locator('[id^="dashbase-plate-number-"]')).toHaveCount(0);
     for (const id of ["title", "description", "keywords", "visibility", "preview"]) {
         await expect(detail.locator(`#dashbase-library-${id}`)).toBeVisible();
     }
@@ -35,7 +37,7 @@ for (const viewport of [
     { width: 1440, height: 900 },
     { width: 390, height: 844 },
 ]) {
-    test(`recording details stay editable above the plates at ${viewport.width}px`, async ({ page }) => {
+    test(`recording details stay editable next to the plates at ${viewport.width}px`, async ({ page }) => {
         await page.setViewportSize(viewport);
         await mockApi(page, true, true, CLIP, { durationSec: 3 });
         let reading = { ...READING };
@@ -56,17 +58,19 @@ for (const viewport of [
 
         await page.goto(`/en/library?assets=${ASSET_ID}`);
         await waitForCloudPlayback(page);
-        await expectDetailsAbovePlates(page);
+        await expectDetailsWithPlates(page);
 
         const title = page.locator("#dashbase-library-title");
         await title.fill("Morning drive");
-        const editor = page.locator("#dashbase-plate-editor");
+        const editor = await openPlateDialog(page);
         const card = editor.locator(`[data-reading-id="${READING.id}"]`);
+        await editPlate(card);
         await card.locator(`#dashbase-plate-number-${READING.id}`).fill("B XY 9999");
         await card.getByRole("button", { name: "Save plate" }).click();
         await expect(editor.locator(".dashbase-plate-editor-status")).toHaveText("Saved");
         await expect(card).toContainText("B XY 9999");
-        await expectDetailsAbovePlates(page);
+        await closePlateDialog(page);
+        await expectDetailsWithPlates(page);
         await expect(title).toHaveValue("Morning drive");
 
         await page.locator(".dashbase-library-detail-actions .dc-btn--primary").click();
@@ -75,12 +79,14 @@ for (const viewport of [
     });
 }
 
-test("recording details stay above an empty plate list", async ({ page }) => {
+test("recording details stay next to an empty plate list", async ({ page }) => {
     await mockApi(page, true, true);
     await page.goto(`/en/library?assets=${ASSET_ID}`);
     await waitForView(page);
+    await expect(page.locator("#dashbase-plate-opener")).toHaveAccessibleName("Plates 0");
+    await expectDetailsWithPlates(page);
+    await openPlateDialog(page);
     await expect(page.locator(".dashbase-plate-editor-empty")).toBeVisible();
-    await expectDetailsAbovePlates(page);
 });
 
 test.describe("failed plate list", () => {
@@ -93,12 +99,14 @@ test.describe("failed plate list", () => {
         );
         await page.goto(`/en/library?assets=${ASSET_ID}`);
         await waitForView(page);
-        await expect(page.locator(".dashbase-plate-editor-status")).toHaveText("Something went wrong");
-        await expectDetailsAbovePlates(page);
+        await expect(page.locator("#dashbase-plate-opener")).toHaveAttribute("data-phase", "failed");
+        await expectDetailsWithPlates(page);
+        const editor = await openPlateDialog(page);
+        await expect(editor.getByRole("alert")).toHaveText("Couldn't load the plates.");
     });
 });
 
-test("the mouse wheel passes a long playlist list to reach the plates", async ({ page }) => {
+test("the mouse wheel passes a long playlist list to reach the end of the details", async ({ page }) => {
     await page.setViewportSize({ width: 1280, height: 720 });
     await mockApi(page, true, true);
     await page.route("**/api/collections", (route) =>
