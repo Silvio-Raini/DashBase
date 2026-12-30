@@ -639,6 +639,12 @@ export function createMemoryStore(): Store {
             applyCorrection(row, patch, at);
             return cloneReading(row);
         },
+        async insertManualPlateReading(userId, assetId, reading, at) {
+            if (!visibleAsset(userId, assetId)) return null;
+            const row = manualRow(userId, assetId, reading, at);
+            plateReadings.push(row);
+            return cloneReading(row);
+        },
         async listVideosNeedingPlates(platesVersion) {
             return assets.filter(
                 (row) =>
@@ -891,6 +897,10 @@ function mergeAutomaticReadings(
         }
         rows.push(automaticRow(userId, assetId, reading, at));
     }
+}
+
+function manualRow(userId: string, assetId: string, reading: AutomaticPlateReading, at: string): PlateReadingRow {
+    return { ...automaticRow(userId, assetId, reading, at), corrected: true };
 }
 
 function automaticRow(userId: string, assetId: string, reading: AutomaticPlateReading, at: string): PlateReadingRow {

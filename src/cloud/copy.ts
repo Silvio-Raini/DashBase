@@ -197,7 +197,20 @@ export type CloudKey =
     | "selectPlateTitle"
     | "selectPlate"
     | "unknownCountry"
-    | "plateUncertain";
+    | "plateUncertain"
+    | "editorPlates"
+    | "editorPlatesHint"
+    | "emptyEditorPlates"
+    | "plateNumber"
+    | "plateCountry"
+    | "plateCountryHint"
+    | "plateCity"
+    | "plateConfidence"
+    | "savePlate"
+    | "addPlate"
+    | "restorePlate"
+    | "plateCorrected"
+    | "plateNumberRequired";
 
 const en: Record<CloudKey, string> = {
     product: "DashBase",
@@ -409,6 +422,19 @@ const en: Record<CloudKey, string> = {
     selectPlate: "Its videos show up here.",
     unknownCountry: "Unknown country",
     plateUncertain: "This number is not surely readable.",
+    editorPlates: "Plates",
+    editorPlatesHint: "Correct a reading, or add a plate the recording missed.",
+    emptyEditorPlates: "No plates stored for this recording.",
+    plateNumber: "Number",
+    plateCountry: "Country",
+    plateCountryHint: "DE",
+    plateCity: "City",
+    plateConfidence: "Read confidence",
+    savePlate: "Save plate",
+    addPlate: "Add a plate",
+    restorePlate: "Use automatic reading",
+    plateCorrected: "Corrected",
+    plateNumberRequired: "Enter a plate number.",
 };
 
 const de: Record<CloudKey, string> = {
@@ -621,6 +647,19 @@ const de: Record<CloudKey, string> = {
     selectPlate: "Seine Videos erscheinen dann hier.",
     unknownCountry: "Unbekanntes Land",
     plateUncertain: "Diese Nummer ist nicht sicher lesbar.",
+    editorPlates: "Kennzeichen",
+    editorPlatesHint: "Korrigiere eine Lesung oder trag ein Kennzeichen ein, das die Aufnahme übersehen hat.",
+    emptyEditorPlates: "Für diese Aufnahme ist noch kein Kennzeichen gespeichert.",
+    plateNumber: "Nummer",
+    plateCountry: "Land",
+    plateCountryHint: "DE",
+    plateCity: "Stadt",
+    plateConfidence: "Lesesicherheit",
+    savePlate: "Kennzeichen speichern",
+    addPlate: "Kennzeichen hinzufügen",
+    restorePlate: "Automatische Lesung verwenden",
+    plateCorrected: "Korrigiert",
+    plateNumberRequired: "Trag eine Kennzeichennummer ein.",
 };
 
 export function cloudLang(): "de" | "en" {

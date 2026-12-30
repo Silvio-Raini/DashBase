@@ -47,9 +47,13 @@ import { parseLibraryRouteTime } from "./route-hit.js";
 import { readRoute } from "./routes.js";
 import { listPlaylists, type Playlist } from "./playlists.js";
 import { setDashbaseExportSink } from "./export-sink.js";
-import { hideLibraryDetailRail, showLibraryDetailRail as paintLibraryDetailRail } from "./library-detail-rail.js";
+import {
+    hideLibraryDetailRail as dropLibraryDetailRail,
+    showLibraryDetailRail as paintLibraryDetailRail,
+} from "./library-detail-rail.js";
+import { hideEditorPlateReadings, showEditorPlateReadings } from "./plate-editor.js";
 import { bindEditorPlateHover, unbindEditorPlateHover } from "./plate-hover-editor.js";
-import { hidePendingRail, showPendingRail as paintPendingRail } from "./pending-rail.js";
+import { hidePendingRail as dropPendingRail, showPendingRail as paintPendingRail } from "./pending-rail.js";
 import { ensureProductNav, productNavStatus, removeProductNav } from "./product-nav.js";
 import { uploadFile } from "./upload.js";
 import { storedCut } from "./visible-cut.js";
@@ -109,11 +113,15 @@ export function hideCloudEditorChrome(): void {
     notifyExportStateChanged();
 }
 
-export { hideLibraryDetailRail };
+export function hideLibraryDetailRail(): void {
+    dropLibraryDetailRail();
+    hideEditorPlateReadings();
+}
 
 export async function showLibraryDetailRail(assetId: string): Promise<void> {
     syncTopbarDrawerLabel("topbar.details");
     await paintLibraryDetailRail(assetId);
+    await showEditorPlateReadings(assetId);
 }
 
 /** Stops playback when the cloud editor is covered by Mediathek or another page. */
@@ -140,6 +148,7 @@ export function resetCloudEditor(): void {
     hideTripPreparation();
     clearCloudMarkerSync();
     unbindEditorPlateHover();
+    hideEditorPlateReadings();
     applyRegroup([]);
     void import("../ui/export-state.js").then(({ closeExportMode }) => closeExportMode());
     notifyExportStateChanged();
@@ -153,9 +162,9 @@ function silenceEditorVideos(): void {
 }
 
 /** Lists pending recordings in the editor sidebar. Returns the recording to open. */
-export function showPendingRail(preferred: string | null): Promise<string | null> {
+export async function showPendingRail(preferred: string | null): Promise<string | null> {
     syncTopbarDrawerLabel("topbar.pending");
-    return paintPendingRail(preferred, {
+    const chosen = await paintPendingRail(preferred, {
         onDescribed: () => {
             notifyExportStateChanged();
         },
@@ -166,9 +175,15 @@ export function showPendingRail(preferred: string | null): Promise<string | null
             resetCloudEditor();
         },
     });
+    if (chosen) await showEditorPlateReadings(chosen);
+    else hideEditorPlateReadings();
+    return chosen;
 }
 
-export { hidePendingRail };
+export function hidePendingRail(): void {
+    dropPendingRail();
+    hideEditorPlateReadings();
+}
 
 /** Local-file editor keeps the trip-list drawer name. */
 export function syncLocalDrawerLabel(): void {

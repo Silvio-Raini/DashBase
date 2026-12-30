@@ -36,6 +36,16 @@ export function unbindEditorPlateHover(): void {
     pending.clear();
 }
 
+/** Reloads stored readings after the owner corrects or adds a plate. */
+export function refreshEditorPlateHover(): void {
+    if (unbinders.length === 0) {
+        cache.clear();
+        pending.clear();
+        return;
+    }
+    bindEditorPlateHover();
+}
+
 async function loadChannel(channel: Channel): Promise<PlateHoverSource> {
     const id = assetIdOf(channelPlayers[channel]);
     if (!id) return EMPTY;

@@ -3,7 +3,8 @@ import type { Deps } from "../deps.js";
 import { jsonError, readBody, stringField } from "../http.js";
 import { groupPlates, parsePlateKey, plateKey, presentReading } from "../plates/catalog.js";
 import { compactPlateText } from "../plates/format.js";
-import type { PlateCorrection } from "../plates/types.js";
+import { defaultManualPlateBox, defaultManualPlateSpan } from "../plates/manual.js";
+import type { AutomaticPlateReading, PlateCorrection } from "../plates/types.js";
 import { presentAsset } from "./library.js";
 
 export function registerPlates(app: Hono, deps: Deps): void {
@@ -42,6 +43,19 @@ export function registerPlates(app: Hono, deps: Deps): void {
             height: asset.height,
             readings: readings.map(presentReading),
         });
+    });
+
+    app.post("/api/assets/:id/plates", async (c) => {
+        const owner = userId(c);
+        const asset = await deps.store.getAsset(owner, c.req.param("id"));
+        if (!asset) return jsonError(c, 404, "not_found");
+        const body = await readBody(c);
+        const existing = await deps.store.listPlateReadings(owner, asset.id);
+        const reading = manualFrom(body, asset, existing.length);
+        if (!reading) return jsonError(c, 400, "invalid_plate");
+        const created = await deps.store.insertManualPlateReading(owner, asset.id, reading, deps.now().toISOString());
+        if (!created) return jsonError(c, 404, "not_found");
+        return c.json({ reading: presentReading(created), key: plateKey(created.country, created.number) });
     });
 
     app.patch("/api/assets/:id/plates/:readingId", async (c) => {
@@ -99,4 +113,51 @@ function optionalText(value: unknown): string | null {
     if (typeof value !== "string") return null;
     const trimmed = value.trim();
     return trimmed ? trimmed : null;
+}
+
+function manualFrom(
+    body: Record<string, unknown>,
+    asset: { width: number | null; height: number | null; durationSec: number | null },
+    existingCount: number,
+): AutomaticPlateReading | null {
+    const number = stringField(body, "number");
+    if (!number || !compactPlateText(number)) return null;
+    const confidence =
+        typeof body.confidence === "number" && Number.isFinite(body.confidence)
+            ? Math.max(0, Math.min(1, body.confidence))
+            : 1;
+    const span = defaultManualPlateSpan(asset.durationSec, optionalNumber(body.startSec), optionalNumber(body.endSec));
+    const box = boxFrom(body.box) ?? defaultManualPlateBox(asset.width, asset.height, existingCount);
+    return {
+        number,
+        country: optionalCountry(body.country),
+        city: optionalText(body.city),
+        confidence,
+        startSec: span.startSec,
+        endSec: span.endSec,
+        boxX: box.boxX,
+        boxY: box.boxY,
+        boxW: box.boxW,
+        boxH: box.boxH,
+    };
+}
+
+function optionalCountry(value: unknown): string | null {
+    const text = optionalText(value);
+    return text ? text.toUpperCase() : null;
+}
+
+function optionalNumber(value: unknown): number | undefined {
+    return typeof value === "number" && Number.isFinite(value) ? value : undefined;
+}
+
+function boxFrom(value: unknown): { boxX: number; boxY: number; boxW: number; boxH: number } | null {
+    if (!value || typeof value !== "object") return null;
+    const box = value as Record<string, unknown>;
+    const x = optionalNumber(box.x);
+    const y = optionalNumber(box.y);
+    const w = optionalNumber(box.w);
+    const h = optionalNumber(box.h);
+    if (x == null || y == null || w == null || h == null || w <= 0 || h <= 0) return null;
+    return { boxX: x, boxY: y, boxW: w, boxH: h };
 }

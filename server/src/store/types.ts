@@ -438,6 +438,12 @@ export interface Store {
         patch: import("../plates/types.js").PlateCorrection,
         at: string,
     ): Promise<import("../plates/types.js").PlateReadingRow | null>;
+    insertManualPlateReading(
+        userId: string,
+        assetId: string,
+        reading: import("../plates/types.js").AutomaticPlateReading,
+        at: string,
+    ): Promise<import("../plates/types.js").PlateReadingRow | null>;
     listVideosNeedingPlates(platesVersion: number): Promise<AssetRow[]>;
     listApprovedTracks(userId: string): Promise<{ assetId: string; filename: string; points: GpsPoint[] }[]>;
     /** Ready videos without a track or with one older than `telemetryVersion`. Originals come before their clips. */
