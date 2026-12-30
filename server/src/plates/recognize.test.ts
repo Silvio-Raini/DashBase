@@ -261,6 +261,14 @@ describe("recognizeTrack", () => {
         expect(await recognizeTrack(of, readings(of, [ocr("NISH2004", 0.8), ocr("NISH2004", 0.8)]))).not.toBeNull();
     });
 
+    it("lets a weak crop confirm a sure one that reads the same", async () => {
+        const of = track(1, [0, 0.5]);
+        const result = await recognizeTrack(of, readings(of, [ocr("NISH2004", 0.99), ocr("NISH2004", 0.42)]));
+        expect(result!.confidence).toBeCloseTo(0.99);
+        const split = await recognizeTrack(of, readings(of, [ocr("NISH2004", 0.99), ocr("NISH2001", 0.42)]));
+        expect(split!.confidence).toBeLessThan(0.99);
+    });
+
     it("keeps a supported guess below the sure level", async () => {
         const of = track(1, [0, 0.5, 1]);
         const result = await recognizeTrack(
