@@ -623,8 +623,13 @@ a.stat-tile--link:focus-visible {
     color: var(--fg-mute);
 }
 
+.dashbase-processing-step-name {
+    overflow-wrap: anywhere;
+}
+
 .dashbase-processing-step-state {
     color: var(--fg-mute);
+    font-variant-numeric: tabular-nums;
     text-align: right;
 }
 

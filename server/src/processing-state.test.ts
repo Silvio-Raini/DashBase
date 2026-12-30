@@ -12,7 +12,7 @@ import { backfillDistance, DISTANCE_VERSION } from "./following-distance/job.js"
 import { resetRateLimits } from "./http.js";
 import { backfillPlates, runDueJobs } from "./jobs.js";
 import type { AutomaticPlateReading, PlateReader } from "./plates/types.js";
-import { type ProcessingView, queuedJob, UPLOAD_BATCH_LEASE_MS } from "./processing-state.js";
+import { type ProcessingView, queuedJob, settleProcessing, UPLOAD_BATCH_LEASE_MS } from "./processing-state.js";
 import { createFsStorage } from "./storage/fs.js";
 import { createStoragePathConfig } from "./storage-path.js";
 import { createMemoryStore } from "./store/memory.js";
@@ -188,6 +188,119 @@ async function clip(tag = 0): Promise<Buffer> {
 function states(view: ProcessingView | undefined): Record<string, string> {
     return Object.fromEntries((view?.steps ?? []).map(({ step, state }) => [step, state]));
 }
+
+function durations(view: ProcessingView | undefined): Record<string, number | undefined> {
+    return Object.fromEntries((view?.steps ?? []).map(({ step, durationMs }) => [step, durationMs]));
+}
+
+describe("processing step durations", () => {
+    it("stores how long each done step took and leaves out the wait in the queue", async () => {
+        const h = await harness(
+            async () => {
+                h.advance(1840);
+                return [READING];
+            },
+            async () => {
+                h.advance(620);
+                return carAhead();
+            },
+        );
+        h.deps.overlayGps = {
+            readOverlay: async () => {
+                h.advance(900);
+                return [0, 1, 2].map((t) => ({ lat: 48.1 + t * 0.0001, lon: 11.5, t }));
+            },
+        };
+        const id = await h.upload("clip.mp4", await clip());
+        const { sha256, put } = h.deps.storage;
+        h.deps.storage.sha256 = async (key) => {
+            h.advance(150);
+            return sha256.call(h.deps.storage, key);
+        };
+        h.deps.storage.put = async (key, body, contentType) => {
+            h.advance(300);
+            return put.call(h.deps.storage, key, body, contentType);
+        };
+        const upsert = h.deps.store.upsertGpsSummary;
+        h.deps.store.upsertGpsSummary = async (input) => {
+            h.advance(40);
+            return upsert(input);
+        };
+
+        await runDueJobs(h.deps, 2);
+        const early = (await h.processing())[0];
+        expect(states(early).gps).toBe("waiting");
+        expect(durations(early), "open and skipped steps have no duration").toEqual({
+            probe: 150,
+            poster: 300,
+            gps: undefined,
+            playback: undefined,
+            plates: undefined,
+            distance: undefined,
+        });
+
+        h.advance(60_000);
+        await h.drain();
+        const expected = { probe: 150, poster: 300, gps: 980, plates: 1840, distance: 620 };
+        expect(durations((await h.processing([id]))[0])).toEqual({ ...expected, playback: undefined });
+        expect((await h.deps.store.getAssetById(id))?.processingDurations).toEqual(expected);
+    });
+
+    it("measures the attempt that succeeds and gives failed steps no duration", async () => {
+        let reads = 0;
+        let seenWhileRunning: number | undefined | "unseen" = "unseen";
+        const h = await harness(
+            async () => {
+                reads += 1;
+                seenWhileRunning = durations((await h.processing())[0]).plates;
+                h.advance(reads === 1 ? 5000 : 700);
+                if (reads === 1) throw new Error("boom");
+                return [];
+            },
+            async () => {
+                h.advance(100);
+                throw new Error("boom");
+            },
+        );
+        const id = await h.upload("clip.mp4", await clip());
+        await runDueJobs(h.deps, 4);
+        const retrying = (await h.processing())[0];
+        expect(states(retrying).plates).toBe("retrying");
+        expect(durations(retrying).plates).toBeUndefined();
+        await h.drain();
+        expect(seenWhileRunning).toBeUndefined();
+        const view = (await h.processing([id]))[0];
+        expect(states(view).distance).toBe("failed");
+        expect(durations(view)).toMatchObject({ plates: 700, distance: undefined });
+    });
+
+    it("keeps durations when steps are repaired and drops them with the steps", async () => {
+        const h = await harness();
+        const id = await h.upload(FRONT, await clip(), { batchId: BATCH, expected: [REAR] });
+        await h.drain();
+        const { store } = h.deps;
+        await store.setProcessingSteps(id, { probe: "done", plates: "running" }, "merge", { probe: 120, plates: 50 });
+        await settleProcessing(h.deps);
+        const view = (await h.processing())[0];
+        expect(states(view).plates).toBe("done");
+        expect(durations(view)).toMatchObject({ probe: 120, plates: undefined });
+
+        await store.setProcessingSteps(id, null, "replace");
+        expect((await store.getAssetById(id))?.processingDurations).toBeNull();
+    });
+
+    it("reports no duration for steps finished before durations were stored", async () => {
+        const h = await harness();
+        const id = await h.upload("clip.mp4", await clip());
+        await h.drain();
+        await h.deps.store.setProcessingSteps(id, null, "replace");
+        await h.deps.store.setProcessingSteps(id, { probe: "done", poster: "done" }, "replace");
+        expect((await h.processing([id]))[0]?.steps).toEqual([
+            { step: "probe", state: "done" },
+            { step: "poster", state: "done" },
+        ]);
+    });
+});
 
 describe("processing before review", () => {
     it("lists a recording as pending only after GPS and plates have finished", async () => {
