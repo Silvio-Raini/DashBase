@@ -26,6 +26,7 @@ import {
 } from "./storage-path.js";
 import { pageEmpty } from "./page-empty.js";
 import { appHref, installNavigation, navigate } from "./navigation.js";
+import { dashboardPlaceRankings, type PlaceRanking } from "./dashboard-places.js";
 import { playlistsPage } from "./playlists-page.js";
 import { platesPage } from "./plates-page.js";
 import { createPublicPlayer } from "./public-player.js";
@@ -196,6 +197,8 @@ interface DashboardSummary {
     distanceM: number | null;
     withGps: number;
     playlists: number;
+    routePlaces?: PlaceRanking;
+    platePlaces?: PlaceRanking;
 }
 
 interface StatTile {
@@ -270,6 +273,7 @@ async function dashboardPage(): Promise<HTMLElement> {
                 href: appHref("/pending"),
             },
         ]),
+        dashboardPlaceRankings(summary.routePlaces, summary.platePlaces),
         text("h2", ct("recent")),
     );
     if (summary.recent.length > 0) page.append(assetList(summary.recent));

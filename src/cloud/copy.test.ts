@@ -71,6 +71,10 @@ describe("dashboard copy", () => {
         expect(ct("distanceDriven")).toBe("Distance");
         expect(ct("inProcessing")).toBe("Processing");
         expect(ct("failedRecordings")).toBe("Failed");
+        expect(ct("routePlaces")).toBe("From the driven route");
+        expect(ct("platePlaces")).toBe("From recognized plates");
+        expect(ct("placeCities")).toBe("Cities");
+        expect(ct("placeCountries")).toBe("Countries");
         stubCloudLang("de");
         expect(ct("uploadedVideos")).toBe("Hochgeladene Videos");
         expect(ct("averageLength")).toBe("Durchschnittliche Länge");
@@ -81,6 +85,10 @@ describe("dashboard copy", () => {
         expect(ct("distanceDriven")).toBe("Gefahrene Strecke");
         expect(ct("inProcessing")).toBe("In Verarbeitung");
         expect(ct("failedRecordings")).toBe("Fehlgeschlagen");
+        expect(ct("routePlaces")).toBe("Aus der gefahrenen Route");
+        expect(ct("platePlaces")).toBe("Aus erkannten Kennzeichen");
+        expect(ct("placeCities")).toBe("Städte");
+        expect(ct("placeCountries")).toBe("Länder");
     });
 });
 

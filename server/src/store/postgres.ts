@@ -1087,6 +1087,7 @@ class PostgresStore implements Store {
         return buildSummary({
             assets: assetRows.map(assetOf),
             tracks,
+            plateReadings: await this.listOwnerPlateReadings(userId),
             trips: row?.trips ?? 0,
             favorites: row?.favorites ?? 0,
             playlists: row?.playlists ?? 0,

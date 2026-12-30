@@ -18,7 +18,11 @@ test("an empty overview keeps zero tiles, dashes and the library hint", async ({
     await expect(overview.locator('[data-stat="storage"] .stat-value')).toHaveText("0 GB");
     await expect(overview.locator('[data-stat="total-duration"] .stat-value')).toHaveText("0:00");
     await expect(overview.locator('[data-stat="distance"] .stat-value')).toHaveText("–");
-    await expect(overview.locator("h2")).toHaveText("Recent recordings");
+    await expect(overview.getByRole("heading", { name: "Recent recordings" })).toBeVisible();
+    await expect(overview.getByRole("heading", { name: "From the driven route" })).toBeVisible();
+    await expect(overview.getByRole("heading", { name: "From recognized plates" })).toBeVisible();
+    await expect(overview.getByText("No cities or countries from the driven route yet.")).toBeVisible();
+    await expect(overview.getByText("No cities or countries from recognized plates yet.")).toBeVisible();
     await expect(overview.getByText("No approved recordings yet")).toBeVisible();
     await expect(overview.getByRole("link", { name: "Library" })).toBeVisible();
 
@@ -28,6 +32,12 @@ test("an empty overview keeps zero tiles, dashes and the library hint", async ({
     await expect(page.locator('#dashbase-platform [data-stat="storage"] .stat-value')).toHaveText("0 GB");
     await expect(page.locator('#dashbase-platform [data-stat="average-length"] .stat-value')).toHaveText("–");
     await expect(page.locator("#dashbase-platform").getByText("Noch keine freigegebenen Aufnahmen")).toBeVisible();
+    await expect(
+        page.locator("#dashbase-platform").getByRole("heading", { name: "Aus der gefahrenen Route" }),
+    ).toBeVisible();
+    await expect(
+        page.locator("#dashbase-platform").getByRole("heading", { name: "Aus erkannten Kennzeichen" }),
+    ).toBeVisible();
 });
 
 test("a filled overview shows recordings, activity and linked tiles", async ({ page }) => {
@@ -122,6 +132,79 @@ async function backToOverview(page: Page): Promise<void> {
     await expect(page.locator("#dashbase-platform .dashboard-page")).toBeVisible();
 }
 
+test("a filled overview ranks route places separately from plate places", async ({ page }) => {
+    await mockApi(page, true, true);
+    await page.route("**/api/me/summary", (route) =>
+        route.fulfill({
+            json: {
+                videos: 2,
+                bytes: 1024,
+                trips: 0,
+                favorites: 0,
+                recent: [],
+                uploaded: 2,
+                pending: 0,
+                processing: 0,
+                failed: 0,
+                durationSec: 20,
+                averageDurationSec: 10,
+                distanceM: 12_400,
+                withGps: 2,
+                playlists: 0,
+                routePlaces: {
+                    cities: [
+                        { name: "Berlin", nameDe: "Berlin", country: "DE", count: 2 },
+                        { name: "Munich", nameDe: "München", country: "DE", count: 1 },
+                    ],
+                    countries: [{ code: "DE", count: 2 }],
+                },
+                platePlaces: {
+                    cities: [
+                        { name: "Berlin", nameDe: "Berlin", country: "DE", count: 3 },
+                        { name: "Wien", nameDe: "Wien", country: "AT", count: 1 },
+                    ],
+                    countries: [
+                        { code: "DE", count: 3 },
+                        { code: "AT", count: 1 },
+                    ],
+                },
+            },
+        }),
+    );
+
+    await page.goto("/en/dashboard");
+    await waitForView(page);
+    const overview = page.locator("#dashbase-platform .dashboard-page");
+    const route = overview.locator('[data-ranking="route"]');
+    const plates = overview.locator('[data-ranking="plates"]');
+    await expect(route.getByRole("heading", { name: "From the driven route" })).toBeVisible();
+    await expect(plates.getByRole("heading", { name: "From recognized plates" })).toBeVisible();
+    await expect(route.locator('[data-places="cities"]')).toContainText("Berlin");
+    await expect(route.locator('[data-places="cities"]')).toContainText("Munich");
+    await expect(route.locator('[data-places="countries"]')).toContainText("Germany");
+    await expect(plates.locator('[data-places="cities"]')).toContainText("Wien");
+    await expect(plates.locator('[data-places="countries"]')).toContainText("Austria");
+    await expect(overview.getByText("B AB 1234")).toHaveCount(0);
+
+    await page.goto("/de/dashboard");
+    await waitForView(page);
+    await expect(page.locator('#dashbase-platform [data-ranking="route"] [data-places="cities"]')).toContainText(
+        "München",
+    );
+    await expect(page.locator('#dashbase-platform [data-ranking="route"] [data-places="countries"]')).toContainText(
+        "Deutschland",
+    );
+});
+
+test("logged-out public pages hide the owner place rankings", async ({ page }) => {
+    await mockApi(page, false);
+    await page.goto("/en/");
+    await waitForView(page);
+    await expect(page.getByRole("heading", { name: "From the driven route" })).toHaveCount(0);
+    await expect(page.getByRole("heading", { name: "From recognized plates" })).toHaveCount(0);
+    await expect(page.getByRole("searchbox", { name: "Search plates" })).toHaveCount(0);
+});
+
 test("a missing recording length shows a dash on the average tile", async ({ page }) => {
     await mockApi(page, true, true);
     await page.route("**/api/me/summary", (route) =>
@@ -176,6 +259,13 @@ test.describe("on a narrow overview", () => {
             expect(box.height).toBeGreaterThanOrEqual(40);
         }
         await expect(page.locator("#dashbase-platform .media-card")).toBeVisible();
+        const route = page.locator('#dashbase-platform [data-ranking="route"]');
+        const plates = page.locator('#dashbase-platform [data-ranking="plates"]');
+        await expect(route).toBeVisible();
+        await expect(plates).toBeVisible();
+        const routeBox = (await route.boundingBox())!;
+        const platesBox = (await plates.boundingBox())!;
+        expect(platesBox.y).toBeGreaterThan(routeBox.y + routeBox.height - 2);
     });
 });
 

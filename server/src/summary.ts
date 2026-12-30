@@ -1,6 +1,8 @@
 import { collapseCaptureGroups } from "./capture-groups.js";
 import { trackDistanceM } from "./gps-text.js";
 import { isLibraryAsset, isPendingAsset } from "./library-entry.js";
+import { rankPlatePlaces, rankRoutePlaces } from "./places/rank.js";
+import type { PlateReadingRow } from "./plates/types.js";
 import type { AssetRow, GpsPoint, Summary } from "./store/types.js";
 import { cutOverlay, pointsForVisibleCut, storedCut, visibleDurationSec } from "./visible-cut.js";
 
@@ -8,6 +10,7 @@ export interface SummaryInput {
     /** Non-deleted assets of one account. */
     assets: AssetRow[];
     tracks: ReadonlyMap<string, GpsPoint[]>;
+    plateReadings: readonly PlateReadingRow[];
     trips: number;
     favorites: number;
     playlists: number;
@@ -67,6 +70,8 @@ export function buildSummary(input: SummaryInput): Summary {
         distanceM: hasDistance ? distanceSum : null,
         withGps,
         playlists: input.playlists,
+        routePlaces: rankRoutePlaces({ assets: own, tracks: input.tracks }),
+        platePlaces: rankPlatePlaces(input.plateReadings),
     };
 }
 

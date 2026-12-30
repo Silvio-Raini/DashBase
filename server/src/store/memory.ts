@@ -838,9 +838,13 @@ export function createMemoryStore(): Store {
             return true;
         },
         async summary(userId) {
+            const visible = new Set(
+                assets.filter((row) => row.userId === userId && !row.deletedAt).map((row) => row.id),
+            );
             return buildSummary({
                 assets: assets.filter((row) => row.userId === userId && !row.deletedAt),
                 tracks,
+                plateReadings: plateReadings.filter((row) => row.userId === userId && visible.has(row.assetId)),
                 trips: trips.filter((row) => row.userId === userId && !row.deletedAt).length,
                 favorites: [...favorites].filter((key) => key.startsWith(`${userId}:`)).length,
                 playlists: collections.filter((row) => row.userId === userId).length,
