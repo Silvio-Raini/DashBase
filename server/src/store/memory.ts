@@ -1,9 +1,13 @@
 import { isLibraryAsset, isPendingAsset } from "../library-entry.js";
+import { assignCorrectionMatches } from "../plates/merge.js";
 import { buildSummary } from "../summary.js";
 import type {
     AssetListQuery,
     AssetRow,
+    AutomaticPlateReading,
     GpsPoint,
+    PlateCorrection,
+    PlateReadingRow,
     CollectionRow,
     FolderRow,
     JobRow,
@@ -41,6 +45,8 @@ export function createMemoryStore(): Store {
     const assets: AssetRow[] = [];
     const tracks = new Map<string, GpsPoint[]>();
     const trackVersions = new Map<string, number>();
+    const plateReadings: PlateReadingRow[] = [];
+    const plateVersions = new Map<string, number>();
     const settings = new Map<string, Record<string, string>>();
     const instanceSettings = new Map<string, string>();
     const uploads: UploadRow[] = [];
@@ -611,6 +617,38 @@ export function createMemoryStore(): Store {
         async gpsPoints(assetId) {
             return tracks.get(assetId) ?? [];
         },
+        async listPlateReadings(userId, assetId) {
+            if (!visibleAsset(userId, assetId)) return [];
+            return plateReadings.filter((row) => row.userId === userId && row.assetId === assetId).map(cloneReading);
+        },
+        async listOwnerPlateReadings(userId) {
+            const visible = new Set(
+                assets.filter((row) => row.userId === userId && !row.deletedAt).map((row) => row.id),
+            );
+            return plateReadings.filter((row) => row.userId === userId && visible.has(row.assetId)).map(cloneReading);
+        },
+        async replaceAutomaticPlateReadings(userId, assetId, readings, version, at) {
+            const asset = assets.find((row) => row.id === assetId && row.userId === userId);
+            if (!asset) return;
+            mergeAutomaticReadings(plateReadings, userId, assetId, readings, at);
+            plateVersions.set(assetId, version);
+        },
+        async correctPlateReading(userId, readingId, patch, at) {
+            const row = plateReadings.find((item) => item.id === readingId && item.userId === userId);
+            if (!row || !visibleAsset(userId, row.assetId)) return null;
+            applyCorrection(row, patch, at);
+            return cloneReading(row);
+        },
+        async listVideosNeedingPlates(platesVersion) {
+            return assets.filter(
+                (row) =>
+                    !row.deletedAt &&
+                    row.status === "ready" &&
+                    row.contentType.startsWith("video/") &&
+                    (row.kind === "original" || row.kind === "export") &&
+                    (plateVersions.get(row.id) ?? 0) < platesVersion,
+            );
+        },
         async listVideosWithoutPlayback(jobKind) {
             return assets.filter(
                 (row) =>
@@ -695,7 +733,11 @@ export function createMemoryStore(): Store {
                 const row = assets[i];
                 if (row && ids.has(row.id)) assets.splice(i, 1);
             }
-            for (const row of doomed) tracks.delete(row.id);
+            for (const row of doomed) {
+                tracks.delete(row.id);
+                plateVersions.delete(row.id);
+            }
+            removeWhere(plateReadings, (row) => ids.has(row.assetId));
             return doomed.map((row) => ({ ...row }));
         },
         async getSettings(userId) {
@@ -729,6 +771,7 @@ export function createMemoryStore(): Store {
                 .filter((item) => item.status === "queued" && item.runAfter <= now)
                 .sort(
                     (a, b) =>
+                        Number(a.kind === "plates") - Number(b.kind === "plates") ||
                         Number(a.kind === "playback") - Number(b.kind === "playback") ||
                         a.runAfter.localeCompare(b.runAfter),
                 )[0];
@@ -742,6 +785,11 @@ export function createMemoryStore(): Store {
         async finishJob(id, _at) {
             const row = jobs.find((item) => item.id === id);
             if (row) row.status = "succeeded";
+        },
+        async touchJob(id, workerId, at) {
+            const row = jobs.find((item) => item.id === id);
+            if (row == null || row.status !== "running" || row.lockedBy !== workerId) return;
+            row.lockedAt = at;
         },
         async failJob(id, error, at, retryAt) {
             const row = jobs.find((item) => item.id === id);
@@ -792,6 +840,81 @@ export function createMemoryStore(): Store {
                 playlists: collections.filter((row) => row.userId === userId).length,
             });
         },
+    };
+}
+
+function cloneReading(row: PlateReadingRow): PlateReadingRow {
+    return { ...row };
+}
+
+function applyCorrection(row: PlateReadingRow, patch: PlateCorrection, at: string): void {
+    if (patch.corrected === false) {
+        row.number = row.autoNumber;
+        row.country = row.autoCountry;
+        row.city = row.autoCity;
+        row.confidence = row.autoConfidence;
+        row.corrected = false;
+        row.updatedAt = at;
+        return;
+    }
+    if (patch.number !== undefined) row.number = patch.number;
+    if (patch.country !== undefined) row.country = patch.country;
+    if (patch.city !== undefined) row.city = patch.city;
+    if (patch.confidence !== undefined) row.confidence = patch.confidence;
+    row.corrected = true;
+    row.updatedAt = at;
+}
+
+function mergeAutomaticReadings(
+    rows: PlateReadingRow[],
+    userId: string,
+    assetId: string,
+    readings: AutomaticPlateReading[],
+    at: string,
+): void {
+    const kept = rows.filter((row) => row.assetId === assetId && row.corrected);
+    for (let i = rows.length - 1; i >= 0; i -= 1) {
+        const row = rows[i]!;
+        if (row.assetId === assetId && !row.corrected) rows.splice(i, 1);
+    }
+    const matches = assignCorrectionMatches(kept, readings);
+    for (let index = 0; index < readings.length; index += 1) {
+        const reading = readings[index]!;
+        const match = matches[index];
+        if (match) {
+            match.autoNumber = reading.number;
+            match.autoCountry = reading.country;
+            match.autoCity = reading.city;
+            match.autoConfidence = reading.confidence;
+            match.updatedAt = at;
+            continue;
+        }
+        rows.push(automaticRow(userId, assetId, reading, at));
+    }
+}
+
+function automaticRow(userId: string, assetId: string, reading: AutomaticPlateReading, at: string): PlateReadingRow {
+    return {
+        id: crypto.randomUUID(),
+        userId,
+        assetId,
+        number: reading.number,
+        country: reading.country,
+        city: reading.city,
+        confidence: reading.confidence,
+        startSec: reading.startSec,
+        endSec: reading.endSec,
+        boxX: reading.boxX,
+        boxY: reading.boxY,
+        boxW: reading.boxW,
+        boxH: reading.boxH,
+        autoNumber: reading.number,
+        autoCountry: reading.country,
+        autoCity: reading.city,
+        autoConfidence: reading.confidence,
+        corrected: false,
+        createdAt: at,
+        updatedAt: at,
     };
 }
 

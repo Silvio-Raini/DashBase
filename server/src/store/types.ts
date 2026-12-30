@@ -223,6 +223,13 @@ export interface NotificationRow {
     createdAt: string;
 }
 
+export type {
+    AutomaticPlateReading,
+    PlateCorrection,
+    PlateReader,
+    PlateReadingRow,
+} from "../plates/types.js";
+
 export interface AssetListQuery {
     q?: string;
     sort?: "created" | "recorded" | "name" | "size";
@@ -416,6 +423,22 @@ export interface Store {
         telemetryVersion?: number;
     }): Promise<void>;
     gpsPoints(assetId: string): Promise<GpsPoint[]>;
+    listPlateReadings(userId: string, assetId: string): Promise<import("../plates/types.js").PlateReadingRow[]>;
+    listOwnerPlateReadings(userId: string): Promise<import("../plates/types.js").PlateReadingRow[]>;
+    replaceAutomaticPlateReadings(
+        userId: string,
+        assetId: string,
+        readings: import("../plates/types.js").AutomaticPlateReading[],
+        version: number,
+        at: string,
+    ): Promise<void>;
+    correctPlateReading(
+        userId: string,
+        readingId: string,
+        patch: import("../plates/types.js").PlateCorrection,
+        at: string,
+    ): Promise<import("../plates/types.js").PlateReadingRow | null>;
+    listVideosNeedingPlates(platesVersion: number): Promise<AssetRow[]>;
     listApprovedTracks(userId: string): Promise<{ assetId: string; filename: string; points: GpsPoint[] }[]>;
     /** Ready videos without a track or with one older than `telemetryVersion`. Originals come before their clips. */
     listVideosNeedingGps(telemetryVersion: number): Promise<AssetRow[]>;
@@ -433,10 +456,12 @@ export interface Store {
     putInstanceSetting(key: string, value: string, at: string): Promise<void>;
 
     enqueueJob(row: JobRow): Promise<boolean>;
-    /** Takes "playback" jobs last, so uploads and approvals never wait behind encodes. */
+    /** Takes playback jobs after ingest, and plate jobs last. */
     claimJob(workerId: string, now: string): Promise<JobRow | null>;
     finishJob(id: string, at: string): Promise<void>;
     failJob(id: string, error: string, at: string, retryAt: string | null): Promise<void>;
+    /** Refreshes a running job lock so a long plate scan is not claimed twice. */
+    touchJob(id: string, workerId: string, at: string): Promise<void>;
     requeueStaleJobs(now: string, staleBefore: string): Promise<number>;
 
     insertNotification(row: NotificationRow): Promise<void>;

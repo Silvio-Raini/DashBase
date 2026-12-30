@@ -2,6 +2,7 @@ import type { Env } from "./env.js";
 import type { Store } from "./store/types.js";
 import type { ObjectStorage } from "./storage/s3.js";
 import type { StoragePathConfig } from "./storage-path.js";
+import type { PlateReader } from "./plates/types.js";
 
 export interface Deps {
     env: Env;
@@ -9,4 +10,6 @@ export interface Deps {
     storage: ObjectStorage;
     storagePath: StoragePathConfig;
     now: () => Date;
+    /** Tests inject a reader; production uses the local original-frame reader. */
+    plates?: PlateReader;
 }

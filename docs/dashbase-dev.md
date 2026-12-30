@@ -72,8 +72,12 @@ original per SHA-256 in that account. A Postgres-backed job checks the object
 size, hashes the bytes again and marks the asset ready. When `ffprobe` and `ffmpeg`
 are on `PATH`, the job also stores duration, frame size and one JPEG poster.
 It then reads the GPS data from the recording or its sidecar files with the
-editor's extractors, stores the full track, and queues the lighter playback
-copy. See [request path](dashbase-architecture.md#request-path).
+editor's extractors, stores the full track, queues a plate scan of the original
+and queues the lighter playback copy. The plate scan uses the local detector
+and OCR files; it does not call a recognition service. The worker loads the
+hashed plate model from `DASHBASE_STATIC_DIR` and refuses to start when that
+file is missing. Several plates in one frame are stored as separate readings.
+A later re-read keeps owner corrections. See [request path](dashbase-architecture.md#request-path).
 
 ## Checks
 

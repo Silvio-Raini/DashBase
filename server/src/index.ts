@@ -3,8 +3,16 @@ import path from "node:path";
 import { createApp } from "./app.js";
 import { ConfigError } from "./config-error.js";
 import { loadEnv } from "./env.js";
-import { backfillChannel, backfillGps, backfillPosters, backfillRecordedAt, runDueJobs } from "./jobs.js";
+import {
+    backfillChannel,
+    backfillGps,
+    backfillPlates,
+    backfillPosters,
+    backfillRecordedAt,
+    runDueJobs,
+} from "./jobs.js";
 import { backfillPlayback } from "./playback.js";
+import { assertReadablePlateModel } from "./plates/detect.js";
 import { createPostgresStore } from "./store/postgres.js";
 import { createFsStorage } from "./storage/fs.js";
 import { mountStaticSite } from "./static-site.js";
@@ -59,6 +67,19 @@ async function main(): Promise<void> {
     });
 
     if (env.worker) {
+        try {
+            assertReadablePlateModel();
+        } catch {
+            throw new ConfigError(
+                [
+                    "DashBase cannot start — plate model is missing.",
+                    "DashBase kann nicht starten — das Kennzeichenmodell fehlt.",
+                    "",
+                    "The production build keeps models/plate/yolo26n-plate-640-fp16.<sha256>.onnx under DASHBASE_STATIC_DIR.",
+                    "Der Produktions-Build legt models/plate/yolo26n-plate-640-fp16.<sha256>.onnx unter DASHBASE_STATIC_DIR ab.",
+                ].join("\n"),
+            );
+        }
         void backfillRecordedAt(deps).catch((err: unknown) => {
             console.error("recorded-at backfill failed", err instanceof Error ? err.message : "error");
         });
@@ -73,6 +94,9 @@ async function main(): Promise<void> {
         });
         void backfillPlayback(deps).catch((err: unknown) => {
             console.error("playback backfill failed", err instanceof Error ? err.message : "error");
+        });
+        void backfillPlates(deps).catch((err: unknown) => {
+            console.error("plate backfill failed", err instanceof Error ? err.message : "error");
         });
         // One tick at a time: overlapping ticks would stack ffmpeg encodes on the host.
         let working = false;
