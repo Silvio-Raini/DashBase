@@ -5,6 +5,7 @@ import {
     hitPlateReading,
     plateIsUncertain,
     readingsAtTime,
+    shownPlateTime,
     tapPadFramePx,
     tileBoxFromFrame,
     type ContainGeometry,
@@ -51,21 +52,60 @@ describe("plate hover hits", () => {
             endSec: 3,
             boxHistory: [
                 { t: 0.5, x: 40, y: 80, w: 80, h: 24 },
-                { t: 1.5, x: 240, y: 100, w: 120, h: 36 },
-                { t: 2.5, x: 340, y: 100, w: 120, h: 36 },
+                { t: 1.5, x: 120, y: 100, w: 120, h: 36 },
+                { t: 2.5, x: 220, y: 100, w: 120, h: 36 },
             ],
         };
         const at = (t: number) => readingsAtTime([moving], t)[0]!.box;
-        expect(at(0.2)).toEqual({ x: 40, y: 80, w: 80, h: 24 });
-        expect(at(1)).toEqual({ x: 140, y: 90, w: 100, h: 30 });
-        expect(at(1.5)).toEqual({ x: 240, y: 100, w: 120, h: 36 });
-        expect(at(2).x).toBeCloseTo(290);
-        expect(at(2.9)).toEqual({ x: 340, y: 100, w: 120, h: 36 });
+        expect(at(1)).toEqual({ x: 80, y: 90, w: 100, h: 30 });
+        expect(at(1.5)).toEqual({ x: 120, y: 100, w: 120, h: 36 });
+        expect(at(2).x).toBeCloseTo(170);
         expect(moving.box).toEqual(BERLIN.box);
 
         const live = readingsAtTime([moving], 2.5);
-        expect(hitPlateReading(live, { x: 400, y: 110 }, () => 0)?.number).toBe("B AB 1234");
+        expect(hitPlateReading(live, { x: 280, y: 110 }, () => 0)?.number).toBe("B AB 1234");
         expect(hitPlateReading(live, { x: 70, y: 90 }, () => 0)).toBeNull();
+    });
+
+    it("shows no box before the first or after the last sample", () => {
+        const first = { x: 40, y: 80, w: 80, h: 24 };
+        const last = { x: 80, y: 80, w: 80, h: 24 };
+        const moving = {
+            ...BERLIN,
+            startSec: 0,
+            endSec: 3,
+            boxHistory: [
+                { t: 1, ...first },
+                { t: 2, ...last },
+            ],
+        };
+        expect(readingsAtTime([moving], 0.5)).toEqual([]);
+        expect(readingsAtTime([moving], 2.5)).toEqual([]);
+        expect(readingsAtTime([moving], 0.98)[0]!.box, "seek slack before").toEqual(first);
+        expect(readingsAtTime([moving], 2.02)[0]!.box, "seek slack after").toEqual(last);
+        const single = { ...moving, boxHistory: [{ t: 1, ...first }] };
+        expect(readingsAtTime([single], 1)[0]!.box).toEqual(first);
+        expect(readingsAtTime([single], 1.2)).toEqual([]);
+    });
+
+    it("does not move the box across an implausible jump", () => {
+        const from = { t: 10, x: 1000, y: 600, w: 100, h: 30 };
+        const across = (to: typeof from, t: number) =>
+            readingsAtTime([{ ...BERLIN, startSec: 10, endSec: 20, boxHistory: [from, to] }], t)[0]?.box ?? null;
+        const far = { t: 10.5, x: 2200, y: 580, w: 180, h: 120 };
+        expect(across(far, 10.3), "far jump").toBeNull();
+        expect(across(far, 10.02), "just after the first sample").toEqual({ x: 1000, y: 600, w: 100, h: 30 });
+        expect(across(far, 10.48), "just before the second sample").toEqual({ x: 2200, y: 580, w: 180, h: 120 });
+        expect(across({ ...from, t: 10.5, w: 200 }, 10.25), "sudden growth").toBeNull();
+        expect(across({ ...from, t: 14 }, 12), "long gap").toBeNull();
+        expect(across({ ...from, t: 10.5, x: 1100 }, 10.25)?.x, "steady move").toBeCloseTo(1050);
+    });
+
+    it("takes the time of the frame on screen while it fits the clock", () => {
+        expect(shownPlateTime(6.824, 6.8)).toBe(6.8);
+        expect(shownPlateTime(6.824, null), "no frame known").toBe(6.824);
+        expect(shownPlateTime(9, 6.8), "frame from before a seek").toBe(9);
+        expect(shownPlateTime(6, 6.8), "seek backward").toBe(6);
     });
 
     it("keeps the fixed box without a usable history", () => {

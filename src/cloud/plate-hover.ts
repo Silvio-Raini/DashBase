@@ -20,6 +20,8 @@ export interface PlateHoverBind {
     surface: HTMLElement;
     video: HTMLVideoElement | (() => HTMLVideoElement);
     load: () => Promise<PlateHoverSource>;
+    /** File time of the frame on screen, when known better than the clock. */
+    time?: () => number;
     /** Extra mapping for editor zoom, flip, and tile letterboxing. */
     mapPointer?: (event: PointerEvent) => ReturnType<typeof framePointFromContain>;
     cssPerFramePx?: () => number;
@@ -91,7 +93,7 @@ export function bindPlateHover(bind: PlateHoverBind): () => void {
         if (overControls(bind, video, event)) return null;
         const point = (bind.mapPointer ?? ((ev) => defaultMap(video, source, ev)))(event);
         if (!point) return null;
-        const live = readingsAtTime(source.readings, video.currentTime);
+        const live = readingsAtTime(source.readings, bind.time?.() ?? video.currentTime);
         if (live.length === 0) return null;
         const css = (bind.cssPerFramePx ?? (() => defaultCss(video, source)))();
         return hitPlateReading(live, point, (reading) => tapPadFramePx(css, reading.box));

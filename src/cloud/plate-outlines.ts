@@ -7,6 +7,8 @@ import type { PlateHoverSource } from "./plate-hover.js";
 export interface PlateOutlineTile {
     tile: HTMLElement;
     video: () => HTMLVideoElement;
+    /** File time of the frame on screen. */
+    time: () => number;
     load: () => Promise<unknown>;
     /** Readings of the recording this tile shows now, once `load` has settled. */
     source: () => PlateHoverSource;
@@ -122,7 +124,7 @@ function draw(): void {
             continue;
         }
         const geometry = entry.geometry();
-        const boxes = readingsAtTime(readings, entry.video().currentTime)
+        const boxes = readingsAtTime(readings, entry.time())
             .filter(hasPlateLocation)
             .map((reading) => tileBoxFromFrame(geometry, reading.box))
             .filter((box) => box !== null)

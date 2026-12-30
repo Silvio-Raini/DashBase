@@ -193,6 +193,17 @@ export function planReread(
             (!/\s/.test(match.number.trim()) || match.number.trim().toUpperCase() === reading.number);
         updated.push({
             ...match,
+            // The player shows the box only along its history, so the span moves with it.
+            ...(details.boxHistory.length > 0
+                ? {
+                      startSec: reading.startSec,
+                      endSec: reading.endSec,
+                      boxX: reading.boxX,
+                      boxY: reading.boxY,
+                      boxW: reading.boxW,
+                      boxH: reading.boxH,
+                  }
+                : {}),
             ...(agrees && autoRegion.regionCode ? autoRegion : keptRegion(match)),
             countryCode: isoCountry(match.country),
             rawPlate: details.rawPlate,

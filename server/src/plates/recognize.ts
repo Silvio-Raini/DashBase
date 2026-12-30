@@ -69,6 +69,7 @@ export async function recognizeTrack(
     const readings = consistentReadings(all);
     const vote = voteCharacters(readings.map((reading) => reading.ocr));
     if (!vote) return null;
+    vote.confidence = Math.max(vote.confidence, confirmedConfidence(all, vote.text));
     const isUncertain = vote.confidence < SURE_TRACK_CONFIDENCE;
     if (readings.length === 1 && vote.confidence < MIN_SINGLE_CONFIDENCE) return null;
     if (isUncertain && !isSupportedGuess(vote, readings, all.length)) return null;
@@ -115,6 +116,16 @@ export async function recognizeTrack(
         confidence: vote.confidence,
         best,
     };
+}
+
+/**
+ * Weaker crops that read the very same text confirm a crop that would pass
+ * on its own; they must not pull it below the sure level.
+ */
+function confirmedConfidence(all: readonly CropReading[], text: string): number {
+    if (all.some((reading) => reading.ocr.text !== text)) return 0;
+    const best = Math.max(...all.map((reading) => voteCharacters([reading.ocr])?.confidence ?? 0));
+    return best >= MIN_SINGLE_CONFIDENCE ? best : 0;
 }
 
 /**

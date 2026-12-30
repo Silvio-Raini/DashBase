@@ -261,6 +261,14 @@ describe("recognizeTrack", () => {
         expect(await recognizeTrack(of, readings(of, [ocr("NISH2004", 0.8), ocr("NISH2004", 0.8)]))).not.toBeNull();
     });
 
+    it("lets a weak crop confirm a sure one that reads the same", async () => {
+        const of = track(1, [0, 0.5]);
+        const result = await recognizeTrack(of, readings(of, [ocr("NISH2004", 0.99), ocr("NISH2004", 0.42)]));
+        expect(result!.confidence).toBeCloseTo(0.99);
+        const split = await recognizeTrack(of, readings(of, [ocr("NISH2004", 0.99), ocr("NISH2001", 0.42)]));
+        expect(split!.confidence).toBeLessThan(0.99);
+    });
+
     it("keeps a supported guess below the sure level", async () => {
         const of = track(1, [0, 0.5, 1]);
         const result = await recognizeTrack(
@@ -357,6 +365,26 @@ describe("mergeTracks", () => {
         const merged = mergeTracks([guess, await recognized(1, [0, 0.5], "NISH2004")]);
         expect(merged.map((item) => item.number)).toEqual(["NI SH 2004", "NI SH 2004"]);
         expect(merged[1]!.confidence).toBeGreaterThan(0.75);
+    });
+
+    it("joins a near miss whose followed path overlaps the other track", async () => {
+        const lead = await recognized(1, [0, 0.5], "NISH2004");
+        const later = await recognized(2, [1, 1.5], "NISH2001", 200);
+        const step = (t: number, x: number) => ({ t, x, y: 100, w: 160, h: 40 });
+        lead.track.seen = { startSec: 0, endSec: 0.5 };
+        lead.track.samples.push(step(0.7, 900));
+        later.track.seen = { startSec: 1, endSec: 1.5 };
+        later.track.samples.unshift(step(0.4, 500), step(0.6, 600), step(0.9, 180));
+        const merged = mergeTracks([lead, later]);
+        expect(merged).toHaveLength(1);
+        expect(merged[0]!.boxHistory!.map((sample) => [sample.t, sample.x])).toEqual([
+            [0, 100],
+            [0.5, 100],
+            [0.7, 900],
+            [0.9, 180],
+            [1, 200],
+            [1.5, 200],
+        ]);
     });
 
     it("starts the span where the plate becomes readable", async () => {

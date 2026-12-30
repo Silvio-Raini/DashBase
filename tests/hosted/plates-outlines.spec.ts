@@ -22,6 +22,17 @@ function reading(number: string, box: Box, startSec = 0, endSec = 3) {
 
 const LEFT = reading("B AB 1234", { x: 60, y: 140, w: 160, h: 50 });
 const RIGHT = reading("M XY 987", { x: 400, y: 180, w: 160, h: 50 });
+/** A plate speeding up to the right, sampled densely as the server stores it. */
+function passingAt(t: number): Box {
+    const w = 80 + 40 * t;
+    return { x: 20 + 400 * t * t * t, y: 200, w, h: w / 3 };
+}
+
+const PASSING = {
+    ...reading("B AB 1234", passingAt(0), 0, 1),
+    boxHistory: Array.from({ length: 21 }, (_, i) => ({ t: i / 20, ...passingAt(i / 20) })),
+};
+
 const LATER = reading("K AB 12", { x: 240, y: 260, w: 160, h: 50 }, 2, 3);
 
 test.beforeEach(async ({ page }) => {
@@ -113,14 +124,16 @@ test("outline and hover move along the stored box history", async ({ page }) => 
         ...LEFT,
         boxHistory: [
             { t: 0, ...LEFT.box },
+            { t: 1, x: 230, y: 160, w: 160, h: 50 },
             { t: 2, ...RIGHT.box },
+            { t: 3, ...RIGHT.box },
         ],
     };
     await mockPlates(page, [moving]);
     await open(page);
-    await seek(page, 1);
+    await seek(page, 0.5);
     await page.locator(TOGGLE).click();
-    await expectAligned(page, FRONT, [{ x: 230, y: 160, w: 160, h: 50 }]);
+    await expectAligned(page, FRONT, [{ x: 145, y: 150, w: 160, h: 50 }]);
 
     await seek(page, 2.5);
     await expectAligned(page, FRONT, [RIGHT.box]);
@@ -131,6 +144,32 @@ test("outline and hover move along the stored box history", async ({ page }) => 
     const before = await pointOnPlate(page, "#player", LEFT.box);
     await page.mouse.move(before.x, before.y);
     await expect(callout).toHaveCount(0);
+});
+
+test("the outline stays on a fast plate and leaves with it", async ({ page }) => {
+    const jumping = {
+        ...reading("M XY 987", LEFT.box, 1.5, 2),
+        boxHistory: [
+            { t: 1.5, x: 20, y: 60, w: 80, h: 24 },
+            { t: 2, x: 460, y: 60, w: 140, h: 60 },
+        ],
+    };
+    await mockPlates(page, [PASSING, jumping]);
+    await open(page);
+    await page.locator(TOGGLE).click();
+    const outlines = page.locator(".plate-outline");
+    // The clip runs at 30 frames a second; the outline belongs to the frame shown.
+    for (const t of [0.4, 0.7, 0.9]) {
+        await seek(page, t + 0.025);
+        await expectAligned(page, FRONT, [passingAt(t)]);
+    }
+    await seek(page, 1.2);
+    await expect(outlines).toHaveCount(0);
+
+    await seek(page, 1.5);
+    await expectAligned(page, FRONT, [jumping.boxHistory[0]!]);
+    await seek(page, 1.8);
+    await expect(outlines).toHaveCount(0);
 });
 
 test("outlines follow zoom and full screen and stay out of the export preview", async ({ page }) => {
@@ -232,5 +271,16 @@ test.describe("phone", () => {
         const point = await pointOnPlate(page, "#player", LEFT.box);
         await page.touchscreen.tap(point.x, point.y);
         await expect(page.locator(".plate-callout:not([hidden])")).toContainText("B AB 1234");
+    });
+
+    test("the outline stays on a fast plate on a phone", async ({ page }) => {
+        await mockPlates(page, [PASSING]);
+        await open(page, "de");
+        await page.locator("#player-overflow").tap();
+        await page.locator("#player-overflow-menu").getByRole("button", { name: "Kennzeichen hervorheben" }).tap();
+        await seek(page, 0.725);
+        await expectAligned(page, FRONT, [passingAt(0.7)]);
+        await seek(page, 1.2);
+        await expect(page.locator(".plate-outline")).toHaveCount(0);
     });
 });
