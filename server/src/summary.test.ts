@@ -320,4 +320,39 @@ describe("memory store summary", () => {
         expect(summary.routePlaces.countries).toEqual([{ code: "DE", count: 1 }]);
         expect(summary.platePlaces).toEqual({ cities: [], countries: [] });
     });
+
+    it("ranks plate origins once per capture group", async () => {
+        const store = createMemoryStore();
+        const at = "2026-06-01T12:00:00.000Z";
+        const add = async (id: string, filename: string, channel: string, numbers: string[]) => {
+            await store.insertAsset({
+                id,
+                userId: "u1",
+                filename,
+                contentType: "video/mp4",
+                byteSize: 8,
+                storageKey: filename,
+                kind: "original",
+                createdAt: at,
+            });
+            await store.updateAsset(id, { status: "ready", durationSec: 12, channel, reviewStatus: "approved" }, at);
+            for (const number of numbers) {
+                await store.insertManualPlateReading(
+                    "u1",
+                    id,
+                    { number, country: "DE", city: null, startSec: 0, endSec: 1, boxX: 1, boxY: 1, boxW: 10, boxH: 10 },
+                    at,
+                );
+            }
+        };
+        await add("front", "2026_0601_120000_F.MP4", "front", ["NI AB 101", "NI AB 102", "H CD 201"]);
+        await add("rear", "2026_0601_120000_R.MP4", "rear", ["NI AB 103", "H CD 202"]);
+        await add("later", "2026_0601_130000_F.MP4", "front", ["NI AB 101"]);
+        const summary = await store.summary("u1");
+        expect(summary.platePlaces.cities.map((row) => [row.nameDe, row.count])).toEqual([
+            ["Landkreis Nienburg/Weser", 2],
+            ["Region Hannover", 1],
+        ]);
+        expect(summary.platePlaces.countries).toEqual([{ code: "DE", count: 2 }]);
+    });
 });
