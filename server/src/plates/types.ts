@@ -115,6 +115,6 @@ export interface PlateReader {
 export const OWNER_PLATE_CONFIDENCE = 1;
 
 /** Bump when a re-read should replace older automatic readings. */
-export const PLATES_VERSION = 3;
+export const PLATES_VERSION = 4;
 
 export const PLATES_JOB = "plates";

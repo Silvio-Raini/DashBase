@@ -302,7 +302,7 @@ describe("processing before review", () => {
             segments: { t: number; meters: number }[][];
         };
         expect(body.segments).toHaveLength(1);
-        expect(body.segments[0]![0]).toEqual({ t: 0, meters: 20 });
+        expect(body.segments[0]![0]).toMatchObject({ t: 0, meters: 20, x: 0.5 });
         expect((await h.call("GET", `/api/assets/${randomUUID()}/following-distance`)).status).toBe(404);
         expect((await createApp(h.deps).request(`/api/assets/${id}/following-distance`)).status).toBe(401);
     });
@@ -414,7 +414,8 @@ describe("processing before review", () => {
         await h.drain();
         const stored = await h.deps.store.followingDistance(h.owner, id);
         expect(stored.vehicles).toHaveLength(1);
-        expect(stored.segments[0]![0]).toEqual({ t: 0, meters: 5 });
+        expect(stored.vehicles[0]!.kind).toBe("car");
+        expect(stored.segments[0]![0]).toMatchObject({ t: 0, meters: 5 });
     });
 
     it("measures the distance although the plate read failed", async () => {

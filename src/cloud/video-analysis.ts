@@ -116,6 +116,18 @@ function guard(overlay: AnalysisOverlay, run: () => void): void {
     }
 }
 
+/**
+ * A layer above the videos and analysis boxes of a tile, in the color of
+ * `kind`. The toggle does not control it.
+ */
+export function createLayerAboveBoxes(tile: HTMLElement, kind: AnalysisKind, className: string): HTMLElement {
+    const layer = document.createElement("div");
+    layer.className = className;
+    layer.style.setProperty("--analysis-color", `var(${ANALYSIS_COLORS[kind]})`);
+    mountVideoLayer(tile, layer);
+    return layer;
+}
+
 /** A layer right above the videos of a tile, in the color of `kind`. */
 export function createAnalysisLayer(tile: HTMLElement, kind: AnalysisKind, className = ""): HTMLElement {
     const layer = document.createElement("div");

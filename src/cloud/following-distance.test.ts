@@ -1,38 +1,37 @@
 import { describe, expect, it } from "vitest";
 import {
     distanceAt,
+    distanceLabelAt,
     readDistanceSegments,
     readVehicleTracks,
     roundedDistance,
     vehiclesAt,
 } from "./following-distance.js";
 
+const at = (t: number, meters: number, x = 0.5, y = 0.7) => ({ t, meters, x, y });
+
 const SEGMENTS = [
-    [
-        { t: 1, meters: 10 },
-        { t: 2, meters: 12 },
-        { t: 3, meters: 16 },
-    ],
-    [
-        { t: 10, meters: 30 },
-        { t: 12, meters: 30 },
-    ],
+    [at(1, 10), at(2, 12, 0.6, 0.6), at(3, 16)],
+    [at(10, 30), at(12, 30)],
 ];
+const metersAt = (t: number) => distanceAt(SEGMENTS, t)?.meters ?? null;
 
 describe("distanceAt", () => {
     it("interpolates inside a segment", () => {
-        expect(distanceAt(SEGMENTS, 1)).toBeCloseTo(10);
-        expect(distanceAt(SEGMENTS, 1.5)).toBeCloseTo(11);
-        expect(distanceAt(SEGMENTS, 2.5)).toBeCloseTo(14);
-        expect(distanceAt(SEGMENTS, 11)).toBeCloseTo(30);
+        expect(metersAt(1)).toBeCloseTo(10);
+        expect(metersAt(1.5)).toBeCloseTo(11);
+        expect(metersAt(2.5)).toBeCloseTo(14);
+        expect(metersAt(11)).toBeCloseTo(30);
+        expect(distanceAt(SEGMENTS, 1.5)!.x).toBeCloseTo(0.55);
+        expect(distanceAt(SEGMENTS, 1.5)!.y).toBeCloseTo(0.65);
     });
 
     it("holds the last value briefly", () => {
-        expect(distanceAt(SEGMENTS, 3.2)).toBeCloseTo(16);
+        expect(metersAt(3.2)).toBeCloseTo(16);
     });
 
     it("is unknown outside every segment", () => {
-        for (const t of [0, 3.6, 6, 20]) expect(distanceAt(SEGMENTS, t), `at ${t}`).toBeNull();
+        for (const t of [0, 3.6, 6, 20]) expect(metersAt(t), `at ${t}`).toBeNull();
         expect(distanceAt([], 1)).toBeNull();
     });
 });
@@ -52,27 +51,59 @@ describe("readDistanceSegments", () => {
         expect(readDistanceSegments(null)).toEqual([]);
         expect(
             readDistanceSegments({
-                segments: [7, [{ t: "1", meters: 3 }], [{ t: 1, meters: 5 }, { t: 0, meters: 5 }, null]],
+                segments: [
+                    7,
+                    [
+                        { ...at(1, 3), t: "1" },
+                        { t: 1, meters: 3 },
+                    ],
+                    [at(1, 5), at(0, 5), null],
+                ],
             }),
-        ).toEqual([[{ t: 1, meters: 5 }]]);
+        ).toEqual([[at(1, 5)]]);
+    });
+});
+
+describe("distanceLabelAt", () => {
+    const label = { w: 100, h: 20 };
+    const area = { w: 800, h: 450 };
+
+    it("centers the label on the line", () => {
+        expect(distanceLabelAt({ x: 400, y: 450 }, { x: 420, y: 250 }, label, area)).toEqual({ x: 360, y: 340 });
+    });
+
+    it("puts the label beside a short line and keeps it inside the picture", () => {
+        const place = distanceLabelAt({ x: 400, y: 450 }, { x: 400, y: 430 }, label, area);
+        expect(place.x).toBeGreaterThan(400);
+        expect(place.y + label.h).toBeLessThanOrEqual(area.h);
+        const edge = distanceLabelAt({ x: 790, y: 600 }, { x: 790, y: 300 }, label, area);
+        expect(edge.x + label.w).toBeLessThanOrEqual(area.w);
+        expect(edge.y + label.h).toBeLessThanOrEqual(area.h);
     });
 });
 
 describe("vehicle tracks", () => {
     const tracks = readVehicleTracks({
         vehicles: [
-            [
-                [1, 0.2, 0.4, 0.2, 0.2],
-                [2, 0.4, 0.4, 0.4, 0.2],
-            ],
-            [
-                [10, 0, 0, 0.1, 0.1],
-                [20, 0, 0, 0.1, 0.1],
-            ],
+            {
+                kind: "car",
+                samples: [
+                    [1, 0.2, 0.4, 0.2, 0.2],
+                    [2, 0.4, 0.4, 0.4, 0.2],
+                ],
+            },
+            {
+                kind: "bus",
+                samples: [
+                    [10, 0, 0, 0.1, 0.1],
+                    [20, 0, 0, 0.1, 0.1],
+                ],
+            },
         ],
     });
 
     it("moves a box between samples and holds the last one briefly", () => {
+        expect(tracks.map(({ kind }) => kind)).toEqual(["car", "bus"]);
         const [box] = vehiclesAt(tracks, 1.5);
         expect(box!.x).toBeCloseTo(0.3);
         expect(box!.w).toBeCloseTo(0.3);
@@ -89,15 +120,19 @@ describe("vehicle tracks", () => {
             readVehicleTracks({
                 vehicles: [
                     3,
-                    [[0, 1]],
-                    [
-                        [1, 0, 0, 0.5, 0.5],
-                        [0, 0, 0, 0.5, 0.5],
-                        [2, 0, 0, 0, 1],
-                        [3, "x", 0, 1, 1],
-                    ],
+                    { kind: "car", samples: [[0, 1]] },
+                    { samples: [[1, 0, 0, 0.5, 0.5]] },
+                    {
+                        kind: "car",
+                        samples: [
+                            [1, 0, 0, 0.5, 0.5],
+                            [0, 0, 0, 0.5, 0.5],
+                            [2, 0, 0, 0, 1],
+                            [3, "x", 0, 1, 1],
+                        ],
+                    },
                 ],
             }),
-        ).toEqual([[[1, 0, 0, 0.5, 0.5]]]);
+        ).toEqual([{ kind: "car", samples: [[1, 0, 0, 0.5, 0.5]] }]);
     });
 });

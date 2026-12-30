@@ -13,6 +13,9 @@ import { medianOf as median, type PlatePath, PlateScale } from "./plate-scale.js
 export interface DistanceSample {
     t: number;
     meters: number;
+    /** Middle of the lower edge of that vehicle, in shares of the frame. */
+    x: number;
+    y: number;
 }
 
 /** An unbroken stretch of reliable estimates. Outside every segment the distance is unknown. */
@@ -21,8 +24,15 @@ export type DistanceSegment = DistanceSample[];
 /** `[t, x, y, w, h]`: seconds of the original file and a box in shares of the frame. */
 export type VehicleSample = [t: number, x: number, y: number, w: number, h: number];
 
-/** Path of one recognized vehicle. */
-export type VehicleTrack = VehicleSample[];
+/**
+ * Path of one recognized vehicle, stored as JSON in `following_distances.vehicles`.
+ * Further facts about the vehicle belong in new fields here and in `readVehicles`.
+ */
+export interface VehicleTrack {
+    /** The detector's class over the whole path. It often calls SUVs and pickups trucks. */
+    kind: VehicleKind;
+    samples: VehicleSample[];
+}
 
 export interface VehicleAnalysis {
     segments: DistanceSegment[];
@@ -65,9 +75,17 @@ const MIN_CAR_SHAPE = 0.58;
 /** The detector calls many SUVs and pickups trucks; only tall ones are heavy vehicles. */
 const MAX_CAR_SHAPE = 0.98;
 const MAX_HEAVY_SHAPE = 1.7;
-/** Flatter boxes, and boxes across the whole view, are the bonnet or the dashboard. */
+/**
+ * Share of the frame width, around the heading, in which vehicles are
+ * measured. Farther out the lens distorts them and they show their side.
+ */
+const MEASURED_SHARE = 0.6;
+/** Flatter boxes, and boxes across the whole measured part, are the bonnet or the dashboard. */
 const MIN_SHAPE = 0.5;
 const MAX_REGION_SHARE = 0.85;
+/** Outlines also take in vehicles seen from the side; only flatter or wider boxes pass for the bonnet. */
+const MIN_OUTLINE_SHAPE = 0.3;
+const MAX_OUTLINE_SHARE = 0.7;
 
 /** Share of the plate-derived width in the width of a vehicle with a known class. */
 const PLATE_WEIGHT = 0.5;
@@ -81,8 +99,9 @@ const HEAVY_RANGE_M = [1.9, 2.8] as const;
 const ANY_RANGE_M = [1.55, 2.8] as const;
 
 const MIN_TRACK_SCORE = 0.45;
-/** A vehicle seen once is too likely noise to be outlined. */
+/** A vehicle seen once is outlined only with this score: traffic passing at the side is often caught once. */
 const MIN_OUTLINED_SIGHTINGS = 2;
+const MIN_SINGLE_SCORE = 0.55;
 /** A faint vehicle seen only briefly is taken for noise and does not block the view. */
 const MIN_FAINT_SIGHTINGS = 3;
 /** Half width of the window that smooths detector noise. */
@@ -151,51 +170,114 @@ export function analyzeVehicles(
     plates: readonly PlatePath[] = [],
 ): VehicleAnalysis {
     if (!isMeasurableFrame(view.width, view.height)) return { segments: [], vehicles: [] };
-    const tracks = trackVehicles(frames, view);
+    return { segments: measureFrames(frames, view, plates), vehicles: outlineFrames(frames, view) };
+}
+
+function measureFrames(
+    frames: readonly VehicleFrame[],
+    view: VehicleView,
+    plates: readonly PlatePath[],
+): DistanceSegment[] {
+    const measured = measuredView(view);
+    const tracks = trackVehicles(frames, (box) => measuredBox(box, measured.region), matchCost);
     const boxesAt: Rect[][] = frames.map(() => []);
     for (const track of tracks) for (const { index, box } of track) boxesAt[index]!.push(box);
     const byFrame: Point[][] = frames.map(() => []);
-    const vehicles: VehicleTrack[] = [];
     tracks.forEach((track, id) => {
         const isFaint = median(track.map(({ box }) => box.score)) < MIN_TRACK_SCORE;
-        if (!isFaint && track.length >= MIN_OUTLINED_SIGHTINGS) vehicles.push(outlineOf(track, view));
         if (isFaint && track.length < MIN_FAINT_SIGHTINGS) return;
         const scale = new PlateScale();
         if (plates.length > 0 && !isFaint) {
             for (const { index, t, box } of track) scale.add(plates, t, box, boxesAt[index]!);
         }
         const size = fusedSize(sizeOf(track), scale.widthM());
-        for (const point of measureTrack(track, id, view, size, isFaint)) byFrame[point.index]!.push(point);
+        for (const point of measureTrack(track, id, measured, size, isFaint)) byFrame[point.index]!.push(point);
     });
-    return { segments: segmentsOf(byFrame), vehicles };
+    return segmentsOf(byFrame, view);
+}
+
+function outlineFrames(frames: readonly VehicleFrame[], view: VehicleView): VehicleTrack[] {
+    const tracks = trackVehicles(
+        frames,
+        (box) => (isOutlinable(box, view) ? box : null),
+        (a, b) => matchCost(a, b) ?? passingCost(a, b, view.width * HEADING_SHARE),
+    );
+    return tracks
+        .filter((track) => {
+            const score = median(track.map(({ box }) => box.score));
+            return track.length >= MIN_OUTLINED_SIGHTINGS ? score >= MIN_TRACK_SCORE : score >= MIN_SINGLE_SCORE;
+        })
+        .map((track) => outlineOf(track, view));
+}
+
+/** Whether a box lies inside the part of the frame in which vehicles are measured. */
+export function isInMeasuredPart(box: Rect, view: VehicleView): boolean {
+    const { region } = measuredView(view);
+    return box.x > region.x && box.x + box.w < region.x + region.w;
+}
+
+/** Narrows the scanned region to the part around the heading. */
+function measuredView(view: VehicleView): VehicleView {
+    const { region } = view;
+    const half = (view.width * MEASURED_SHARE) / 2;
+    const left = Math.max(region.x, view.width * HEADING_SHARE - half);
+    const right = Math.min(region.x + region.w, view.width * HEADING_SHARE + half);
+    return { ...view, region: { ...region, x: left, w: right - left } };
+}
+
+/** The part of a box inside the measured region, so vehicles at the sides never affect the estimate. */
+function measuredBox(box: VehicleBox, region: Rect): VehicleBox | null {
+    if (!isValid(box)) return null;
+    const left = Math.max(box.x, region.x);
+    const right = Math.min(box.x + box.w, region.x + region.w);
+    if (right <= left) return null;
+    const inside = { ...box, x: left, w: right - left };
+    return isVehicle(inside, region) ? inside : null;
+}
+
+function isOutlinable(box: VehicleBox, view: VehicleView): boolean {
+    return isValid(box) && box.h / box.w >= MIN_OUTLINE_SHAPE && box.w <= view.width * MAX_OUTLINE_SHARE;
+}
+
+function share(value: number, whole: number): number {
+    return Math.round((value / whole) * 10_000) / 10_000;
 }
 
 function outlineOf(track: readonly Sighting[], view: VehicleView): VehicleTrack {
-    const share = (value: number, whole: number) => Math.round((value / whole) * 10_000) / 10_000;
-    return track.map(({ t, box }) => [
-        Math.round(t * 100) / 100,
-        share(box.x, view.width),
-        share(box.y, view.height),
-        share(box.w, view.width),
-        share(box.h, view.height),
-    ]);
+    return {
+        kind: kindOf(track),
+        samples: track.map(({ t, box }) => [
+            Math.round(t * 100) / 100,
+            share(box.x, view.width),
+            share(box.y, view.height),
+            share(box.w, view.width),
+            share(box.h, view.height),
+        ]),
+    };
+}
+
+function isValid(box: VehicleBox): boolean {
+    return [box.x, box.y, box.w, box.h, box.score].every(Number.isFinite) && box.w > 0 && box.h > 0;
 }
 
 function isVehicle(box: VehicleBox, region: Rect): boolean {
-    if (![box.x, box.y, box.w, box.h, box.score].every(Number.isFinite) || box.w <= 0 || box.h <= 0) return false;
     return box.h / box.w >= MIN_SHAPE && box.w <= region.w * MAX_REGION_SHARE;
 }
 
-function trackVehicles(frames: readonly VehicleFrame[], view: VehicleView): Sighting[][] {
+function trackVehicles(
+    frames: readonly VehicleFrame[],
+    accept: (box: VehicleBox) => VehicleBox | null,
+    costOf: (a: Rect, b: Rect) => number | null,
+): Sighting[][] {
     const tracks: Sighting[][] = [];
     let open: Sighting[][] = [];
     frames.forEach((frame, index) => {
         open = open.filter((track) => index - track[track.length - 1]!.index <= MAX_MISSED + 1);
-        const boxes = frame.boxes.filter((box) => isVehicle(box, view.region));
+        const boxes = frame.boxes.flatMap((box) => accept(box) ?? []);
         const pairs: { track: Sighting[]; box: VehicleBox; cost: number }[] = [];
         for (const track of open) {
             for (const box of boxes) {
-                const cost = matchCost(track[track.length - 1]!.box, box);
+                const cost = costOf(track[track.length - 1]!.box, box);
                 if (cost !== null) pairs.push({ track, box, cost });
             }
         }
@@ -224,6 +306,17 @@ function matchCost(a: Rect, b: Rect): number | null {
     return shift + growth - iouOf(a, b);
 }
 
+/** A vehicle that passes at the side grows and moves outward faster than `matchCost` allows. */
+function passingCost(a: Rect, b: Rect, headingX: number): number | null {
+    const growth = Math.log(b.h / a.h);
+    const outward = Math.abs(b.x + b.w / 2 - headingX) - Math.abs(a.x + a.w / 2 - headingX);
+    const size = Math.max(a.w, b.w);
+    const isSameSide = (a.x + a.w / 2 - headingX) * (b.x + b.w / 2 - headingX) > 0;
+    if (!isSameSide || growth < 0 || growth > 0.8 || outward < 0 || outward > 2 * size) return null;
+    if (Math.abs(a.y + a.h - b.y - b.h) > size) return null;
+    return 1 + outward / size + growth;
+}
+
 interface VehicleSize {
     widthM: number;
     isKnown: boolean;
@@ -240,11 +333,15 @@ function fusedSize(size: VehicleSize, plateM: number | null): VehicleSize {
     return { ...size, widthM, isKnown: true };
 }
 
-/** One size for the whole track, so a flickering class does not move the estimate. */
-function sizeOf(track: readonly Sighting[]): VehicleSize {
+function kindOf(track: readonly Sighting[]): VehicleKind {
     const votes: Record<VehicleKind, number> = { car: 0, motorcycle: 0, bus: 0, truck: 0 };
     for (const { box } of track) votes[box.kind] += box.score;
-    const kind = (Object.keys(votes) as VehicleKind[]).reduce((a, b) => (votes[b] > votes[a] ? b : a));
+    return (Object.keys(votes) as VehicleKind[]).reduce((a, b) => (votes[b] > votes[a] ? b : a));
+}
+
+/** One size for the whole track, so a flickering class does not move the estimate. */
+function sizeOf(track: readonly Sighting[]): VehicleSize {
+    const kind = kindOf(track);
     const shape = median(track.map(({ box }) => box.h / box.w));
     if (kind === "motorcycle") return { widthM: MOTORCYCLE_WIDTH_M, isKnown: false, plateRange: null };
     const isRearView = shape >= MIN_CAR_SHAPE && shape <= MAX_HEAVY_SHAPE;
@@ -334,7 +431,7 @@ function fitLine(times: readonly number[], values: readonly number[]): Line {
     return { at, slope, spread };
 }
 
-function segmentsOf(byFrame: readonly Point[][]): DistanceSegment[] {
+function segmentsOf(byFrame: readonly Point[][], view: VehicleView): DistanceSegment[] {
     const segments: DistanceSegment[] = [];
     const lastIndex = new Map<number, number>();
     for (const points of byFrame) for (const point of points) lastIndex.set(point.track, point.index);
@@ -355,7 +452,12 @@ function segmentsOf(byFrame: readonly Point[][]): DistanceSegment[] {
         if (!lead || lead.track !== held) close();
         if (!lead) continue;
         previous = lead.track;
-        current.push({ t: lead.t, meters: Math.round((lead.rangeM - CAMERA_TO_BUMPER_M) * 10) / 10 });
+        current.push({
+            t: lead.t,
+            meters: Math.round((lead.rangeM - CAMERA_TO_BUMPER_M) * 10) / 10,
+            x: share(lead.box.x + lead.box.w / 2, view.width),
+            y: share(lead.box.y + lead.box.h, view.height),
+        });
     }
     close();
     return segments;

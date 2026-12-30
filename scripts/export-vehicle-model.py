@@ -24,7 +24,7 @@ from onnx import TensorProto, helper, numpy_helper
 
 CHECKPOINT_SHA256 = "78e30dcce0c6f594eaff0d6977b84b4103688b4aff0ad1aa16008a8cc854a7fb"
 # Must match server/src/following-distance/detect.ts.
-WIDTH, HEIGHT = 480, 384
+WIDTH, HEIGHT = 800, 320
 # COCO classes car, motorcycle, bus, truck.
 CLASSES = [2, 3, 5, 7]
 STRIDES = (8, 16, 32)

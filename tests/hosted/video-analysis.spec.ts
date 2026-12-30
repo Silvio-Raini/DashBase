@@ -200,8 +200,8 @@ test("plates keep their own toggle above the analysis, which replaces the distan
     await page.route(`**/api/assets/${ASSET_ID}/following-distance`, (route) =>
         route.fulfill({
             json: {
-                segments: [],
-                vehicles: [Array.from({ length: 12 }, (_, i) => [i / 2, 0.4, 0.5, 0.1, 0.1])],
+                segments: [Array.from({ length: 12 }, (_, i) => ({ t: i / 2, meters: 12, x: 0.45, y: 0.6 }))],
+                vehicles: [{ kind: "car", samples: Array.from({ length: 12 }, (_, i) => [i / 2, 0.4, 0.5, 0.1, 0.1]) }],
             },
         }),
     );
@@ -237,7 +237,8 @@ test("plates keep their own toggle above the analysis, which replaces the distan
         page
             .locator(`.video-tile[data-channel="front"] ${selector}`)
             .evaluate((node) => Number(getComputedStyle(node).zIndex));
-    expect(await z(".plate-outlines")).toBeGreaterThan(await z('[data-analysis="scene"]'));
+    expect(await z(".following-distance")).toBeGreaterThan(await z('[data-analysis="scene"]'));
+    expect(await z(".plate-outlines")).toBeGreaterThan(await z(".following-distance"));
 
     await page.locator(OPTIONS).click();
     await option(page, "showVehicles").click();

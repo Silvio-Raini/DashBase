@@ -12,7 +12,7 @@ import {
 import { platePaths } from "./plate-scale.js";
 import { readSegments, readVehicles } from "./segments.js";
 
-const VIEW: VehicleView = { width: 1920, height: 1080, region: { x: 384, y: 158.4, w: 1152, h: 921.6 } };
+const VIEW: VehicleView = { width: 1920, height: 1080, region: { x: 0, y: 312, w: 1920, h: 768 } };
 
 interface Placement extends Partial<VehicleBox> {
     /** Distance from the bumper. */
@@ -40,8 +40,22 @@ describe("estimateFollowingDistance", () => {
         const segments = estimate(frames(() => [vehicle({ meters: 20 })]));
         expect(segments).toHaveLength(1);
         expect(segments[0]).toHaveLength(12);
-        expect(segments[0]![0]).toEqual({ t: 0, meters: 20 });
-        expect(segments[0]!.at(-1)).toEqual({ t: 5.5, meters: 20 });
+        const y = Math.round((800 / 1080) * 10_000) / 10_000;
+        expect(segments[0]![0]).toEqual({ t: 0, meters: 20, x: 0.5, y });
+        expect(segments[0]!.at(-1)).toEqual({ t: 5.5, meters: 20, x: 0.5, y });
+    });
+
+    it("locates the lower middle of the measured vehicle", () => {
+        const car = vehicle({ offsetM: 1 });
+        const sample = estimate(frames(() => [vehicle({ meters: 6, offsetM: -3.5 }), car]))[0]![0]!;
+        expect(sample.x).toBeCloseTo((car.x + car.w / 2) / VIEW.width, 3);
+        expect(sample.y).toBeCloseTo(800 / VIEW.height, 3);
+    });
+
+    it("is not affected by vehicles at the sides of the frame", () => {
+        const sides = [vehicle({ x: 0, y: 500, w: 300, h: 400 }), vehicle({ x: 1600, y: 600, w: 320, h: 250 })];
+        expect(estimate(frames(() => [...sides, vehicle()]))).toEqual(estimate(frames(() => [vehicle()])));
+        expect(estimate(frames(() => sides))).toEqual([]);
     });
 
     it("follows a car that comes closer and ignores a single bad box", () => {
@@ -221,12 +235,13 @@ describe("vehicle paths", () => {
                 ahead,
                 beside,
                 vehicle({ offsetM: -3.5, score: 0.35 }),
-                ...(i === 3 ? [vehicle({ offsetM: 6 })] : []),
+                ...(i === 3 ? [vehicle({ offsetM: 6, score: 0.5 })] : []),
             ]),
             VIEW,
         );
         expect(vehicles).toHaveLength(2);
-        const [t, x, y, w, h] = vehicles[0]![1]!;
+        expect(vehicles[0]!.kind).toBe("car");
+        const [t, x, y, w, h] = vehicles[0]!.samples[1]!;
         expect(t).toBe(0.5);
         expect(x).toBeCloseTo(ahead.x / VIEW.width, 3);
         expect(y).toBeCloseTo(ahead.y / VIEW.height, 3);
@@ -234,18 +249,53 @@ describe("vehicle paths", () => {
         expect(h).toBeCloseTo(ahead.h / VIEW.height, 3);
     });
 
+    it("outlines vehicles across the full width, also from the side", () => {
+        const left = vehicle({ x: 0, y: 600, w: 200, h: 200, kind: "truck" });
+        const right = vehicle({ x: 1500, y: 700, w: 400, h: 160 });
+        const bonnet = vehicle({ x: 100, y: 850, w: 1700, h: 230 });
+        const { vehicles } = analyzeVehicles(
+            frames(() => [left, right, bonnet]),
+            VIEW,
+        );
+        expect(vehicles.map(({ kind }) => kind)).toEqual(["truck", "car"]);
+        expect(vehicles[1]!.samples[0]![1]).toBeCloseTo(1500 / 1920, 3);
+    });
+
+    it("follows a vehicle passing at the side and keeps a sure single sighting", () => {
+        const passing = analyzeVehicles(
+            frames((_, i) => [vehicle({ x: 1200 + i * 250, y: 600, w: 200 + i * 100, h: 150 + i * 60 })], 1),
+            VIEW,
+        );
+        expect(passing.vehicles.map(({ samples }) => samples.length)).toEqual([2]);
+        const apart = analyzeVehicles(
+            frames((_, i) => [vehicle({ x: i ? 1100 : 1350, y: 600, w: i ? 300 : 550, h: i ? 200 : 320 })], 1),
+            VIEW,
+        );
+        expect(apart.vehicles, "two different vehicles").toHaveLength(2);
+        const once = analyzeVehicles(
+            frames((_, i) => (i === 2 ? [vehicle({ x: 0, y: 600, w: 300, h: 250 })] : [])),
+            VIEW,
+        );
+        expect(once.vehicles).toHaveLength(1);
+    });
+
     it("drops malformed stored samples", () => {
         expect(readVehicles(null)).toEqual([]);
         expect(
             readVehicles([
                 "x",
-                [[0, 1]],
-                [
-                    [0, 0.1, 0.2, 0.3, 0.4],
-                    [1, "a", 0, 0, 0],
-                ],
+                [[0, 0.1, 0.2, 0.3, 0.4]],
+                { kind: "car", samples: [[0, 1]] },
+                { kind: "boat", samples: [[0, 0.1, 0.2, 0.3, 0.4]] },
+                {
+                    kind: "bus",
+                    samples: [
+                        [0, 0.1, 0.2, 0.3, 0.4],
+                        [1, "a", 0, 0, 0],
+                    ],
+                },
             ]),
-        ).toEqual([[[0, 0.1, 0.2, 0.3, 0.4]]]);
+        ).toEqual([{ kind: "bus", samples: [[0, 0.1, 0.2, 0.3, 0.4]] }]);
     });
 });
 
@@ -255,12 +305,12 @@ describe("readSegments", () => {
         expect(
             readSegments([
                 "x",
-                [null, { t: 1 }],
+                [null, { t: 1 }, { t: 1, meters: 5 }],
                 [
-                    { t: 0, meters: 5 },
-                    { t: 1, meters: -2 },
+                    { t: 0, meters: 5, x: 0.5, y: 0.7 },
+                    { t: 1, meters: -2, x: 0.5, y: 0.7 },
                 ],
             ]),
-        ).toEqual([[{ t: 0, meters: 5 }]]);
+        ).toEqual([[{ t: 0, meters: 5, x: 0.5, y: 0.7 }]]);
     });
 });

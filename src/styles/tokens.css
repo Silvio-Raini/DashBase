@@ -244,6 +244,7 @@
        The small plate boxes stay on top. */
     --video-layer-analysis: 1;
     --video-layer-vehicles: 2;
+    --video-layer-distance: 3;
     --video-layer-plates: 10;
 
     /* Readout drawn over the footage, the same in both themes. */
