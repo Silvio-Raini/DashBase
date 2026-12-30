@@ -64,13 +64,47 @@ export function failedSteps(asset: AssetRow): ProcessingStep[] {
     return steps ? PROCESSING_STEPS.filter((step) => steps[step] === "failed") : [];
 }
 
+/** `durationMs` on an open step is the time its earlier jobs took. */
 export async function markStep(
     deps: Deps,
     assetId: string,
     step: ProcessingStep,
     state: ProcessingStepState,
+    durationMs?: number,
 ): Promise<void> {
-    await deps.store.setProcessingSteps(assetId, { [step]: state }, "merge");
+    await deps.store.setProcessingSteps(
+        assetId,
+        { [step]: state },
+        "merge",
+        durationMs === undefined ? {} : { [step]: durationMs },
+    );
+}
+
+/** Returns a function that reads the milliseconds spent on a step, `earlierMs` included. */
+export function startStepClock(deps: Deps, earlierMs = 0): () => number {
+    const startedAt = deps.now().getTime();
+    // The wall clock can be set back while a step runs.
+    return () => earlierMs + Math.max(0, deps.now().getTime() - startedAt);
+}
+
+/**
+ * Time the step of `job` has taken in its earlier jobs. Only the overlay read
+ * continues a step; a retry measures the attempt that succeeds.
+ */
+export function earlierStepMs(asset: AssetRow, job: JobRow): number | undefined {
+    return job.kind === OVERLAY_GPS_JOB ? asset.processingDurations?.gps : undefined;
+}
+
+/** Records the outcome of measured work. The time counts toward a step that is done or continues later. */
+export async function finishStep(
+    deps: Deps,
+    assetId: string,
+    step: ProcessingStep,
+    state: ProcessingStepState,
+    durationMs: number,
+): Promise<void> {
+    const isMeasured = state === "done" || state === "waiting";
+    await markStep(deps, assetId, step, state, isMeasured ? durationMs : undefined);
 }
 
 /** Records that the file check gave up. The capture leaves processing together. */
@@ -299,7 +333,8 @@ export interface ProcessingView {
     group: string;
     /** What a finished camera still waits for. */
     waitingFor: "cameras" | "upload" | null;
-    steps: { step: ProcessingStep; state: ProcessingStepState }[];
+    /** `durationMs` is present only for a done step whose duration is known. */
+    steps: { step: ProcessingStep; state: ProcessingStepState; durationMs?: number }[];
 }
 
 function viewOf(asset: AssetRow, group: string, waitingFor: ProcessingView["waitingFor"]): ProcessingView {
@@ -314,7 +349,13 @@ function viewOf(asset: AssetRow, group: string, waitingFor: ProcessingView["wait
         waitingFor,
         steps: stored
             ? PROCESSING_STEPS.filter((step) => asset.status === "processing" || stored[step] !== undefined).map(
-                  (step) => ({ step, state: stored[step] ?? "waiting" }),
+                  (step) => {
+                      const state = stored[step] ?? "waiting";
+                      const durationMs = asset.processingDurations?.[step];
+                      return state === "done" && typeof durationMs === "number"
+                          ? { step, state, durationMs }
+                          : { step, state };
+                  },
               )
             : [],
     };

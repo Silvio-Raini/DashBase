@@ -10,6 +10,8 @@ type StepState = "waiting" | "running" | "retrying" | "done" | "skipped" | "fail
 interface StepView {
     step: ProcessingStep;
     state: StepState;
+    /** Null unless the step is done and the server measured it. */
+    durationMs: number | null;
 }
 
 export interface ProcessingAsset {
@@ -78,8 +80,10 @@ function readAsset(value: unknown): ProcessingAsset | null {
     if (status !== "uploading" && status !== "processing" && status !== "ready" && status !== "failed") return null;
     const steps: StepView[] = [];
     for (const entry of Array.isArray(row.steps) ? (row.steps as unknown[]) : []) {
-        const { step, state } = (entry ?? {}) as { step?: unknown; state?: unknown };
-        if (isStep(step) && isState(state)) steps.push({ step, state });
+        const { step, state, durationMs } = (entry ?? {}) as { step?: unknown; state?: unknown; durationMs?: unknown };
+        if (!isStep(step) || !isState(state)) continue;
+        const hasDuration = state === "done" && typeof durationMs === "number" && Number.isFinite(durationMs);
+        steps.push({ step, state, durationMs: hasDuration && durationMs >= 0 ? Math.round(durationMs) : null });
     }
     return {
         id,
@@ -130,8 +134,9 @@ export function failedStepsLabel(steps: readonly unknown[] | undefined): string 
     return names.length > 0 ? ctName("processingFailedSteps", names.join(", ")) : null;
 }
 
-function stateLabel({ step, state }: StepView): string {
+function stateLabel({ step, state, durationMs }: StepView): string {
     if (step === "gps" && state === "skipped") return ct("processingStateNoGps");
+    if (durationMs != null) return ctName("processingStateDoneIn", String(durationMs));
     return ct(STATE_LABELS[state]);
 }
 

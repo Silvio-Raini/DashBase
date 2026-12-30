@@ -16,6 +16,8 @@ import type {
     NotificationRow,
     PasskeyChallengeRow,
     PasskeyRow,
+    ProcessingDurations,
+    ProcessingStep,
     ProjectRow,
     SessionRow,
     ShareRow,
@@ -932,11 +934,23 @@ export function createMemoryStore(): Store {
                 .sort((a, b) => a.createdAt.localeCompare(b.createdAt))
                 .map((row) => ({ ...row }));
         },
-        async setProcessingSteps(id, steps, mode) {
+        async setProcessingSteps(id, steps, mode, durations = {}) {
             const row = assets.find((item) => item.id === id);
             if (!row) return;
-            if (mode === "replace") row.processingSteps = steps ? { ...steps } : null;
-            else if (row.processingSteps) row.processingSteps = { ...row.processingSteps, ...steps };
+            const before = row.processingSteps;
+            if (mode === "merge" && !before) return;
+            if (mode === "replace" && !steps) {
+                row.processingSteps = null;
+                row.processingDurations = null;
+                return;
+            }
+            const kept: ProcessingDurations = {};
+            for (const [step, ms] of Object.entries(row.processingDurations ?? {}) as [ProcessingStep, number][]) {
+                const isKept = mode === "merge" ? steps?.[step] === undefined : steps?.[step] === before?.[step];
+                if (isKept) kept[step] = ms;
+            }
+            row.processingSteps = mode === "merge" ? { ...before, ...steps } : { ...steps };
+            row.processingDurations = { ...kept, ...durations };
         },
         async releaseProcessingAssets(ids, at) {
             const released: AssetRow[] = [];
