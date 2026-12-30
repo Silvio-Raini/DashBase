@@ -16,6 +16,7 @@ import {
 } from "../video-analysis/types.js";
 import { el, ICONS, lucide } from "./elements.js";
 import { isAnalysisShown, subscribeAnalysis } from "./video-analysis.js";
+import { maneuverRows } from "./video-analysis-maneuver-options.js";
 import {
     analysisPaint,
     analysisSettings,
@@ -252,12 +253,7 @@ function fill(panel: HTMLElement, options: AnalysisOptions): Array<() => void> {
             },
             color,
         );
-        if (!contents.categories.has(category)) {
-            row.classList.add("is-empty");
-            row.querySelector(".view-menu-row__label")?.after(
-                el("span", "analysis-panel__note", t("videoAnalysis.none")),
-            );
-        }
+        if (!contents.categories.has(category)) markEmpty(row);
         nodes.push(row);
         if (category === "vehicles" && contents.vehicleTypes.size > 0) {
             const types = VEHICLE_TYPES.filter((type) => contents.vehicleTypes.has(type));
@@ -297,6 +293,8 @@ function fill(panel: HTMLElement, options: AnalysisOptions): Array<() => void> {
     }
 
     if (!options.contents && !contents.categories.has("vehicles")) addDistance();
+    if (options.contents)
+        nodes.push(...maneuverRows(contents.maneuvers ?? new Set(), { checkRow, colorInput, markEmpty }));
 
     const reset = el("button", "view-menu-row analysis-panel__reset");
     reset.type = "button";
@@ -314,4 +312,9 @@ function fill(panel: HTMLElement, options: AnalysisOptions): Array<() => void> {
     panel.replaceChildren(...nodes);
     for (const run of refresh) run();
     return refresh;
+}
+
+function markEmpty(row: HTMLElement): void {
+    row.classList.add("is-empty");
+    row.querySelector(".view-menu-row__label")?.after(el("span", "analysis-panel__note", t("videoAnalysis.none")));
 }

@@ -179,6 +179,86 @@ test("each category and vehicle type switches off on its own", async ({ page }) 
     await expect(page.locator(CANVAS), "the choice survives a reload").toHaveAttribute("data-drawn", "");
 });
 
+test("solid lines, turn signals and lane change paths each switch off on their own", async ({ page }) => {
+    const frames = Array.from({ length: 12 }, (_, i) => {
+        const t = i / 2;
+        const x = 300 + t * 40;
+        return {
+            t,
+            solidLines: [
+                {
+                    id: "sl1",
+                    points: [
+                        [150, 520],
+                        [400, 400],
+                    ],
+                    status: t < 3 ? "violation" : "warning",
+                    ...(t < 3 ? { crossingBox: [200, 450, 100, 50] } : {}),
+                },
+            ],
+            turnSignals: [
+                {
+                    id: "ts1",
+                    vehicleId: "v1",
+                    vehicleBox: [x, 250, 160, 120],
+                    blinkerBox: [x + 130, 300, 30, 24],
+                    direction: "right",
+                    isActive: true,
+                    confidence: 0.9,
+                    durationSec: 6,
+                    laneChange: {
+                        targetLaneDirection: "right",
+                        pathPoints: [
+                            [x + 80, 370],
+                            [x + 200, 330],
+                            [x + 300, 300],
+                        ],
+                        targetZone: [
+                            [x + 250, 280],
+                            [x + 350, 280],
+                            [x + 350, 340],
+                        ],
+                    },
+                },
+            ],
+        };
+    });
+    await mockApi(page, true, true, VIDEO, { durationSec: 6 });
+    await page.route(ROUTE, (route) =>
+        route.fulfill({ json: { videoId: ASSET_ID, fps: 30, width: 960, height: 540, frames } }),
+    );
+    await open(page);
+    await seek(page, 1);
+    await page.locator(TOGGLE).click();
+    const canvas = page.locator(CANVAS);
+    await expect(canvas).toHaveAttribute("data-drawn", "solidLines:1 turnSignals:1 laneChanges:1");
+    const [red, yellow, orange, turquoise] = [
+        [0xff, 0x3b, 0x30],
+        [0xff, 0xcc, 0x00],
+        [0xff, 0x95, 0x00],
+        [0x00, 0xc7, 0xbe],
+    ];
+    expect(await leftEdgeOf(page, red)).not.toBeNull();
+    expect(await leftEdgeOf(page, turquoise)).not.toBeNull();
+    await seek(page, 4.25);
+    await expect.poll(() => leftEdgeOf(page, yellow)).not.toBeNull();
+    // The label below the vehicle may reach further left than the lamp.
+    const lampAt = (await leftEdgeOf(page, orange))!;
+    await seek(page, 5.25);
+    await expect.poll(async () => Math.abs((await leftEdgeOf(page, orange))! - lampAt - 40)).toBeLessThan(4);
+
+    await page.locator(OPTIONS).click();
+    await option(page, "showTurnSignals").click();
+    await expect(canvas).toHaveAttribute("data-drawn", "solidLines:1 laneChanges:1");
+    expect(await leftEdgeOf(page, orange)).toBeNull();
+    await option(page, "showSolidLineAlerts").click();
+    await expect(canvas).toHaveAttribute("data-drawn", "laneChanges:1");
+    expect(await leftEdgeOf(page, yellow)).toBeNull();
+    await option(page, "showLaneChangePaths").click();
+    await expect(canvas).toHaveAttribute("data-drawn", "");
+    expect(await paintedPixels(page)).toBe(0);
+});
+
 test("a chosen color replaces the default until colors are reset", async ({ page }) => {
     await mockAnalysis(page);
     await open(page);

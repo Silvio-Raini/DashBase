@@ -8,7 +8,7 @@ import { checkAnalysis } from "./validate.js";
 
 export const ANALYSIS_JOB = "analysis";
 /** Bump when existing recordings should be analyzed again. Imports are kept. */
-export const ANALYSIS_VERSION = 1;
+export const ANALYSIS_VERSION = 2;
 const ANALYSIS_ATTEMPTS = 2;
 
 /**

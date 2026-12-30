@@ -465,7 +465,7 @@ function approachOf(
 }
 
 /** Least-squares slope. */
-function slopeOf(xs: readonly number[], ys: readonly number[]): number {
+export function slopeOf(xs: readonly number[], ys: readonly number[]): number {
     const mx = xs.reduce((s, x) => s + x, 0) / xs.length;
     const my = ys.reduce((s, y) => s + y, 0) / ys.length;
     let num = 0;

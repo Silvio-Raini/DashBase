@@ -56,6 +56,7 @@
     --dc-scene-yellow: #ffcc00;
     --dc-scene-green: #34c759;
     --dc-scene-teal: #30b0c7;
+    --dc-scene-turquoise: #00c7be;
     --dc-scene-sky: #32ade6;
     --dc-scene-blue: #007aff;
     --dc-scene-indigo: #5856d6;
@@ -233,6 +234,10 @@
     --analysis-traffic-lights: var(--dc-scene-yellow);
     --analysis-lane-same: var(--dc-scene-green);
     --analysis-lane-opposite: var(--dc-scene-purple);
+    --analysis-solid-lines: var(--dc-scene-red);
+    --analysis-solid-line-warning: var(--dc-scene-yellow);
+    --analysis-turn-signals: var(--dc-scene-orange);
+    --analysis-lane-changes: var(--dc-scene-turquoise);
     --analysis-light-red: var(--dc-scene-red);
     --analysis-light-yellow: var(--dc-scene-yellow);
     --analysis-light-green: var(--dc-scene-green);

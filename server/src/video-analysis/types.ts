@@ -67,6 +67,52 @@ export interface RoadMarking extends RoadGeometry {
     attributes?: Record<string, string | number | boolean>;
 }
 
+export const SOLID_LINE_STATUSES = ["normal", "warning", "violation"] as const;
+/** `warning`: a vehicle nears the line or sets out to cross it. `violation`: one crosses it. */
+export type SolidLineStatus = (typeof SOLID_LINE_STATUSES)[number];
+
+export const SIGNAL_SIDES = ["left", "right"] as const;
+/** A side of the picture, whichever way the camera faces. */
+export type SignalSide = (typeof SIGNAL_SIDES)[number];
+
+export const SIGNAL_DIRECTIONS = ["left", "right", "hazard"] as const;
+export type SignalDirection = (typeof SIGNAL_DIRECTIONS)[number];
+
+/** A solid line between lanes, which vehicles must not cross. */
+export interface SolidLine {
+    /** The automatic analysis reuses the id of the lane line. */
+    id: string;
+    points: AnalysisPoint[];
+    status: SolidLineStatus;
+    /** Where a vehicle crosses the line. */
+    crossingBox?: AnalysisBox;
+}
+
+export interface LaneChange {
+    targetLaneDirection: SignalSide;
+    /** From the vehicle into the target lane. */
+    pathPoints: AnalysisPoint[];
+    /** Outline of the stretch of lane the vehicle is expected to enter. */
+    targetZone: AnalysisPoint[];
+}
+
+/** A blinking lamp of a vehicle. Hazard lights take one entry per lamp. */
+export interface TurnSignal {
+    /** Stays the same for one lamp while it keeps blinking. */
+    id: string;
+    vehicleId: string;
+    vehicleBox: AnalysisBox;
+    blinkerBox: AnalysisBox;
+    direction: SignalDirection;
+    /** False while the lamp rests; nothing of the entry is drawn then. */
+    isActive: boolean;
+    confidence: number;
+    /** Seconds the whole episode of blinking lasts. */
+    durationSec?: number;
+    /** Absent when no lane change is expected. */
+    laneChange?: LaneChange;
+}
+
 export interface AnalysisFrame {
     /** Seconds in the original file. */
     t: number;
@@ -79,6 +125,8 @@ export interface AnalysisFrame {
     /** Outline of the road surface ahead, shown together with the lanes. */
     drivableArea?: AnalysisPoint[];
     roadMarkings?: RoadMarking[];
+    solidLines?: SolidLine[];
+    turnSignals?: TurnSignal[];
 }
 
 export interface VideoAnalysis {

@@ -36,6 +36,40 @@ describe("checkAnalysis", () => {
         });
     });
 
+    it("keeps solid lines and turn signals through storage", () => {
+        const solidLines = [{ id: "sl1", points: line.points, status: "violation", crossingBox: [100, 900, 80, 40] }];
+        const signal = {
+            id: "ts1",
+            vehicleId: "v1",
+            vehicleBox: [880, 560, 260, 190],
+            blinkerBox: [885, 650, 32, 24],
+            direction: "left",
+            isActive: true,
+            confidence: 0.91,
+            durationSec: 4.5,
+            laneChange: {
+                targetLaneDirection: "left",
+                pathPoints: [
+                    [980, 710],
+                    [710, 580],
+                ],
+                targetZone: [
+                    [620, 560],
+                    [780, 560],
+                    [740, 720],
+                ],
+            },
+        };
+        const result = check({ solidLines, turnSignals: [signal] });
+        if (!result.isValid) throw new Error(result.path);
+        const stored = compactFrames(result.analysis.frames);
+        expect(stored).toEqual([{ t: 1, solidLines, turnSignals: [signal] }]);
+        expect(checkAnalysis({ ...base, frames: stored }, "asset")).toEqual(result);
+        expect(pathOf({ turnSignals: [{ ...signal, laneChange: null }] })).toBeNull();
+        expect(pathOf({ turnSignals: [{ ...signal, direction: "up" }] })).toBe("frames[0].turnSignals[0].direction");
+        expect(pathOf({ solidLines: [{ ...solidLines[0], status: "bad" }] })).toBe("frames[0].solidLines[0].status");
+    });
+
     it("keeps road markings of any kind through storage", () => {
         const marking = {
             id: "y1",

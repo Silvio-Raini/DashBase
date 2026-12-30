@@ -35,22 +35,31 @@ export async function probeFrameRate(path: string): Promise<number | null> {
     return null;
 }
 
-/** Yields whole frames `1 / fps` seconds apart, starting at the beginning. */
+/** Part of a recording: from `startSec` on, only `rows` of the scaled frame. */
+export interface DecodePart {
+    startSec: number;
+    rows: { top: number; height: number };
+}
+
+/** Yields frames `1 / fps` seconds apart: whole ones from the beginning, or only `part`. */
 export async function* decodeFrames(
     path: string,
     width: number,
     height: number,
     fps: number,
     maxFrames: number,
+    part?: DecodePart,
 ): AsyncGenerator<RgbImage> {
     // The default rounding would take a frame up to half a step late.
-    const filter = `fps=${fps}:round=up,scale=${width}:${height}:flags=area,format=rgb24`;
+    const crop = part ? `,crop=${width}:${part.rows.height}:0:${part.rows.top}` : "";
+    const filter = `fps=${fps}:round=up,scale=${width}:${height}:flags=area,format=rgb24${crop}`;
     const child = spawn(
         "ffmpeg",
         [
             "-hide_banner",
             "-loglevel",
             "error",
+            ...(part && part.startSec > 0 ? ["-ss", part.startSec.toFixed(3)] : []),
             "-i",
             path,
             "-map",
@@ -69,7 +78,8 @@ export async function* decodeFrames(
         child.on("close", (code) => done(code ?? 1));
         child.on("error", () => done(1));
     });
-    const bytes = width * height * 3;
+    const rows = part ? part.rows.height : height;
+    const bytes = width * rows * 3;
     let data = new Uint8Array(bytes);
     let filled = 0;
     let count = 0;
@@ -83,7 +93,7 @@ export async function* decodeFrames(
                 offset += taken;
                 if (filled < bytes) continue;
                 count += 1;
-                yield { data, width, height };
+                yield { data, width, height: rows };
                 data = new Uint8Array(bytes);
                 filled = 0;
             }

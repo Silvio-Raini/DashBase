@@ -13,6 +13,7 @@ import {
     type AnalysisSettings,
     readAnalysisSettings,
 } from "../video-analysis/settings.js";
+import { ct } from "./copy.js";
 
 const STORAGE_KEY = "everydashcam:player:videoAnalysis";
 
@@ -76,6 +77,11 @@ export function analysisPaint(): AnalysisPaint {
             ObjectTag,
             string
         >,
+        maneuverLabels: {
+            left: ct("analysisSignalLeft"),
+            right: ct("analysisSignalRight"),
+            hazard: ct("analysisSignalHazard"),
+        },
         percentLabel: new Intl.NumberFormat(getDateLocale(), { style: "percent" })
             .formatToParts(0.5)
             .map((part) => (part.type === "integer" ? "{percent}" : part.value))

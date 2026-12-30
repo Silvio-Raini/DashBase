@@ -5,11 +5,17 @@ import {
     type DetectedLane,
     type DetectedObject,
     LANE_DIRECTIONS,
+    type LaneChange,
     LANE_SHAPES,
     LANE_STYLES,
     LIGHT_STATES,
     type RoadGeometry,
     type RoadMarking,
+    SIGNAL_DIRECTIONS,
+    SIGNAL_SIDES,
+    SOLID_LINE_STATUSES,
+    type SolidLine,
+    type TurnSignal,
     VEHICLE_TYPES,
     type VideoAnalysis,
 } from "./types.js";
@@ -29,6 +35,8 @@ export function readVideoAnalysis(body: unknown): VideoAnalysis | null {
         if (!isNumber(f.t) || (out.length > 0 && f.t <= out[out.length - 1]!.t)) continue;
         const roadMarkings = listOf(f.roadMarkings, markingOf);
         const drivableArea = pointsOf(f.drivableArea);
+        const solidLines = listOf(f.solidLines, solidLineOf);
+        const turnSignals = listOf(f.turnSignals, turnSignalOf);
         out.push({
             t: f.t,
             pedestrians: listOf(f.pedestrians, objectOf),
@@ -45,6 +53,8 @@ export function readVideoAnalysis(body: unknown): VideoAnalysis | null {
             lanes: listOf(f.lanes, laneOf),
             ...(drivableArea.length >= 3 ? { drivableArea } : {}),
             ...(roadMarkings.length > 0 ? { roadMarkings } : {}),
+            ...(solidLines.length > 0 ? { solidLines } : {}),
+            ...(turnSignals.length > 0 ? { turnSignals } : {}),
         });
     }
     return {
@@ -56,11 +66,52 @@ export function readVideoAnalysis(body: unknown): VideoAnalysis | null {
     };
 }
 
-function objectOf({ id, box, confidence }: Fields): DetectedObject | null {
-    if (typeof id !== "string" || !isTuple(box, 4)) return null;
-    const [x, y, w, h] = box as unknown as AnalysisBox;
-    if (w <= 0 || h <= 0) return null;
-    return { id, box: [x, y, w, h], confidence: isNumber(confidence) ? confidence : 0 };
+function boxOf(raw: unknown): AnalysisBox | null {
+    if (!isTuple(raw, 4)) return null;
+    const [x, y, w, h] = raw as unknown as AnalysisBox;
+    return w > 0 && h > 0 ? [x, y, w, h] : null;
+}
+
+function objectOf({ id, box: raw, confidence }: Fields): DetectedObject | null {
+    const box = boxOf(raw);
+    if (typeof id !== "string" || !box) return null;
+    return { id, box, confidence: isNumber(confidence) ? confidence : 0 };
+}
+
+function solidLineOf(item: Fields): SolidLine | null {
+    const points = pointsOf(item.points);
+    const status = oneOf(SOLID_LINE_STATUSES, item.status);
+    if (typeof item.id !== "string" || points.length < 2 || !status) return null;
+    const crossingBox = boxOf(item.crossingBox);
+    return { id: item.id, points, status, ...(crossingBox ? { crossingBox } : {}) };
+}
+
+function turnSignalOf(item: Fields): TurnSignal | null {
+    const vehicleBox = boxOf(item.vehicleBox);
+    const blinkerBox = boxOf(item.blinkerBox);
+    const direction = oneOf(SIGNAL_DIRECTIONS, item.direction);
+    if (typeof item.id !== "string" || typeof item.vehicleId !== "string") return null;
+    if (!vehicleBox || !blinkerBox || !direction) return null;
+    const laneChange = laneChangeOf(fieldsOf(item.laneChange));
+    return {
+        id: item.id,
+        vehicleId: item.vehicleId,
+        vehicleBox,
+        blinkerBox,
+        direction,
+        isActive: item.isActive !== false,
+        confidence: isNumber(item.confidence) ? item.confidence : 0,
+        ...(isNumber(item.durationSec) ? { durationSec: item.durationSec } : {}),
+        ...(laneChange ? { laneChange } : {}),
+    };
+}
+
+function laneChangeOf(item: Fields): LaneChange | null {
+    const targetLaneDirection = oneOf(SIGNAL_SIDES, item.targetLaneDirection);
+    const pathPoints = pointsOf(item.pathPoints);
+    if (!targetLaneDirection || pathPoints.length < 2) return null;
+    const zone = pointsOf(item.targetZone);
+    return { targetLaneDirection, pathPoints, targetZone: zone.length >= 3 ? zone : [] };
 }
 
 function withObject<T extends object>(item: Fields, extra: T): (DetectedObject & T) | null {
