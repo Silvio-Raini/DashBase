@@ -2,7 +2,7 @@
 
 import { api } from "./api.js";
 import { ct, ctName } from "./copy.js";
-import { el, ICONS, lucide } from "./elements.js";
+import { el, ICONS, lucide, setText } from "./elements.js";
 
 type ProcessingStep = "probe" | "poster" | "gps" | "playback" | "plates";
 type StepState = "waiting" | "running" | "retrying" | "done" | "skipped" | "failed";
@@ -134,19 +134,33 @@ function stateLabel({ step, state }: StepView): string {
     return ct(STATE_LABELS[state]);
 }
 
-export function processingStepList(asset: ProcessingAsset): HTMLElement {
-    const list = el("ul", "dashbase-processing-steps");
+/**
+ * Fills `list` with the steps of `asset`. A step whose state holds keeps its
+ * icon, because a new one would start the spinner's animation over.
+ */
+export function updateProcessingSteps(list: HTMLElement, asset: ProcessingAsset): void {
     list.setAttribute("aria-label", ctName("processingStepsLabel", asset.filename));
-    for (const view of asset.steps) {
-        const item = el("li", "dashbase-processing-step");
-        item.dataset.step = view.step;
+    asset.steps.forEach((view, index) => {
+        const current = list.children[index];
+        let item: HTMLElement;
+        if (current instanceof HTMLElement && current.dataset.step === view.step) {
+            item = current;
+            if (item.dataset.state !== view.state) item.firstElementChild?.replaceWith(lucide(STATE_ICONS[view.state]));
+        } else {
+            item = el("li", "dashbase-processing-step");
+            item.dataset.step = view.step;
+            item.append(
+                lucide(STATE_ICONS[view.state]),
+                el("span", "dashbase-processing-step-name"),
+                el("span", "dashbase-processing-step-state"),
+            );
+            if (current) current.replaceWith(item);
+            else list.append(item);
+        }
         item.dataset.state = view.state;
-        item.append(
-            lucide(STATE_ICONS[view.state]),
-            el("span", "dashbase-processing-step-name", ct(STEP_LABELS[view.step])),
-            el("span", "dashbase-processing-step-state", stateLabel(view)),
-        );
-        list.append(item);
-    }
-    return list;
+        const [, name, state] = item.children;
+        if (name instanceof HTMLElement) setText(name, ct(STEP_LABELS[view.step]));
+        if (state instanceof HTMLElement) setText(state, stateLabel(view));
+    });
+    while (list.children.length > asset.steps.length) list.lastElementChild?.remove();
 }
