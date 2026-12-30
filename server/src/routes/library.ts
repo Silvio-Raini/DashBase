@@ -4,13 +4,14 @@ import type { Deps } from "../deps.js";
 import { collapseCaptureGroups, compareChannels } from "../capture-groups.js";
 import { discardDuplicateUpload } from "../duplicate-upload.js";
 import { acceptUpload, contentDisposition, planParts, safeFilename } from "../files.js";
-import { jsonError, parseRange, readBody, stringField } from "../http.js";
+import { jsonError, parseRange, peerAddress, readBody, stringField } from "../http.js";
 import { isJpeg, MAX_POSTER_BYTES, posterStorageKeyFor } from "../poster.js";
 import { announceUploadBatch, failedSteps, listProcessing } from "../processing-state.js";
 import { captureStemFromFilename } from "../recorded-at.js";
 import { isFsStorage } from "../storage/fs.js";
 import type { AssetRow } from "../store/types.js";
 import { streamStored } from "../stream-response.js";
+import { createUploadLimit } from "../upload-limit.js";
 
 export function registerLibrary(app: Hono, deps: Deps): void {
     app.get("/api/me", async (c) => {
@@ -95,6 +96,12 @@ export function registerLibrary(app: Hono, deps: Deps): void {
         const ok = await deps.store.markNotificationRead(userId(c), c.req.param("id"), deps.now().toISOString());
         if (!ok) return jsonError(c, 404, "not_found");
         return c.json({ ok: true });
+    });
+
+    const uploadLimit = createUploadLimit(deps.env);
+    app.get("/api/upload-limit", (c) => {
+        c.header("cache-control", "no-store");
+        return c.json(uploadLimit({ headers: c.req.raw.headers, peer: peerAddress(c) }));
     });
 
     app.post("/api/uploads", async (c) => {
@@ -189,8 +196,16 @@ export function registerLibrary(app: Hono, deps: Deps): void {
         if (!Number.isInteger(partNumber) || partNumber < 1 || partNumber > partCount) {
             return jsonError(c, 400, "invalid_part");
         }
-        const bytes = new Uint8Array(await c.req.arrayBuffer());
-        const written = await deps.storage.writePart(upload.s3UploadId, partNumber, bytes);
+        const expected = expectedPartSize(upload, partNumber);
+        if (Number(c.req.header("content-length") ?? 0) > expected) return jsonError(c, 400, "invalid_part");
+        const body = c.req.raw.body ?? [];
+        const written = await deps.storage.writePart(
+            upload.s3UploadId,
+            partNumber,
+            body as AsyncIterable<Uint8Array>,
+            expected,
+        );
+        if (!written) return jsonError(c, 400, "invalid_part");
         return c.json({ etag: written.etag, size: written.size }, 200);
     });
 
@@ -212,9 +227,7 @@ export function registerLibrary(app: Hono, deps: Deps): void {
             etag = remote.find((part) => part.partNumber === partNumber)?.etag ?? "";
         }
         if (!etag) return jsonError(c, 400, "invalid_part");
-        const expected =
-            partNumber === partCount ? upload.byteSize - upload.partSize * (partCount - 1) : upload.partSize;
-        if (size !== expected) return jsonError(c, 400, "invalid_part");
+        if (size !== expectedPartSize(upload, partNumber)) return jsonError(c, 400, "invalid_part");
         await deps.store.savePart(upload.id, { partNumber, etag, size });
         return c.json({ ok: true });
     });
@@ -978,4 +991,8 @@ function settingsDocument(value: unknown): Record<string, string> | null {
 
 function oneOf<T extends string>(value: string | undefined, allowed: readonly T[]): T | null {
     return allowed.includes(value as T) ? (value as T) : null;
+}
+
+function expectedPartSize(upload: { byteSize: number; partSize: number }, partNumber: number): number {
+    return Math.min(upload.partSize, upload.byteSize - upload.partSize * (partNumber - 1));
 }

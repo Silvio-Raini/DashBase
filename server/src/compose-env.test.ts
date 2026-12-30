@@ -25,4 +25,10 @@ describe("compose environment defaults", () => {
         expect(devCompose).toMatch(/DASHBASE_COOKIE_SECURE:.*:-0/);
         expect(devCompose).toMatch(/DASHBASE_TRUST_PROXY:.*:-0/);
     });
+
+    it("passes the local upload settings to the container", () => {
+        for (const name of ["DASHBASE_LAN_UPLOAD_LIMIT", "DASHBASE_TRUSTED_PROXIES"]) {
+            expect(serverCompose, name).toContain(`${name}: \${${name}:-}`);
+        }
+    });
 });

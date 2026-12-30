@@ -1,14 +1,85 @@
 // Decides which files of the upload queue run and how many at once.
 
+import { createLogger } from "../log.js";
+import { ApiError, api } from "./api.js";
+
 const DEFAULT_UPLOAD_LIMIT = 5;
+const LIMIT_PATH = "/api/upload-limit";
+const LIMIT_TIMEOUT_MS = 3000;
+
+const log = createLogger("upload-queue");
+
+export interface UploadLimit {
+    limit: number;
+    /** The server saw this browser in its local network. */
+    isLocal: boolean;
+}
+
+const FALLBACK: UploadLimit = { limit: DEFAULT_UPLOAD_LIMIT, isLocal: false };
+
+function protocolOf(entry: PerformanceEntry | undefined): string {
+    const protocol = entry && "nextHopProtocol" in entry ? entry.nextHopProtocol : "";
+    return typeof protocol === "string" ? protocol : "";
+}
 
 /**
- * How many files upload at the same time. Asked once whenever the queue
- * starts, so the answer can come from the server.
- * TODO: let the server raise this limit for a direct connection in the local network.
+ * Watches which protocol the browser speaks to the server. The server cannot
+ * tell, because a proxy in between often uses another one.
  */
-export async function loadUploadLimit(): Promise<number> {
-    return DEFAULT_UPLOAD_LIMIT;
+function watchProtocol(): { read(): string; stop(): void } {
+    let seen = "";
+    const take = (entries: PerformanceEntryList): void => {
+        for (const entry of entries) {
+            if (entry.name.endsWith(LIMIT_PATH)) seen = protocolOf(entry) || seen;
+        }
+    };
+    // An observer still reports after the resource timing buffer is full.
+    let observer: PerformanceObserver | null = null;
+    try {
+        observer = new PerformanceObserver((list) => take(list.getEntries()));
+        observer.observe({ type: "resource" });
+    } catch {
+        observer = null;
+    }
+    return {
+        read: () => {
+            take(observer?.takeRecords() ?? []);
+            // The entry of this request can arrive after its response was read.
+            return seen || protocolOf(performance.getEntriesByType?.("navigation")[0]);
+        },
+        stop: () => observer?.disconnect(),
+    };
+}
+
+/** Reads the server's answer. Anything unexpected gives the default. */
+export function readUploadLimit(body: unknown, protocol: string): UploadLimit {
+    if (!body || typeof body !== "object") return FALLBACK;
+    const { limit, isLocal } = body as { limit?: unknown; isLocal?: unknown };
+    if (typeof limit !== "number" || !Number.isInteger(limit) || limit < 1) return FALLBACK;
+    // HTTP/1.1 opens six connections per host; more uploads would hold up every other request.
+    // A browser that does not report the protocol stays at the default too.
+    const isMultiplexed = /^(?:h2|h3)/i.test(protocol);
+    return {
+        limit: isMultiplexed ? limit : Math.min(limit, DEFAULT_UPLOAD_LIMIT),
+        isLocal: isLocal === true,
+    };
+}
+
+/** How many files upload at the same time. Asked whenever the queue starts. */
+export async function loadUploadLimit(): Promise<UploadLimit> {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), LIMIT_TIMEOUT_MS);
+    const protocol = watchProtocol();
+    try {
+        const body = await api<unknown>(LIMIT_PATH, { signal: controller.signal });
+        return readUploadLimit(body, protocol.read());
+    } catch (err) {
+        log.warn("upload limit unavailable", { code: err instanceof ApiError ? err.code : "unknown" });
+        return FALLBACK;
+    } finally {
+        clearTimeout(timer);
+        protocol.stop();
+    }
 }
 
 export interface QueuedUpload {

@@ -61,6 +61,8 @@ docker compose up -d --build
 | `DASHBASE_COOKIE_SECRET` | ≥ 32 random characters, not a documented development value |
 | `DASHBASE_TRUST_PROXY` | `1` behind a reverse proxy |
 | `DASHBASE_COOKIE_SECURE` | `1` with HTTPS |
+| `DASHBASE_LAN_UPLOAD_LIMIT` | Optional, see [uploads in the local network](#uploads-in-the-local-network) |
+| `DASHBASE_TRUSTED_PROXIES` | Optional, see [uploads in the local network](#uploads-in-the-local-network) |
 
 `docker-compose.yml` starts only with that public HTTPS origin and its own
 cookie secret. It sets `DASHBASE_COOKIE_SECURE=1` and `DASHBASE_TRUST_PROXY=1`
@@ -297,6 +299,45 @@ Some editing and export features require a secure browser context:
 Use HTTPS through your reverse proxy when other devices connect to DashBase over
 the network. The app also explains this limitation when it detects an insecure
 address.
+
+## Uploads in the local network
+
+The browser uploads five files at once. When the server recognizes a direct
+connection from its local network, it allows more, and the upload list shows
+**Local**. This suits split DNS, where one domain points to the server at home
+and to a tunnel or CDN elsewhere.
+
+`DASHBASE_LAN_UPLOAD_LIMIT` sets that number from 1 to 32. Empty uses the default
+in `server/src/upload-limit.ts`; `5` turns the increase off.
+`docker-compose.yml` passes this variable and `DASHBASE_TRUSTED_PROXIES` on.
+
+The server asks for all of the following and otherwise keeps five:
+
+- The request carries no Cloudflare header (`CF-*`) and no marker of another CDN
+  or tunnel, such as `CDN-Loop`.
+- Behind a reverse proxy (`DASHBASE_TRUST_PROXY=1`), the proxy connects from a
+  private address, and every client address in `X-Forwarded-For`, `X-Real-IP`
+  and `Forwarded` is private or loopback. A request without such a header does
+  not count as local. To accept only certain proxies, list their addresses or
+  CIDR ranges in `DASHBASE_TRUSTED_PROXIES`.
+- Without a proxy (`DASHBASE_TRUST_PROXY=0`), the connection itself comes from a
+  private address, carries no proxy headers, and the public address uses `http:`.
+
+The browser goes beyond five only over HTTP/2 or HTTP/3, which most reverse
+proxies offer with HTTPS. Over HTTP/1.1 it keeps five, so that other requests
+still get a connection.
+
+Things to check when the upload list does not show **Local** at home:
+
+- The reverse proxy must send the client address. nginx needs
+  `proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;`.
+- Devices that reach the server over a public IPv6 address, or over a VPN in
+  `100.64.0.0/10`, count as remote. Point the local DNS record to the server's
+  private IPv4 address.
+
+A tunnel that adds no marker and hides the client address behind a private one
+looks local. The result only chooses the number of concurrent uploads for the
+signed-in account and never grants access.
 
 ## Network access
 

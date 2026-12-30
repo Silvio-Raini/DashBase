@@ -429,6 +429,7 @@ a.stat-tile--link:focus-visible {
 /* The display values on these parts beat the browser's own [hidden] rule. */
 #dashbase-upload-tray[hidden],
 .dashbase-upload-tray-body[hidden],
+.dashbase-upload-tray-local[hidden],
 .dashbase-upload-tray-foot[hidden] {
     display: none;
 }
@@ -451,6 +452,23 @@ a.stat-tile--link:focus-visible {
     min-width: 0;
     font-size: var(--dc-text-sm);
     font-weight: 600;
+}
+
+.dashbase-upload-tray-local {
+    display: inline-flex;
+    flex: 0 0 auto;
+    align-items: center;
+    gap: 5px;
+    color: var(--fg-mute);
+    font-size: var(--dc-text-xs);
+}
+
+.dashbase-upload-tray-local::before {
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    background: var(--ok);
+    content: "";
 }
 
 .dashbase-upload-tray-icon {
@@ -513,7 +531,7 @@ a.stat-tile--link:focus-visible {
 
 .dashbase-upload-tray-meta {
     color: var(--fg-mute);
-    font-size: var(--dc-text-xs, 12px);
+    font-size: var(--dc-text-xs);
 }
 
 .dashbase-upload-tray-row[data-status="failed"] .dashbase-upload-tray-meta,
@@ -552,7 +570,7 @@ a.stat-tile--link:focus-visible {
 .dashbase-upload-tray-row small {
     grid-column: 1 / -1;
     color: var(--fg-mute);
-    font-size: var(--dc-text-xs, 12px);
+    font-size: var(--dc-text-xs);
 }
 
 .dashbase-upload-tray-foot {

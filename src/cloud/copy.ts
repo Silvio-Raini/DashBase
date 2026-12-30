@@ -111,6 +111,8 @@ export type CloudKey =
     | "uploadTrayFinished"
     | "uploadTrayFinishedWithErrors"
     | "uploadTrayQueued"
+    | "uploadTrayLocal"
+    | "uploadTrayLocalHint"
     | "uploadTrayCollapse"
     | "uploadTrayExpand"
     | "uploadTrayRetry"
@@ -302,6 +304,8 @@ const en: Record<CloudKey, string> = {
     uploadTrayFinished: "Upload finished",
     uploadTrayFinishedWithErrors: "Upload finished with errors",
     uploadTrayQueued: "Waiting",
+    uploadTrayLocal: "Local",
+    uploadTrayLocalHint: "Connected directly over your local network",
     uploadTrayCollapse: "Collapse uploads",
     uploadTrayExpand: "Expand uploads",
     uploadTrayRetry: "Retry",
@@ -580,6 +584,8 @@ const de: Record<CloudKey, string> = {
     uploadTrayFinished: "Upload fertig",
     uploadTrayFinishedWithErrors: "Upload mit Fehlern fertig",
     uploadTrayQueued: "Wartend",
+    uploadTrayLocal: "Lokal",
+    uploadTrayLocalHint: "Direkt über dein lokales Netzwerk verbunden",
     uploadTrayCollapse: "Uploads einklappen",
     uploadTrayExpand: "Uploads ausklappen",
     uploadTrayRetry: "Erneut versuchen",

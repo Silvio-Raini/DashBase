@@ -1,6 +1,17 @@
 import { createHash, randomUUID } from "node:crypto";
 import { createReadStream } from "node:fs";
-import { appendFile, copyFile, mkdir, readdir, readFile, rm, stat, writeFile } from "node:fs/promises";
+import {
+    copyFile,
+    type FileHandle,
+    mkdir,
+    open,
+    readdir,
+    readFile,
+    rename,
+    rm,
+    stat,
+    writeFile,
+} from "node:fs/promises";
 // objects live under <panel-path>/objects/…
 import path from "node:path";
 import { Readable } from "node:stream";
@@ -12,9 +23,74 @@ interface MultipartState {
     parts: Map<number, { etag: string; size: number; file: string }>;
 }
 
+interface WrittenPart {
+    etag: string;
+    size: number;
+}
+
 export type FsObjectStorage = ObjectStorage & {
-    writePart(uploadId: string, partNumber: number, body: Uint8Array): Promise<{ etag: string; size: number }>;
+    /**
+     * Streams a part to disk. Resolves to null and keeps any earlier copy of
+     * the part when the body is longer than `maxBytes`.
+     */
+    writePart(
+        uploadId: string,
+        partNumber: number,
+        body: AsyncIterable<Uint8Array>,
+        maxBytes: number,
+    ): Promise<WrittenPart | null>;
 };
+
+/** Bytes held in memory per running upload while parts are written, joined or hashed. */
+const IO_CHUNK_BYTES = 1024 * 1024;
+
+async function writeAll(handle: FileHandle, bytes: Uint8Array): Promise<void> {
+    let offset = 0;
+    while (offset < bytes.byteLength) {
+        const { bytesWritten } = await handle.write(bytes, offset, bytes.byteLength - offset);
+        offset += bytesWritten;
+    }
+}
+
+/** Copies a request body into a file. Null when it exceeds `maxBytes`; the rest is then discarded. */
+async function streamToFile(
+    file: string,
+    body: AsyncIterable<Uint8Array>,
+    maxBytes: number,
+): Promise<WrittenPart | null> {
+    const handle = await open(file, "w");
+    try {
+        const hash = createHash("md5");
+        const buffer = Buffer.allocUnsafe(IO_CHUNK_BYTES);
+        let filled = 0;
+        let size = 0;
+        const flush = async () => {
+            if (filled === 0) return;
+            const bytes = buffer.subarray(0, filled);
+            hash.update(bytes);
+            await writeAll(handle, bytes);
+            filled = 0;
+        };
+        for await (const chunk of body) {
+            size += chunk.byteLength;
+            // Reading on keeps the connection usable for the error response.
+            if (size > maxBytes) continue;
+            let offset = 0;
+            while (offset < chunk.byteLength) {
+                const count = Math.min(chunk.byteLength - offset, IO_CHUNK_BYTES - filled);
+                buffer.set(chunk.subarray(offset, offset + count), filled);
+                filled += count;
+                offset += count;
+                if (filled === IO_CHUNK_BYTES) await flush();
+            }
+        }
+        if (size > maxBytes) return null;
+        await flush();
+        return { etag: `"${hash.digest("hex")}"`, size };
+    } finally {
+        await handle.close();
+    }
+}
 
 /** Stores objects under the host directory chosen in the web panel. */
 export function createFsStorage(getRoot: () => Promise<string | null>): FsObjectStorage {
@@ -53,18 +129,26 @@ export function createFsStorage(getRoot: () => Promise<string | null>): FsObject
         async presignPart(_key, uploadId, partNumber) {
             return `fs://${uploadId}/${partNumber}`;
         },
-        async writePart(uploadId, partNumber, body) {
+        async writePart(uploadId, partNumber, body, maxBytes) {
             const base = await root();
             const state = await loadMultipart(base, uploadId, multiparts);
             const dir = multipartDir(base, uploadId);
             await mkdir(dir, { recursive: true });
             const file = path.join(dir, `part-${partNumber}`);
-            await writeFile(file, body);
-            const etag = `"${createHash("md5").update(body).digest("hex")}"`;
-            await writeFile(`${file}.etag`, etag, "utf8");
-            state.parts.set(partNumber, { etag, size: body.byteLength, file });
-            multiparts.set(uploadId, state);
-            return { etag, size: body.byteLength };
+            // A broken or overlapping transfer must not leave half a part behind.
+            const incoming = path.join(dir, `incoming-${partNumber}-${randomUUID()}`);
+            try {
+                const written = await streamToFile(incoming, body, maxBytes);
+                if (!written) return null;
+                await rm(`${file}.etag`, { force: true });
+                await rename(incoming, file);
+                await writeFile(`${file}.etag`, written.etag, "utf8");
+                state.parts.set(partNumber, { ...written, file });
+                multiparts.set(uploadId, state);
+                return written;
+            } finally {
+                await rm(incoming, { force: true });
+            }
         },
         async listRemoteParts(_key, uploadId) {
             const base = await root();
@@ -79,17 +163,28 @@ export function createFsStorage(getRoot: () => Promise<string | null>): FsObject
             const ordered = parts.slice().sort((a, b) => a.partNumber - b.partNumber);
             const target = objectPath(base, key);
             await mkdir(path.dirname(target), { recursive: true });
-            let first = true;
-            for (const part of ordered) {
+            const files = ordered.map((part) => {
                 const meta = state.parts.get(part.partNumber);
                 if (!meta) throw new Error("missing multipart part");
-                const bytes = await readFile(meta.file);
-                if (first) {
-                    await writeFile(target, bytes);
-                    first = false;
-                } else {
-                    await appendFile(target, bytes);
+                return meta.file;
+            });
+            const handle = await open(target, "w");
+            try {
+                const buffer = Buffer.allocUnsafe(IO_CHUNK_BYTES);
+                for (const file of files) {
+                    const source = await open(file, "r");
+                    try {
+                        for (;;) {
+                            const { bytesRead } = await source.read(buffer, 0, IO_CHUNK_BYTES, null);
+                            if (bytesRead === 0) break;
+                            await writeAll(handle, buffer.subarray(0, bytesRead));
+                        }
+                    } finally {
+                        await source.close();
+                    }
                 }
+            } finally {
+                await handle.close();
             }
             await rm(multipartDir(base, uploadId), { recursive: true, force: true });
             multiparts.delete(uploadId);
@@ -109,7 +204,7 @@ export function createFsStorage(getRoot: () => Promise<string | null>): FsObject
         },
         async sha256(key) {
             const hash = createHash("sha256");
-            const stream = createReadStream(objectPath(await root(), key));
+            const stream = createReadStream(objectPath(await root(), key), { highWaterMark: IO_CHUNK_BYTES });
             for await (const chunk of stream) hash.update(chunk as Buffer);
             return hash.digest("hex");
         },
