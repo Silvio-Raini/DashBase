@@ -267,6 +267,81 @@ test.describe("on a narrow overview", () => {
         const platesBox = (await plates.boundingBox())!;
         expect(platesBox.y).toBeGreaterThan(routeBox.y + routeBox.height - 2);
     });
+
+    test("German ranking rows keep every count inside the phone viewport", async ({ page }) => {
+        await mockApi(page, true, true);
+        await page.route("**/api/me/summary", (route) =>
+            route.fulfill({
+                json: {
+                    videos: 3,
+                    bytes: 1024,
+                    trips: 0,
+                    favorites: 0,
+                    recent: [],
+                    uploaded: 3,
+                    pending: 0,
+                    processing: 0,
+                    failed: 0,
+                    durationSec: 180,
+                    averageDurationSec: 60,
+                    distanceM: 84_200,
+                    withGps: 3,
+                    playlists: 0,
+                    routePlaces: {
+                        cities: [
+                            { name: "Berlin", nameDe: "Berlin", country: "DE", count: 4 },
+                            { name: "Munich", nameDe: "München", country: "DE", count: 2 },
+                            { name: "Hamburg", nameDe: "Hamburg", country: "DE", count: 1 },
+                        ],
+                        countries: [
+                            { code: "DE", count: 5 },
+                            { code: "AT", count: 1 },
+                        ],
+                    },
+                    platePlaces: {
+                        cities: [
+                            { name: "Berlin", nameDe: "Berlin", country: "DE", count: 6 },
+                            { name: "Munich", nameDe: "München", country: "DE", count: 3 },
+                            { name: "Vienna", nameDe: "Wien", country: "AT", count: 2 },
+                        ],
+                        countries: [
+                            { code: "DE", count: 8 },
+                            { code: "AT", count: 2 },
+                        ],
+                    },
+                },
+            }),
+        );
+        await page.goto("/de/dashboard");
+        await waitForView(page);
+        const counts = page.locator("#dashbase-platform .place-ranking-count");
+        await expect(counts).toHaveCount(10);
+        await expect(counts.first()).toBeVisible();
+
+        for (let sample = 0; sample < 8; sample += 1) {
+            const layout = await page.evaluate(() => {
+                const width = document.documentElement.clientWidth;
+                const rows = [...document.querySelectorAll("#dashbase-platform .place-ranking-count")].map((node) => {
+                    const box = node.getBoundingClientRect();
+                    return {
+                        text: node.textContent ?? "",
+                        left: box.left,
+                        right: box.right,
+                        width: box.width,
+                    };
+                });
+                return { client: width, rows };
+            });
+            expect(layout.rows).toHaveLength(10);
+            for (const row of layout.rows) {
+                expect(row.text.length).toBeGreaterThan(0);
+                expect(row.width).toBeGreaterThan(4);
+                expect(row.left).toBeGreaterThanOrEqual(0);
+                expect(row.right).toBeLessThanOrEqual(layout.client + 0.5);
+            }
+            await page.waitForTimeout(100);
+        }
+    });
 });
 
 test.describe("on a light overview", () => {
