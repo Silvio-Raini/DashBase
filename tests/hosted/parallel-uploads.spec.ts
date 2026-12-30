@@ -255,3 +255,60 @@ test("cancelling the storage location dialog stops every upload that asked", asy
     await expect(dialog).toHaveCount(0);
     expect(server.created).toEqual([]);
 });
+
+async function mockLimit(page: Page, limit: number, isLocal: boolean, protocol: string): Promise<void> {
+    await page.route("**/api/upload-limit", (route) => route.fulfill({ json: { limit, isLocal } }));
+    // The test server speaks HTTP/1.1.
+    await page.addInitScript((value) => {
+        Object.defineProperty(PerformanceResourceTiming.prototype, "nextHopProtocol", { get: () => value });
+    }, protocol);
+}
+
+test("a local connection runs more uploads at once and says so", async ({ page }) => {
+    const server = await mockUploads(page);
+    await mockLimit(page, 8, true, "h2");
+    const tray = await openLibrary(page);
+    const ids = clips(9);
+    await enqueue(
+        page,
+        ids.map((id) => `${id}.mp4`),
+    );
+    await expect.poll(() => server.held().length).toBe(8);
+    await expect(tray.locator('[data-status="queued"]')).toHaveCount(1);
+    const local = tray.locator(".dashbase-upload-tray-local");
+    await expect(local).toHaveText("Local");
+    await expect(local).toBeVisible();
+    await expect
+        .poll(() => {
+            server.finish(...server.held());
+            return server.completed.length;
+        })
+        .toBe(9);
+    await expect(local).toBeHidden();
+});
+
+test("a remote connection keeps five uploads and shows no marker", async ({ page }) => {
+    const server = await mockUploads(page);
+    await mockLimit(page, 5, false, "h2");
+    const tray = await openLibrary(page);
+    await enqueue(
+        page,
+        clips(7).map((id) => `${id}.mp4`),
+    );
+    await expect.poll(() => server.held().length).toBe(5);
+    await expect(tray.locator('[data-status="queued"]')).toHaveCount(2);
+    await expect(tray.locator(".dashbase-upload-tray-local")).toBeHidden();
+});
+
+test("a local connection over HTTP/1.1 keeps five uploads", async ({ page }) => {
+    const server = await mockUploads(page);
+    await mockLimit(page, 8, true, "http/1.1");
+    const tray = await openLibrary(page);
+    await enqueue(
+        page,
+        clips(7).map((id) => `${id}.mp4`),
+    );
+    await expect.poll(() => server.held().length).toBe(5);
+    await expect(tray.locator('[data-status="queued"]')).toHaveCount(2);
+    await expect(tray.locator(".dashbase-upload-tray-local")).toBeVisible();
+});

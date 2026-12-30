@@ -1,5 +1,5 @@
-import { describe, expect, it } from "vitest";
-import { loadUploadLimit, type QueuedUpload, runUploadQueue } from "./upload-queue.js";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { loadUploadLimit, type QueuedUpload, readUploadLimit, runUploadQueue } from "./upload-queue.js";
 
 interface TestFile extends QueuedUpload {
     name: string;
@@ -36,11 +36,52 @@ function harness(files: TestFile[], limit: number) {
     return { queue, started, finish, running: () => [...running.keys()] };
 }
 
-describe("upload queue", () => {
-    it("allows five uploads at once by default", async () => {
-        expect(await loadUploadLimit()).toBe(5);
+afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+});
+
+function stubServer(answer: () => Promise<Response>, protocol = "h2"): void {
+    vi.stubGlobal("fetch", answer);
+    const entry = { name: "", nextHopProtocol: protocol } as unknown as PerformanceEntry;
+    vi.spyOn(performance, "getEntriesByType").mockReturnValue([entry]);
+}
+
+describe("upload limit", () => {
+    it("takes the local limit from the server", async () => {
+        stubServer(async () => Response.json({ limit: 10, isLocal: true }));
+        expect(await loadUploadLimit()).toEqual({ limit: 10, isLocal: true });
     });
 
+    it("keeps five uploads on a remote connection", async () => {
+        stubServer(async () => Response.json({ limit: 5, isLocal: false }));
+        expect(await loadUploadLimit()).toEqual({ limit: 5, isLocal: false });
+    });
+
+    it("falls back to five when the server gives no usable answer", async () => {
+        const fallback = { limit: 5, isLocal: false };
+        stubServer(async () => Response.json({ error: "not_found" }, { status: 404 }));
+        expect(await loadUploadLimit()).toEqual(fallback);
+        stubServer(async () => {
+            throw new TypeError("offline");
+        });
+        expect(await loadUploadLimit()).toEqual(fallback);
+        for (const body of [null, {}, { limit: 0 }, { limit: 2.5 }, { limit: "9", isLocal: true }]) {
+            expect(readUploadLimit(body, "h2"), JSON.stringify(body)).toEqual(fallback);
+        }
+    });
+
+    it("goes beyond five only on HTTP/2 or HTTP/3", () => {
+        const body = { limit: 12, isLocal: true };
+        for (const protocol of ["h2", "h3", "h3-29"]) expect(readUploadLimit(body, protocol).limit, protocol).toBe(12);
+        for (const protocol of ["http/1.1", "http/1.0", ""]) {
+            expect(readUploadLimit(body, protocol), protocol).toEqual({ limit: 5, isLocal: true });
+        }
+        expect(readUploadLimit({ limit: 3, isLocal: true }, "http/1.1").limit).toBe(3);
+    });
+});
+
+describe("upload queue", () => {
     it("runs up to the limit and starts the next file when one finishes", async () => {
         const h = harness(["a", "b", "c", "d", "e", "f", "g"].map(video), 5);
         expect(h.running()).toEqual(["a", "b", "c", "d", "e"]);

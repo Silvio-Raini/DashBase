@@ -1,4 +1,6 @@
 import { missingEnvError } from "./config-error.js";
+import { parseNetworks } from "./local-network.js";
+import { DEFAULT_LAN_UPLOAD_LIMIT, MAX_LAN_UPLOAD_LIMIT } from "./upload-limit.js";
 
 export interface Env {
     databaseUrl: string;
@@ -8,6 +10,10 @@ export interface Env {
     sessionTtlSec: number;
     maxUploadBytes: number;
     trustProxy: boolean;
+    /** Concurrent uploads for a direct connection in the local network. */
+    lanUploadLimit?: number;
+    /** Proxy addresses or CIDR ranges for local network detection; empty accepts any local peer. */
+    trustedProxies?: string[];
     /** Optional S3-compatible backend; empty when using on-disk object storage. */
     s3Endpoint: string;
     s3Region: string;
@@ -78,6 +84,8 @@ export function loadEnv(source: NodeJS.ProcessEnv = process.env): Env {
         sessionTtlSec: numberEnv(source.DASHBASE_SESSION_TTL_SEC, 60 * 60 * 24 * 14),
         maxUploadBytes: numberEnv(source.DASHBASE_MAX_UPLOAD_BYTES, 20 * 1024 * 1024 * 1024),
         trustProxy: source.DASHBASE_TRUST_PROXY === "1" || source.DASHBASE_TRUST_PROXY === "true",
+        lanUploadLimit: lanUploadLimitEnv(optional(source, "DASHBASE_LAN_UPLOAD_LIMIT")),
+        trustedProxies: trustedProxiesEnv(optional(source, "DASHBASE_TRUSTED_PROXIES")),
         s3Endpoint,
         s3Region: source.S3_REGION || "us-east-1",
         s3Bucket: source.S3_BUCKET || "dashbase",
@@ -98,11 +106,38 @@ function numberEnv(value: string | undefined, fallback: number): number {
     if (!value) return fallback;
     const parsed = Number(value);
     if (!Number.isFinite(parsed) || parsed <= 0) {
-        throw missingEnvError([`invalid numeric environment value`], [
-            "Check PORT, DASHBASE_SESSION_TTL_SEC, DASHBASE_MAX_UPLOAD_BYTES.",
-        ]);
+        throw missingEnvError(
+            [`invalid numeric environment value`],
+            ["Check PORT, DASHBASE_SESSION_TTL_SEC, DASHBASE_MAX_UPLOAD_BYTES."],
+        );
     }
     return parsed;
+}
+
+function lanUploadLimitEnv(value: string): number {
+    if (!value) return DEFAULT_LAN_UPLOAD_LIMIT;
+    const parsed = Number(value);
+    if (!/^\d+$/.test(value) || parsed < 1 || parsed > MAX_LAN_UPLOAD_LIMIT) {
+        throw missingEnvError(
+            ["DASHBASE_LAN_UPLOAD_LIMIT"],
+            [`Use a whole number from 1 to ${MAX_LAN_UPLOAD_LIMIT}, or leave it empty.`],
+        );
+    }
+    return parsed;
+}
+
+function trustedProxiesEnv(value: string): string[] {
+    const entries = value
+        .split(",")
+        .map((entry) => entry.trim())
+        .filter(Boolean);
+    if (!parseNetworks(entries)) {
+        throw missingEnvError(
+            ["DASHBASE_TRUSTED_PROXIES"],
+            ["Use comma-separated IP addresses or CIDR ranges, e.g. 172.18.0.2,10.0.0.0/24."],
+        );
+    }
+    return entries;
 }
 
 export const DEV_COOKIE_SECRET = DEV_SECRET;

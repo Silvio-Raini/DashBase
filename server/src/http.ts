@@ -1,3 +1,4 @@
+import { getConnInfo } from "@hono/node-server/conninfo";
 import type { Context } from "hono";
 import type { Deps } from "./deps.js";
 import type { Env } from "./env.js";
@@ -71,6 +72,11 @@ export function clientIp(c: Context, env: Env): string {
         if (forwarded) return forwarded;
     }
     return "local";
+}
+
+/** Address of the socket peer, or undefined for a request without a connection. */
+export function peerAddress(c: Context): string | undefined {
+    return c.env?.incoming?.socket ? getConnInfo(c).remote.address : undefined;
 }
 
 const buckets = new Map<string, { tokens: number; updated: number }>();

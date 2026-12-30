@@ -51,6 +51,7 @@ interface RowView {
 interface TrayView {
     root: HTMLElement;
     title: HTMLElement;
+    local: HTMLElement;
     toggle: HTMLButtonElement;
     dismiss: HTMLButtonElement;
     body: HTMLElement;
@@ -76,6 +77,7 @@ let items: UploadItem[] = [];
 let batchId: string | null = null;
 let pumping = false;
 let queue: UploadQueue | null = null;
+let isLocalConnection = false;
 let collapsed = false;
 let tray: TrayView | null = null;
 let paintFrame = 0;
@@ -207,7 +209,8 @@ async function pump(): Promise<void> {
     };
     const timer = window.setInterval(refresh, ANNOUNCE_MS);
     try {
-        const limit = await loadUploadLimit();
+        const { limit, isLocal } = await loadUploadLimit();
+        isLocalConnection = isLocal;
         // Files added just as the queue drained start another round.
         while (items.some((row) => row.status === "queued")) {
             queue = runUploadQueue(
@@ -237,6 +240,7 @@ async function pump(): Promise<void> {
     } finally {
         window.clearInterval(timer);
         queue = null;
+        isLocalConnection = false;
         pumping = false;
         batchId = items.some(isUploading) ? batchId : null;
         paintNow();
@@ -515,7 +519,8 @@ function ensureTray(): TrayView {
         paintNow();
     });
     dismiss.textContent = "×";
-    head.append(title, toggle, dismiss);
+    const local = el("span", "dashbase-upload-tray-local");
+    head.append(title, local, toggle, dismiss);
     const body = el("div", "dashbase-upload-tray-body");
     const foot = el("div", "dashbase-upload-tray-foot");
     const openPending = trayButton("dc-btn dc-btn--primary", "pending", () => {
@@ -528,6 +533,7 @@ function ensureTray(): TrayView {
     tray = {
         root,
         title,
+        local,
         toggle,
         dismiss,
         body,
@@ -605,7 +611,7 @@ function restoreScroll(body: HTMLElement, anchors: readonly ScrollAnchor[], move
 }
 
 function paintNow(): void {
-    const { root, title, toggle, dismiss, body, hint, rows, foot, openPending } = ensureTray();
+    const { root, title, local, toggle, dismiss, body, hint, rows, foot, openPending } = ensureTray();
     if (items.length === 0) {
         root.hidden = true;
         body.replaceChildren();
@@ -619,6 +625,11 @@ function paintNow(): void {
     const active = items.filter(isUploading).length;
     const processing = items.filter((row) => row.status === "processing").length;
     setText(title, trayTitle(active, processing));
+    local.hidden = !isLocalConnection || active === 0;
+    if (!local.hidden) {
+        setText(local, ct("uploadTrayLocal"));
+        local.title = ct("uploadTrayLocalHint");
+    }
     toggle.setAttribute("aria-expanded", collapsed ? "false" : "true");
     toggle.setAttribute("aria-label", collapsed ? ct("uploadTrayExpand") : ct("uploadTrayCollapse"));
     setText(toggle, collapsed ? "▴" : "▾");

@@ -63,4 +63,21 @@ describe("loadEnv", () => {
         expect(env.cookieSecret).toBe("production-dashbase-cookie-secret-value");
         expect(env.publicOrigin).toBe("https://dashbase.example.com");
     });
+
+    it("reads the local upload limit and trusted proxies", () => {
+        const empty = loadEnv({ ...base, DASHBASE_LAN_UPLOAD_LIMIT: "", DASHBASE_TRUSTED_PROXIES: "" });
+        expect(empty).toEqual(loadEnv(base));
+        expect(empty.trustedProxies).toEqual([]);
+        const env = loadEnv({
+            ...base,
+            DASHBASE_LAN_UPLOAD_LIMIT: "12",
+            DASHBASE_TRUSTED_PROXIES: "172.18.0.2, fd00::/8",
+        });
+        expect(env.lanUploadLimit).toBe(12);
+        expect(env.trustedProxies).toEqual(["172.18.0.2", "fd00::/8"]);
+        for (const value of ["0", "33", "7.5", "many"]) {
+            expect(() => loadEnv({ ...base, DASHBASE_LAN_UPLOAD_LIMIT: value }), value).toThrow(ConfigError);
+        }
+        expect(() => loadEnv({ ...base, DASHBASE_TRUSTED_PROXIES: "proxy.local" })).toThrow(ConfigError);
+    });
 });

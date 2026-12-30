@@ -4,13 +4,14 @@ import type { Deps } from "../deps.js";
 import { collapseCaptureGroups, compareChannels } from "../capture-groups.js";
 import { discardDuplicateUpload } from "../duplicate-upload.js";
 import { acceptUpload, contentDisposition, planParts, safeFilename } from "../files.js";
-import { jsonError, parseRange, readBody, stringField } from "../http.js";
+import { jsonError, parseRange, peerAddress, readBody, stringField } from "../http.js";
 import { isJpeg, MAX_POSTER_BYTES, posterStorageKeyFor } from "../poster.js";
 import { announceUploadBatch, failedSteps, listProcessing } from "../processing-state.js";
 import { captureStemFromFilename } from "../recorded-at.js";
 import { isFsStorage } from "../storage/fs.js";
 import type { AssetRow } from "../store/types.js";
 import { streamStored } from "../stream-response.js";
+import { createUploadLimit } from "../upload-limit.js";
 
 export function registerLibrary(app: Hono, deps: Deps): void {
     app.get("/api/me", async (c) => {
@@ -95,6 +96,12 @@ export function registerLibrary(app: Hono, deps: Deps): void {
         const ok = await deps.store.markNotificationRead(userId(c), c.req.param("id"), deps.now().toISOString());
         if (!ok) return jsonError(c, 404, "not_found");
         return c.json({ ok: true });
+    });
+
+    const uploadLimit = createUploadLimit(deps.env);
+    app.get("/api/upload-limit", (c) => {
+        c.header("cache-control", "no-store");
+        return c.json(uploadLimit({ headers: c.req.raw.headers, peer: peerAddress(c) }));
     });
 
     app.post("/api/uploads", async (c) => {
