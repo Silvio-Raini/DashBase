@@ -1,6 +1,6 @@
 import { createLogger } from "../log.js";
 import { channelLabel, ct, ctName, formatBytes } from "./copy.js";
-import { el } from "./elements.js";
+import { el, setText } from "./elements.js";
 import { navigate } from "./navigation.js";
 import {
     fetchProcessing,
@@ -12,7 +12,7 @@ import {
     PROCESSING_STARTED_EVENT,
     type ProcessingAsset,
     processingProgress,
-    processingStepList,
+    updateProcessingSteps,
 } from "./processing-steps.js";
 import { ensureStoragePathForUpload, storagePathMessage } from "./storage-path.js";
 import { ApiError } from "./api.js";
@@ -37,12 +37,36 @@ interface UploadItem {
     processing: ProcessingAsset | null;
 }
 
+interface RowView {
+    node: HTMLElement;
+    meta: HTMLElement;
+    fill: HTMLElement;
+    size: HTMLElement;
+    steps: HTMLElement | null;
+    note: HTMLElement | null;
+    retry: HTMLButtonElement | null;
+}
+
+interface TrayView {
+    root: HTMLElement;
+    title: HTMLElement;
+    toggle: HTMLButtonElement;
+    dismiss: HTMLButtonElement;
+    body: HTMLElement;
+    hint: HTMLElement;
+    rows: Map<UploadItem, RowView>;
+    foot: HTMLElement;
+    openPending: HTMLButtonElement;
+}
+
 const FILE_ATTEMPTS = 5;
 const POLL_MS = 2500;
 /** Well inside the server's lease on an announced queue. */
 const ANNOUNCE_MS = 60_000;
 /** Up to this many recordings show their steps even before they start. */
 const ALWAYS_EXPANDED = 3;
+/** Spare rows to hold still in case the first one in view leaves or moves. */
+const ANCHOR_ROWS = 3;
 const DISMISSED_KEY = "dashbase-processing-dismissed";
 
 const log = createLogger("upload-tray");
@@ -51,7 +75,7 @@ let items: UploadItem[] = [];
 let batchId: string | null = null;
 let pumping = false;
 let collapsed = false;
-let root: HTMLElement | null = null;
+let tray: TrayView | null = null;
 let paintFrame = 0;
 let unloadArmed = false;
 let pollTimer = 0;
@@ -77,9 +101,9 @@ function isUploading(item: UploadItem): boolean {
  * moved or detached the node.
  */
 export function pinUploadTray(): void {
-    if (!root || items.length === 0) return;
-    document.body.append(root);
-    root.hidden = false;
+    if (!tray || items.length === 0) return;
+    raiseTray(tray);
+    tray.root.hidden = false;
 }
 
 /** Shows recordings the server is still processing, also after a reload. */
@@ -104,7 +128,7 @@ export function watchProcessing(isSignedIn: boolean): void {
     }
     window.clearTimeout(pollTimer);
     items = items.filter((item) => item.status !== "processing" && item.file != null);
-    if (root) paintNow();
+    if (tray) paintNow();
 }
 
 /** Queues files into the bottom-right tray without leaving the current page. */
@@ -186,7 +210,7 @@ async function pump(): Promise<void> {
                     item.kind,
                     (ratio) => {
                         item.ratio = ratio;
-                        schedulePaint();
+                        schedulePaint(item);
                     },
                     batch,
                     () => {
@@ -375,7 +399,7 @@ function applyProcessing(assets: ProcessingAsset[], requested: readonly string[]
     const isAllDone = items.every((item) => item.status !== "processing" && !isUploading(item) && !hasErrors(item));
     if (hasSettled && isAllDone && document.body.classList.contains("dashbase-pending")) collapsed = true;
     const after = JSON.stringify(items.map((item) => [item.id, item.status, item.processing]));
-    // Repainting an unchanged tray would drop keyboard focus.
+    // An unchanged answer needs no repaint.
     if (before !== after) paintNow();
     return hasSettled;
 }
@@ -392,27 +416,85 @@ function armUnloadGuard(): void {
     });
 }
 
-function schedulePaint(): void {
+function schedulePaint(item: UploadItem): void {
     if (paintFrame) return;
     paintFrame = requestAnimationFrame(() => {
         paintFrame = 0;
-        paintNow();
+        const view = tray?.rows.get(item);
+        if (view) paintProgress(view, item);
+        else paintNow();
     });
 }
 
-function ensureRoot(): HTMLElement {
-    if (root?.isConnected) {
-        // Keep the tray last among body children so it stacks above the shell
-        // after a page switch rebuilds other fixed layers.
-        if (document.body.lastElementChild !== root) document.body.append(root);
-        return root;
+/** Keeps the tray last among body children so it stacks above other fixed layers. */
+function raiseTray(view: TrayView): void {
+    if (document.body.lastElementChild === view.root) return;
+    // Moving a node drops its scroll position and restarts its animations.
+    const { scrollTop } = view.body;
+    document.body.append(view.root);
+    if (scrollTop > 0) view.body.scrollTop = scrollTop;
+}
+
+function trayButton(className: string, focus: string, onClick: () => void): HTMLButtonElement {
+    const node = el("button", className);
+    node.type = "button";
+    node.dataset.focus = focus;
+    node.addEventListener("click", onClick);
+    return node;
+}
+
+/**
+ * Builds the tray once. Later paints change it in place: a replaced list
+ * would cut off a running swipe, drag or key scroll and restart the spinners.
+ */
+function ensureTray(): TrayView {
+    if (tray) {
+        raiseTray(tray);
+        return tray;
     }
-    root = document.createElement("aside");
+    const root = el("aside", "dashbase-upload-tray");
     root.id = "dashbase-upload-tray";
-    root.className = "dashbase-upload-tray";
     root.hidden = true;
+    const head = el("div", "dashbase-upload-tray-head");
+    const title = el("strong", "");
+    const toggle = trayButton("dashbase-upload-tray-icon", "toggle", () => {
+        collapsed = !collapsed;
+        paintNow();
+    });
+    const dismiss = trayButton("dashbase-upload-tray-icon", "dismiss", () => {
+        if (hasActiveUploads()) return;
+        // Processing goes on unseen; the poll still reports when it ends.
+        for (const item of items) {
+            if (item.status === "processing" && item.assetId) dismissedIds().add(item.assetId);
+        }
+        saveDismissed();
+        items = [];
+        batchId = null;
+        paintNow();
+    });
+    dismiss.textContent = "×";
+    head.append(title, toggle, dismiss);
+    const body = el("div", "dashbase-upload-tray-body");
+    const foot = el("div", "dashbase-upload-tray-foot");
+    const openPending = trayButton("dc-btn dc-btn--primary", "pending", () => {
+        items = items.filter((row) => row.status === "failed" || row.status === "processing");
+        paintNow();
+        navigate("/pending");
+    });
+    root.append(head, body, foot);
     document.body.append(root);
-    return root;
+    tray = {
+        root,
+        title,
+        toggle,
+        dismiss,
+        body,
+        hint: el("p", "dashbase-processing-hint"),
+        rows: new Map(),
+        foot,
+        openPending,
+    };
+    return tray;
 }
 
 function hasErrors(item: UploadItem): boolean {
@@ -435,74 +517,71 @@ function orderedItems(): UploadItem[] {
     return [...groups.values()].flat();
 }
 
+function trayTitle(active: number, processing: number): string {
+    if (active > 0) {
+        const current = Math.min(items.length, items.length - active + 1);
+        return ct("uploadTrayProgress").replace("{done}", String(current)).replace("{total}", String(items.length));
+    }
+    if (processing > 0) return ctName("processingTrayActive", String(processing));
+    if (items.some((row) => (row.processing?.steps.length ?? 0) > 0)) {
+        return ct(items.some(hasErrors) ? "processingTrayFinishedWithErrors" : "processingTrayFinished");
+    }
+    return ct(items.some((row) => row.status === "failed") ? "uploadTrayFinishedWithErrors" : "uploadTrayFinished");
+}
+
+interface ScrollAnchor {
+    node: Element;
+    offset: number;
+}
+
+/** The first rows that start in view, with their distance from the list's top edge. */
+function scrollAnchors(body: HTMLElement): ScrollAnchor[] {
+    if (body.hidden || body.scrollTop <= 0) return [];
+    const top = body.getBoundingClientRect().top;
+    const anchors: ScrollAnchor[] = [];
+    for (const node of body.querySelectorAll(".dashbase-upload-tray-row")) {
+        const offset = node.getBoundingClientRect().top - top;
+        if (offset < 0) continue;
+        anchors.push({ node, offset });
+        if (anchors.length === ANCHOR_ROWS) break;
+    }
+    return anchors;
+}
+
+/**
+ * Holds the rows in view still when rows above them open or close their
+ * steps. Done by hand because Safari before 27 has no scroll anchoring.
+ */
+function restoreScroll(body: HTMLElement, anchors: readonly ScrollAnchor[], moved: ReadonlySet<Element>): void {
+    const anchor = anchors.find(({ node }) => node.parentElement === body && !moved.has(node));
+    if (!anchor) return;
+    const shift = anchor.node.getBoundingClientRect().top - body.getBoundingClientRect().top - anchor.offset;
+    // Writing scrollTop without need would interrupt a smooth scroll.
+    if (Math.abs(shift) >= 1) body.scrollTop += shift;
+}
+
 function paintNow(): void {
-    const host = ensureRoot();
-    const previousBody = host.querySelector(".dashbase-upload-tray-body");
-    const scrollTop = previousBody instanceof HTMLElement ? previousBody.scrollTop : 0;
-    const focused =
-        document.activeElement instanceof HTMLElement && host.contains(document.activeElement)
-            ? document.activeElement.dataset.focus
-            : undefined;
+    const { root, title, toggle, dismiss, body, hint, rows, foot, openPending } = ensureTray();
     if (items.length === 0) {
-        host.hidden = true;
-        host.replaceChildren();
+        root.hidden = true;
+        body.replaceChildren();
+        rows.clear();
         return;
     }
-    host.hidden = false;
-    host.classList.toggle("is-collapsed", collapsed);
+    const anchors = collapsed ? [] : scrollAnchors(body);
+    root.hidden = false;
+    root.classList.toggle("is-collapsed", collapsed);
 
     const active = items.filter(isUploading).length;
-    const failed = items.filter((row) => row.status === "failed").length;
     const processing = items.filter((row) => row.status === "processing").length;
-    const isTracked = items.some((row) => (row.processing?.steps.length ?? 0) > 0);
-    const current = Math.min(items.length, items.length - active + (active > 0 ? 1 : 0));
-
-    const head = document.createElement("div");
-    head.className = "dashbase-upload-tray-head";
-    const title = document.createElement("strong");
-    if (active > 0) {
-        title.textContent = ct("uploadTrayProgress")
-            .replace("{done}", String(current))
-            .replace("{total}", String(items.length));
-    } else if (processing > 0) title.textContent = ctName("processingTrayActive", String(processing));
-    else if (isTracked) {
-        title.textContent = ct(items.some(hasErrors) ? "processingTrayFinishedWithErrors" : "processingTrayFinished");
-    } else title.textContent = ct(failed > 0 ? "uploadTrayFinishedWithErrors" : "uploadTrayFinished");
-    const toggle = document.createElement("button");
-    toggle.type = "button";
-    toggle.className = "dashbase-upload-tray-icon";
-    toggle.dataset.focus = "toggle";
+    setText(title, trayTitle(active, processing));
     toggle.setAttribute("aria-expanded", collapsed ? "false" : "true");
     toggle.setAttribute("aria-label", collapsed ? ct("uploadTrayExpand") : ct("uploadTrayCollapse"));
-    toggle.textContent = collapsed ? "▴" : "▾";
-    toggle.addEventListener("click", () => {
-        collapsed = !collapsed;
-        paintNow();
-    });
-    const dismiss = document.createElement("button");
-    dismiss.type = "button";
-    dismiss.className = "dashbase-upload-tray-icon";
-    dismiss.dataset.focus = "dismiss";
+    setText(toggle, collapsed ? "▴" : "▾");
     dismiss.setAttribute("aria-label", ct("close"));
-    dismiss.textContent = "×";
     dismiss.disabled = active > 0;
-    dismiss.addEventListener("click", () => {
-        if (active > 0) return;
-        // Processing goes on unseen; the poll still reports when it ends.
-        for (const item of items) {
-            if (item.status === "processing" && item.assetId) dismissedIds().add(item.assetId);
-        }
-        saveDismissed();
-        items = [];
-        batchId = null;
-        paintNow();
-    });
-    head.append(title, toggle, dismiss);
-
-    const body = document.createElement("div");
-    body.className = "dashbase-upload-tray-body";
     body.hidden = collapsed;
-    if (processing > 0) body.append(el("p", "dashbase-processing-hint", ct("processingTrayHint")));
+
     const groupSizes = new Map<string, number>();
     for (const item of items) {
         if (item.processing) groupSizes.set(item.processing.group, (groupSizes.get(item.processing.group) ?? 0) + 1);
@@ -515,34 +594,46 @@ function paintNow(): void {
     );
     const next = held.find((asset) => processingProgress(asset) < 1) ?? held[0];
     if (next && !held.some(isBusy)) expanded.add(next);
-    for (const item of ordered) {
-        const isGrouped = item.processing != null && (groupSizes.get(item.processing.group) ?? 0) > 1;
-        body.append(row(item, isGrouped, item.processing != null && expanded.has(item.processing)));
-    }
 
-    const foot = document.createElement("div");
-    foot.className = "dashbase-upload-tray-foot";
+    const kept = new Set(ordered);
+    for (const [item, view] of rows) {
+        if (kept.has(item)) continue;
+        view.node.remove();
+        rows.delete(item);
+    }
+    const children: Element[] = [];
+    if (processing > 0) {
+        setText(hint, ct("processingTrayHint"));
+        children.push(hint);
+    } else hint.remove();
+    for (const item of ordered) {
+        let view = rows.get(item);
+        if (!view) {
+            view = createRow(item);
+            rows.set(item, view);
+        }
+        const isGrouped = item.processing != null && (groupSizes.get(item.processing.group) ?? 0) > 1;
+        paintRow(view, item, isGrouped, item.processing != null && expanded.has(item.processing));
+        children.push(view.node);
+    }
+    const moved = new Set<Element>();
+    children.forEach((child, index) => {
+        const current = body.children[index] ?? null;
+        if (current === child) return;
+        if (child.parentElement === body) moved.add(child);
+        body.insertBefore(child, current);
+    });
+
     const canOpenPending =
         processing === 0 ||
         items.some((item) => item.kind === "original" && (item.status === "done" || item.status === "unprocessed"));
     foot.hidden = collapsed || active > 0 || !canOpenPending;
-    if (!foot.hidden) {
-        const openPending = document.createElement("button");
-        openPending.type = "button";
-        openPending.className = "dc-btn dc-btn--primary";
-        openPending.dataset.focus = "pending";
-        openPending.textContent = ct("pending");
-        openPending.addEventListener("click", () => {
-            items = items.filter((row) => row.status === "failed" || row.status === "processing");
-            paintNow();
-            navigate("/pending");
-        });
-        foot.append(openPending);
+    if (foot.hidden) openPending.remove();
+    else {
+        setText(openPending, ct("pending"));
+        if (!openPending.parentElement) foot.append(openPending);
     }
-
-    host.replaceChildren(head, body, foot);
-    if (scrollTop > 0) body.scrollTop = scrollTop;
-    if (focused) host.querySelector<HTMLElement>(`[data-focus="${CSS.escape(focused)}"]`)?.focus();
+    restoreScroll(body, anchors, moved);
 }
 
 function metaLabel(item: UploadItem): string {
@@ -564,60 +655,78 @@ function metaLabel(item: UploadItem): string {
     }
 }
 
-function row(item: UploadItem, isGrouped: boolean, isExpanded: boolean): HTMLElement {
-    const node = document.createElement("div");
-    node.className = "dashbase-upload-tray-row";
-    node.dataset.status = item.status;
-    const name = document.createElement("span");
-    name.className = "dashbase-upload-tray-name";
-    name.textContent = item.name;
+function createRow(item: UploadItem): RowView {
+    const node = el("div", "dashbase-upload-tray-row");
+    const name = el("span", "dashbase-upload-tray-name", item.name);
     name.title = item.name;
-    const meta = document.createElement("span");
-    meta.className = "dashbase-upload-tray-meta";
-    meta.textContent = metaLabel(item);
-    const bar = document.createElement("div");
-    bar.className = "dashbase-upload-tray-bar";
+    const meta = el("span", "dashbase-upload-tray-meta");
+    const bar = el("div", "dashbase-upload-tray-bar");
     bar.setAttribute("aria-hidden", "true");
-    const fill = document.createElement("i");
-    const isFull = item.status === "done" || item.status === "unprocessed";
-    fill.style.width = `${Math.round((isFull ? 1 : item.ratio) * 100)}%`;
+    const fill = el("i", "");
     bar.append(fill);
-    const size = document.createElement("small");
-    const camera = isGrouped ? channelLabel(item.processing?.channel) : null;
-    size.textContent = camera ? `${camera} · ${formatBytes(item.size)}` : formatBytes(item.size);
+    const size = el("small", "");
     node.append(name, meta, bar, size);
-    if (item.processing) node.append(...processingDetails(item.processing, isExpanded));
-    if (item.status === "failed") {
-        const retry = document.createElement("button");
-        retry.type = "button";
-        retry.className = "dc-btn dc-btn--ghost dashbase-upload-tray-retry";
-        retry.dataset.focus = `retry:${item.id}`;
-        retry.textContent = ct("uploadTrayRetry");
-        retry.addEventListener("click", () => {
-            item.status = "queued";
-            item.error = null;
-            item.attempts = 0;
-            paintNow();
-            void pump();
-        });
-        node.append(retry);
-    }
-    return node;
+    return { node, meta, fill, size, steps: null, note: null, retry: null };
 }
 
-function processingDetails(asset: ProcessingAsset, isExpanded: boolean): HTMLElement[] {
-    if (asset.steps.length === 0) return [];
-    if (asset.status === "ready") {
-        if (!hasFailedStep(asset)) return [];
-        return [processingStepList(asset), el("p", "dashbase-processing-note", ct("processingStepFailedNote"))];
+function paintProgress(view: RowView, item: UploadItem): void {
+    setText(view.meta, metaLabel(item));
+    const isFull = item.status === "done" || item.status === "unprocessed";
+    view.fill.style.width = `${Math.round((isFull ? 1 : item.ratio) * 100)}%`;
+}
+
+function paintRow(view: RowView, item: UploadItem, isGrouped: boolean, isExpanded: boolean): void {
+    const { node } = view;
+    node.dataset.status = item.status;
+    paintProgress(view, item);
+    const camera = isGrouped ? channelLabel(item.processing?.channel) : null;
+    setText(view.size, camera ? `${camera} · ${formatBytes(item.size)}` : formatBytes(item.size));
+
+    const details = item.processing ? processingDetails(item.processing, isExpanded) : null;
+    if (item.processing && details) {
+        if (!view.steps) {
+            view.steps = el("ul", "dashbase-processing-steps");
+            node.append(view.steps);
+        }
+        updateProcessingSteps(view.steps, item.processing);
+    } else {
+        view.steps?.remove();
+        view.steps = null;
     }
-    if (asset.status !== "processing") return [];
-    const nodes: HTMLElement[] = [];
-    if (!isExpanded) return [];
-    nodes.push(processingStepList(asset));
-    if (asset.waitingFor) {
-        const key = asset.waitingFor === "cameras" ? "processingWaitingCameras" : "processingWaitingUpload";
-        nodes.push(el("p", "dashbase-processing-note", ct(key)));
+    if (details?.note) {
+        if (!view.note) {
+            view.note = el("p", "dashbase-processing-note");
+            node.append(view.note);
+        }
+        setText(view.note, details.note);
+    } else {
+        view.note?.remove();
+        view.note = null;
     }
-    return nodes;
+
+    if (item.status === "failed") {
+        if (!view.retry) {
+            view.retry = trayButton("dc-btn dc-btn--ghost dashbase-upload-tray-retry", `retry:${item.id}`, () => {
+                item.status = "queued";
+                item.error = null;
+                item.attempts = 0;
+                paintNow();
+                void pump();
+            });
+            node.append(view.retry);
+        }
+        setText(view.retry, ct("uploadTrayRetry"));
+    } else {
+        view.retry?.remove();
+        view.retry = null;
+    }
+}
+
+/** Null when the row shows no steps. */
+function processingDetails(asset: ProcessingAsset, isExpanded: boolean): { note: string | null } | null {
+    if (asset.steps.length === 0) return null;
+    if (asset.status === "ready") return hasFailedStep(asset) ? { note: ct("processingStepFailedNote") } : null;
+    if (asset.status !== "processing" || !isExpanded) return null;
+    if (!asset.waitingFor) return { note: null };
+    return { note: ct(asset.waitingFor === "cameras" ? "processingWaitingCameras" : "processingWaitingUpload") };
 }
