@@ -694,7 +694,11 @@ export function createMemoryStore(): Store {
                 jobs
                     .filter(
                         (job) =>
-                            job.kind === jobKind && Number((job.payload as { version?: unknown })?.version) >= version,
+                            job.kind === jobKind &&
+                            typeof job.payload === "object" &&
+                            job.payload !== null &&
+                            "version" in job.payload &&
+                            Number(job.payload.version) >= version,
                     )
                     .map((job) => job.assetId),
             );
