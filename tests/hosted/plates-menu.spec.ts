@@ -29,6 +29,26 @@ test.beforeEach(async ({ page }) => {
     await presetLocalStorage(page);
 });
 
+async function expectReadableNavLabels(page: Page): Promise<void> {
+    const nav = page.locator(".dashbase-topnav");
+    await expect(nav).toBeVisible();
+    const navBox = await nav.boundingBox();
+    expect(navBox).not.toBeNull();
+    let visibleCount = 0;
+    for (const link of await nav.locator("a").all()) {
+        const box = await link.boundingBox();
+        if (!box || !navBox) continue;
+        const visible = Math.max(0, Math.min(box.x + box.width, navBox.x + navBox.width) - Math.max(box.x, navBox.x));
+        const label = (await link.textContent())?.trim() ?? "";
+        expect(label.length).toBeGreaterThan(1);
+        if (visible <= 1) continue;
+        visibleCount += 1;
+        const whole = visible + 1 >= box.width;
+        expect(whole || visible > 32, label).toBe(true);
+    }
+    expect(visibleCount).toBeGreaterThan(1);
+}
+
 async function mockPlates(page: Page, plates = [BERLIN, MUNICH]): Promise<void> {
     await mockApi(page, true, true);
     await page.route("**/api/plates", (route) => route.fulfill({ json: { plates } }));
@@ -126,17 +146,39 @@ test("the German menu names the page Kennzeichen", async ({ page }) => {
     await expect(page.locator("#dashbase-platform .plates-page h1")).toHaveText("Kennzeichen");
 });
 
-test("public and share pages hide the plates menu and search", async ({ page }) => {
+test("a phone keeps every signed-in nav label readable", async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await mockPlates(page);
+    await page.goto("/de/plates");
+    await waitForView(page);
+    await expectReadableNavLabels(page);
+    await expect(page.locator(".dashbase-topnav").getByRole("link", { name: "Kennzeichen" })).toBeVisible();
+    await expect(page.locator(".dashbase-topnav").getByRole("link", { name: "Ausstehend" })).toBeVisible();
+    await page.setViewportSize({ width: 320, height: 700 });
+    await expectReadableNavLabels(page);
+});
+
+test("a signed-in owner still reaches plates from the public gallery", async ({ page }) => {
     await mockApi(page, true);
     await page.goto("/en/");
     await waitForView(page);
     await expect(page.getByRole("link", { name: "Library" })).toBeVisible();
+    await expect(page.getByRole("link", { name: "Plates" })).toBeVisible();
+    await expect(page.getByRole("searchbox", { name: "Search plates" })).toHaveCount(0);
+});
+
+test("logged-out public and share pages hide owner nav and plate search", async ({ page }) => {
+    await mockApi(page, false);
+    await page.goto("/en/");
+    await waitForView(page);
+    await expect(page.locator(".dashbase-topnav")).toHaveCount(0);
     await expect(page.getByRole("link", { name: "Plates" })).toHaveCount(0);
     await expect(page.getByRole("searchbox", { name: "Search plates" })).toHaveCount(0);
 
-    await mockApi(page, false);
+    await page.route("**/api/public/shares/token", (route) => route.fulfill({ json: { passwordRequired: true } }));
     await page.goto("/en/s/token");
     await waitForView(page);
+    await expect(page.locator(".dashbase-topnav")).toHaveCount(0);
     await expect(page.getByRole("link", { name: "Plates" })).toHaveCount(0);
     await expect(page.getByRole("searchbox", { name: "Search plates" })).toHaveCount(0);
 });
@@ -155,6 +197,7 @@ test("a phone lists plates first and keeps large tap targets", async ({ page }) 
     const search = view.getByRole("searchbox", { name: "Search plates" });
     const searchBox = await search.boundingBox();
     expect(searchBox?.height ?? 0).toBeGreaterThanOrEqual(44);
+    await expectReadableNavLabels(page);
     await plate.click();
     await expect(view.getByRole("heading", { level: 2 })).toHaveText("B AB 1234");
     await view.getByRole("link", { name: "All plates" }).click();
