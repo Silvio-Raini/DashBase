@@ -68,7 +68,7 @@ describe("analysis model packaging", () => {
                 .filter((file) => file.endsWith(".onnx"))
                 .sort(),
         ).toEqual(Object.values(MODEL_FILES).sort());
-        const licenses = [...notice.matchAll(/LICENSE-[a-z]+/g)].map(([file]) => file);
+        const licenses = [...notice.matchAll(/LICENSE-[a-z-]+/g)].map(([file]) => file);
         expect(licenses.length).toBeGreaterThan(0);
         for (const file of licenses) expect(readFileSync(resolve(dir, file), "utf8")).toMatch(/License/i);
     });
