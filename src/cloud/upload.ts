@@ -22,6 +22,9 @@ interface OpenUploads {
 
 const PART_ATTEMPTS = 4;
 
+/** Open uploads in use. Two files of the same name and size must not share one. */
+const claimedUploads = new Set<string>();
+
 /** Tells the server which files of the batch are still queued, so a capture waits for them. */
 export async function announceQueuedFiles(batchId: string, expected: readonly string[]): Promise<void> {
     await api(`/api/upload-batches/${encodeURIComponent(batchId)}`, {
@@ -41,7 +44,10 @@ export async function uploadFile(
         throw new ApiError(409, "storage_path_required");
     }
     const open = await api<OpenUploads>("/api/uploads");
-    const existing = open.uploads.find((row) => row.filename === file.name && row.byteSize === file.size);
+    const existing = open.uploads.find(
+        (row) => row.filename === file.name && row.byteSize === file.size && !claimedUploads.has(row.uploadId),
+    );
+    if (existing) claimedUploads.add(existing.uploadId);
     const created = existing
         ? {
               uploadId: existing.uploadId,
@@ -60,7 +66,23 @@ export async function uploadFile(
                   batchId,
               }),
           });
-    const received = new Set(existing?.receivedParts ?? []);
+    claimedUploads.add(created.uploadId);
+    try {
+        return await sendUpload(file, created, existing?.receivedParts ?? [], onProgress, batchId, queuedFiles);
+    } finally {
+        claimedUploads.delete(created.uploadId);
+    }
+}
+
+async function sendUpload(
+    file: File,
+    created: CreatedUpload,
+    receivedParts: readonly number[],
+    onProgress: (ratio: number) => void,
+    batchId?: string,
+    queuedFiles?: () => readonly string[],
+): Promise<string> {
+    const received = new Set(receivedParts);
     let sent = 0;
     for (let part = 1; part <= created.partCount; part += 1) {
         const start = (part - 1) * created.partSize;

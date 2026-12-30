@@ -43,7 +43,11 @@ function recording(overrides: Partial<MockProcessing> = {}): MockProcessing {
 
 /** Serves the processing list and a pending list that fills once the recording is ready. */
 async function mockProcessing(page: Page, initial: MockProcessing[]) {
-    const server = { assets: initial, completions: [] as { expected?: string[] }[] };
+    let releaseRear = (): void => undefined;
+    const rearHeld = new Promise<void>((resolve) => {
+        releaseRear = resolve;
+    });
+    const server = { assets: initial, completions: [] as { expected?: string[] }[], releaseRear };
     await mockApi(page, true, true, undefined, { reviewStatus: "pending" });
     await page.route("**/api/processing**", (route) => {
         const ids = (new URL(route.request().url()).searchParams.get("ids") ?? "").split(",");
@@ -70,7 +74,7 @@ async function mockProcessing(page: Page, initial: MockProcessing[]) {
             },
         });
     });
-    await page.route("**/api/uploads**", (route) => {
+    await page.route("**/api/uploads**", async (route) => {
         const request = route.request();
         const path = new URL(request.url()).pathname;
         if (request.method() === "GET") return route.fulfill({ json: { uploads: [] } });
@@ -81,11 +85,15 @@ async function mockProcessing(page: Page, initial: MockProcessing[]) {
                 json: { uploadId: id, assetId: id, partSize: 8 * 1024 * 1024, partCount: 1, filename },
             });
         }
-        if (path.endsWith("/part-url")) return route.fulfill({ json: { url: "/api/uploads/bytes" } });
-        if (request.method() === "PUT") return route.fulfill({ json: { etag: "etag-1" } });
+        const id = path.split("/")[3]!;
+        if (path.endsWith("/part-url")) return route.fulfill({ json: { url: `/api/uploads/${id}/bytes` } });
+        if (request.method() === "PUT") {
+            // Both cameras upload together; the rear one finishes second.
+            if (id === REAR_ID) await rearHeld;
+            return route.fulfill({ json: { etag: "etag-1" } });
+        }
         if (path.endsWith("/complete")) {
             server.completions.push(request.postDataJSON() as { expected?: string[] });
-            const id = path.split("/")[3]!;
             server.assets.push(
                 id === REAR_ID
                     ? recording({ id, filename: "2026_0601_120000_R.MP4", channel: "rear", steps: steps("running") })
@@ -110,6 +118,8 @@ test("an upload shows each processing step and reaches pending when all have fin
         ]);
     const tray = page.locator("#dashbase-upload-tray");
     const rows = tray.locator('.dashbase-upload-tray-row[data-status="processing"]');
+    await expect(rows).toHaveCount(1);
+    server.releaseRear();
     await expect(rows).toHaveCount(2);
     expect(server.completions.map((body) => body.expected)).toEqual([["2026_0601_120000_R.MP4"], []]);
     await expect(tray.locator(".dashbase-upload-tray-head strong")).toHaveText("Aufnahmen in Verarbeitung (2)");

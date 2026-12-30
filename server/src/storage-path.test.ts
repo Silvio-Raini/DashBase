@@ -1,4 +1,4 @@
-import { mkdir, mkdtemp, readFile, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, readdir, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
@@ -24,6 +24,17 @@ describe("storage path", () => {
         expect(seeded).toBe(path.join(root, "dashbase-objects"));
         expect(stored).toBe(seeded);
         expect(await config.ensureReady()).toBeNull();
+    });
+
+    it("accepts checks that run at the same time", async () => {
+        const root = await mkdtemp(path.join(tmpdir(), "dashbase-probe-"));
+        // Staggered starts let one check clean up while another is still probing.
+        const checks = Array.from({ length: 40 }, async (_, index) => {
+            for (let turn = 0; turn < index; turn += 1) await new Promise((resolve) => setImmediate(resolve));
+            await validateStoragePath(root);
+        });
+        await Promise.all(checks);
+        expect(await readdir(root)).toEqual([]);
     });
 
     it("can disable the default for strict installs", async () => {

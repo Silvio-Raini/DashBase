@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import type { Context, Hono } from "hono";
 import type { Deps } from "../deps.js";
 import { collapseCaptureGroups, compareChannels } from "../capture-groups.js";
-import { discardDuplicateUpload, storedOriginalForHash } from "../duplicate-upload.js";
+import { discardDuplicateUpload } from "../duplicate-upload.js";
 import { acceptUpload, contentDisposition, planParts, safeFilename } from "../files.js";
 import { jsonError, parseRange, readBody, stringField } from "../http.js";
 import { isJpeg, MAX_POSTER_BYTES, posterStorageKeyFor } from "../poster.js";
@@ -239,19 +239,16 @@ export function registerLibrary(app: Hono, deps: Deps): void {
             // Before the commit, so the worker never sees this file without its queue.
             await announceUploadBatch(deps, upload.userId, batchId, body.expected);
         }
+        let sha256: string | undefined;
         if (asset.kind === "original") {
             const head = await deps.storage.head(asset.storageKey);
-            if (head && head.size === asset.byteSize) {
-                const sha256 = await deps.storage.sha256(asset.storageKey);
-                const existing = await storedOriginalForHash(deps, asset, sha256);
-                if (existing) {
-                    await discardDuplicateUpload(deps, upload, asset);
-                    return jsonError(c, 409, "duplicate_asset");
-                }
-                await deps.store.updateAsset(asset.id, { sha256 }, deps.now().toISOString());
-            }
+            if (head && head.size === asset.byteSize) sha256 = await deps.storage.sha256(asset.storageKey);
         }
-        const committed = await deps.store.commitUpload(upload.userId, upload.id, deps.now().toISOString());
+        const committed = await deps.store.commitUpload(upload.userId, upload.id, deps.now().toISOString(), sha256);
+        if (committed === "duplicate") {
+            await discardDuplicateUpload(deps, upload, asset);
+            return jsonError(c, 409, "duplicate_asset");
+        }
         return c.json({ asset: committed ? presentAsset(committed) : null });
     });
 

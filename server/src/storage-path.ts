@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { access, constants, cp, mkdir, rename, rm, stat, writeFile } from "node:fs/promises";
 import path from "node:path";
 
@@ -193,7 +194,8 @@ export async function validateStoragePath(absolutePath: string): Promise<void> {
     } catch {
         throw pathError("storage_path_not_writable");
     }
-    const probe = path.join(absolutePath, `.dashbase-write-probe-${process.pid}`);
+    // Uploads start at the same time; a shared probe would vanish under another check.
+    const probe = path.join(absolutePath, `.dashbase-write-probe-${randomUUID()}`);
     try {
         await writeFile(probe, "ok", "utf8");
         await access(probe, constants.R_OK);
