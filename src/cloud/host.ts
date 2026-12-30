@@ -1,7 +1,7 @@
 import "./product.css";
 import "./public-landing.css";
 import { createLogger } from "../log.js";
-import { isForeignPageOverlay } from "../ui/inert-background.js";
+import { isForeignPageOverlay, setBaseInert } from "../ui/inert-background.js";
 import { discardLanding } from "../ui/landing-removal.js";
 import { initLandingTopbar } from "../ui/landing-topbar.js";
 import { api } from "./api.js";
@@ -332,10 +332,10 @@ function showPlatform(): void {
         // Extension and browser popups are extra body nodes. Inert would leave
         // them visible while clicks fall through onto the topbar or the page.
         if (isForeignPageOverlay(child)) {
-            child.removeAttribute("inert");
+            setBaseInert(child, false);
             continue;
         }
-        child.setAttribute("inert", "");
+        setBaseInert(child, true);
     }
 }
 
@@ -343,6 +343,11 @@ function hidePlatform(): void {
     if (platform) platform.hidden = true;
 }
 
+// A dialog opened over the platform can outlive the route change. Its release
+// must not bring back the platform's inert background.
 function clearBodyInert(): void {
-    for (const child of document.body.children) child.removeAttribute("inert");
+    for (const child of document.body.children) {
+        if (child instanceof HTMLElement) setBaseInert(child, false);
+        else child.removeAttribute("inert");
+    }
 }
