@@ -4,6 +4,7 @@ import { jsonError, readBody, stringField } from "../http.js";
 import { groupPlates, parsePlateKey, plateKey, presentReading } from "../plates/catalog.js";
 import { compactPlateText } from "../plates/format.js";
 import type { PlateCorrection } from "../plates/types.js";
+import { presentAsset } from "./library.js";
 
 export function registerPlates(app: Hono, deps: Deps): void {
     app.get("/api/plates", async (c) => {
@@ -24,10 +25,7 @@ export function registerPlates(app: Hono, deps: Deps): void {
             const asset = await deps.store.getAsset(owner, assetId);
             if (!asset) continue;
             assets.push({
-                id: asset.id,
-                filename: asset.filename,
-                recordedAt: asset.recordedAt,
-                durationSec: asset.durationSec,
+                ...presentAsset(asset),
                 readings: readings.filter((row) => row.assetId === assetId).map(presentReading),
             });
         }

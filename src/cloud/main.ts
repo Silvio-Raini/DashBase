@@ -27,6 +27,7 @@ import {
 import { pageEmpty } from "./page-empty.js";
 import { appHref, installNavigation, navigate } from "./navigation.js";
 import { playlistsPage } from "./playlists-page.js";
+import { platesPage } from "./plates-page.js";
 import { createPublicPlayer } from "./public-player.js";
 import { readRoute } from "./routes.js";
 import { createSignInForm } from "./sign-in.js";
@@ -167,6 +168,12 @@ async function pageBody(page: string, params: URLSearchParams): Promise<HTMLElem
     if (page === "/playlists") {
         return playlistsPage(params.get("id"), {
             renderCard: (asset, onRemove) => mediaCard(asset, "grid", onRemove),
+            refresh: () => void render(),
+        });
+    }
+    if (page === "/plates") {
+        return platesPage(params.get("key"), {
+            renderCard: (asset) => mediaCard(asset, "grid", undefined, true),
             refresh: () => void render(),
         });
     }
@@ -542,7 +549,7 @@ function writeCollapsedGroup(key: string, collapsed: boolean): void {
 }
 
 /** With `onRemove` the last action takes the card out of its list instead of deleting the recording. */
-function mediaCard(asset: Asset, view: "grid" | "list", onRemove?: () => void): HTMLElement {
+function mediaCard(asset: Asset, view: "grid" | "list", onRemove?: () => void, viewOnly = false): HTMLElement {
     const card = el("article", view === "list" ? "media-card media-card--list" : "media-card");
     const thumb = el("div", "media-thumb");
     if (asset.hasPoster) {
@@ -588,23 +595,29 @@ function mediaCard(asset: Asset, view: "grid" | "list", onRemove?: () => void): 
             iconAction(ct("download"), ICONS.download, () => {
                 navigate(`/library?assets=${encodeURIComponent(asset.id)}&download=1`);
             }),
-            iconAction(ct("editDetails"), ICONS.pencil, () => {
-                void editDetails(card, asset);
-            }),
+        );
+        if (!viewOnly) {
+            actions.append(
+                iconAction(ct("editDetails"), ICONS.pencil, () => {
+                    void editDetails(card, asset);
+                }),
+            );
+        }
+    }
+    if (!viewOnly) {
+        actions.append(
+            onRemove
+                ? iconAction(ct("removeFromPlaylist"), ICONS.close, onRemove)
+                : iconAction(ct("remove"), ICONS.trash, () => {
+                      card.remove();
+                      void api(`/api/assets/${asset.id}`, { method: "DELETE" }).then(
+                          () => render(),
+                          () => render(),
+                      );
+                  }),
         );
     }
-    actions.append(
-        onRemove
-            ? iconAction(ct("removeFromPlaylist"), ICONS.close, onRemove)
-            : iconAction(ct("remove"), ICONS.trash, () => {
-                  card.remove();
-                  void api(`/api/assets/${asset.id}`, { method: "DELETE" }).then(
-                      () => render(),
-                      () => render(),
-                  );
-              }),
-    );
-    thumb.append(actions);
+    if (actions.childElementCount > 0) thumb.append(actions);
 
     if (asset.status === "ready") {
         thumb.tabIndex = 0;

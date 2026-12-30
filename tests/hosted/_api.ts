@@ -95,6 +95,8 @@ export async function mockApi(
                 return json({ projects: [] });
             case "/api/collections":
                 return json({ collections: [] });
+            case "/api/plates":
+                return json({ plates: [] });
             case "/api/storage-path":
                 return json({ path: "/data", configured: true });
             case "/api/tracks":

@@ -52,6 +52,7 @@ describe("Cloudflare _redirects rendering", () => {
     it("proxies locale app paths to the matching shell and leaves unknown pages alone", () => {
         const text = renderAppPathRewrites();
         expect(text).toContain("/de/library /de/index.html 200");
+        expect(text).toContain("/de/plates /de/index.html 200");
         expect(text).toContain("/de/dashboard/ /de/index.html 200");
         expect(text).toContain("/de/pending /de/index.html 200");
         expect(text).toContain("/de/v/:id /de/index.html 200");

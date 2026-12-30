@@ -183,7 +183,20 @@ export type CloudKey =
     | "publicPause"
     | "publicFullscreen"
     | "publicExitFullscreen"
-    | "publicSeek";
+    | "publicSeek"
+    | "plates"
+    | "searchPlates"
+    | "emptyPlatesTitle"
+    | "emptyPlatesHint"
+    | "emptyPlateSearchTitle"
+    | "emptyPlateSearchHint"
+    | "allPlates"
+    | "plateKind"
+    | "plateMissingTitle"
+    | "plateMissingHint"
+    | "selectPlateTitle"
+    | "selectPlate"
+    | "unknownCountry";
 
 const en: Record<CloudKey, string> = {
     product: "DashBase",
@@ -381,6 +394,19 @@ const en: Record<CloudKey, string> = {
     deletePlaylistHint: "The videos stay in the library. The share link stops working.",
     totalDuration: "total",
     viewLabel: "View",
+    plates: "Plates",
+    searchPlates: "Search plates",
+    emptyPlatesTitle: "No plates yet",
+    emptyPlatesHint: "Recognized plates appear here after recordings are processed.",
+    emptyPlateSearchTitle: "No matching plates",
+    emptyPlateSearchHint: "Try a number, a country or a city, or clear the search.",
+    allPlates: "All plates",
+    plateKind: "Plate",
+    plateMissingTitle: "Plate not found",
+    plateMissingHint: "It no longer appears in any recording. Choose another one from the list.",
+    selectPlateTitle: "Choose a plate",
+    selectPlate: "Its videos show up here.",
+    unknownCountry: "Unknown country",
 };
 
 const de: Record<CloudKey, string> = {
@@ -579,6 +605,19 @@ const de: Record<CloudKey, string> = {
     deletePlaylistHint: "Die Videos bleiben in der Mediathek. Der Freigabelink funktioniert danach nicht mehr.",
     totalDuration: "gesamt",
     viewLabel: "Ansicht",
+    plates: "Kennzeichen",
+    searchPlates: "Kennzeichen suchen",
+    emptyPlatesTitle: "Noch keine Kennzeichen",
+    emptyPlatesHint: "Erkannte Kennzeichen erscheinen hier, sobald Aufnahmen verarbeitet sind.",
+    emptyPlateSearchTitle: "Keine passenden Kennzeichen",
+    emptyPlateSearchHint: "Probiere eine Nummer, ein Land oder eine Stadt, oder leere die Suche.",
+    allPlates: "Alle Kennzeichen",
+    plateKind: "Kennzeichen",
+    plateMissingTitle: "Kennzeichen nicht gefunden",
+    plateMissingHint: "Es kommt in keiner Aufnahme mehr vor. Wähle ein anderes aus der Liste.",
+    selectPlateTitle: "Wähle ein Kennzeichen",
+    selectPlate: "Seine Videos erscheinen dann hier.",
+    unknownCountry: "Unbekanntes Land",
 };
 
 export function cloudLang(): "de" | "en" {

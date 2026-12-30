@@ -785,7 +785,7 @@ function sortByChannel(members: AssetRow[]): AssetRow[] {
     return members.sort(compareChannels);
 }
 
-function presentAsset(asset: AssetRow) {
+export function presentAsset(asset: AssetRow) {
     return {
         id: asset.id,
         folderId: asset.folderId,

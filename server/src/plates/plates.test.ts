@@ -190,8 +190,9 @@ describe("plate storage and owner API", () => {
         ]);
         const videos = await app.request(`/api/plates/${body.plates[0]!.key}/assets`, { headers: origin({ cookie }) });
         expect(videos.status).toBe(200);
-        const videoBody = (await videos.json()) as { assets: { id: string }[] };
+        const videoBody = (await videos.json()) as { assets: { id: string; filename: string; status: string }[] };
         expect(videoBody.assets.map((asset) => asset.id)).toEqual([assetId]);
+        expect(videoBody.assets[0]).toMatchObject({ filename: "clip.mp4", status: "ready" });
         const anonymous = await app.request("/api/plates");
         expect(anonymous.status).toBe(401);
         const publicGallery = await app.request("/api/public/gallery");
