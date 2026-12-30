@@ -33,6 +33,51 @@ await writeClip({
 });
 
 writeBandCrop();
+writeTextCrop({
+    name: "road-sign-crop",
+    title: "Synthetic road sign crop fixture",
+    size: "360x120",
+    background: "0xF5BE14",
+    color: "0x141414",
+    fontSize: 64,
+    text: "Feggia",
+    source: "Generated from flat colors and the invented place name `Feggia` in mixed case, as on a town sign.",
+});
+writeTextCrop({
+    name: "vanity-crop",
+    title: "Synthetic vanity plate crop fixture",
+    size: "480x110",
+    background: "0xF0F0F0",
+    color: "black",
+    fontSize: 80,
+    text: "ROCKET",
+    source: "Generated from flat colors and the letter-only plate text `ROCKET`.",
+});
+
+function writeTextCrop({ name, title, size, background, color, fontSize, text, source }) {
+    const output = resolve(directory, `${name}.png`);
+    const filter = [
+        `drawbox=x=4:y=4:w=iw-8:h=ih-8:color=${color}:t=4`,
+        `drawtext=fontfile=${font}:text='${text}':fontsize=${fontSize}:fontcolor=${color}:x=(w-tw)/2:y=(h-th)/2`,
+    ].join(",");
+    execFileSync("ffmpeg", [
+        ...["-y", "-hide_banner", "-loglevel", "error", "-f", "lavfi", "-i", `color=c=${background}:s=${size}`],
+        ...["-vf", filter, "-frames:v", "1", output],
+    ]);
+    writeFileSync(
+        `${output}.source.md`,
+        [
+            `# ${title}`,
+            "",
+            "Source: [generator](../../../scripts/make-plate-read-fixture.mjs).",
+            "",
+            source,
+            "It contains no real recording, person, vehicle, GPS or external source material.",
+            "The repository license applies.",
+            "",
+        ].join("\n"),
+    );
+}
 
 /** A French-style crop with a country code on the left and a region code on the right. */
 function writeBandCrop() {

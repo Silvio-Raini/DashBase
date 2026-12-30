@@ -1,7 +1,7 @@
 import { execFileSync } from "node:child_process";
 import { resolve } from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
-import { closeBandOcr, decodeBandText } from "./band-ocr.js";
+import { closeBandOcr, decodeBandText, decodeCasedText } from "./band-ocr.js";
 import { findBands, locateRightBand } from "./bands.js";
 import { countryFromBandCode, MODEL_COUNTRIES } from "./countries.js";
 import { suppressOverlaps, tileRects } from "./geometry.js";
@@ -80,6 +80,30 @@ async function recognized(id: number, times: number[], text: string, x = 100): P
             times.map(() => ocr(text)),
         ),
     ))!;
+}
+
+function fixture(name: string, width: number, height: number): RgbImage {
+    const raw = execFileSync("ffmpeg", [
+        "-v",
+        "error",
+        "-i",
+        resolve(`../tests/testdata/plate-read/${name}.png`),
+        "-f",
+        "rawvideo",
+        "-pix_fmt",
+        "rgb24",
+        "pipe:1",
+    ]);
+    return { data: new Uint8Array(raw), width, height };
+}
+
+function fixtureTrack(image: RgbImage): PlateTrack {
+    const crops = [0, 0.5].map((t) => crop(t, 100, image));
+    return {
+        id: 1,
+        samples: crops.map((item) => ({ t: item.t, x: 100, y: 100, w: image.width, h: image.height })),
+        crops,
+    };
 }
 
 describe("detection geometry", () => {
@@ -210,6 +234,20 @@ describe("decodeBandText", () => {
         });
         expect(decodeBandText(data, steps.length, classes)?.text).toBe("75");
     });
+
+    it("keeps the case only in the general reading", () => {
+        const classes = 438;
+        const steps = [11, 0, 38];
+        const data = new Float32Array(steps.length * classes);
+        steps.forEach((best, step) => {
+            data[step * classes + best] = 0.5 + step / 10;
+        });
+        expect(decodeBandText(data, steps.length, classes)?.text).toBe("AB");
+        expect(decodeBandText(data, steps.length, classes)?.confidence).toBeCloseTo(0.5);
+        const cased = decodeCasedText(data, steps.length, classes)!;
+        expect(cased.text).toBe("Ab");
+        expect(cased.charConfidences[1]).toBeCloseTo(0.7);
+    });
 });
 
 describe("measurePrefixLength", () => {
@@ -294,18 +332,7 @@ describe("recognizeTrack", () => {
     });
 
     it("reads the codes in both bands of a synthetic crop", async () => {
-        const raw = execFileSync("ffmpeg", [
-            "-v",
-            "error",
-            "-i",
-            resolve("../tests/testdata/plate-read/two-band-crop.png"),
-            "-f",
-            "rawvideo",
-            "-pix_fmt",
-            "rgb24",
-            "pipe:1",
-        ]);
-        const image = { data: new Uint8Array(raw), width: 520, height: 110 };
+        const image = fixture("two-band-crop", 520, 110);
         const bands = findBands(image);
         expect(countryFromBandCode((await readBandCode(image, bands.left!)) ?? "")).toBe("FR");
         const of: PlateTrack = {
@@ -316,6 +343,23 @@ describe("recognizeTrack", () => {
         const result = await recognizeTrack(of, await readTrack(of));
         expect(result).toMatchObject({ plate: "AB-123-CD", countryCode: "FR" });
         expect(result!.region).toMatchObject({ code: "75", position: "blue_band_right" });
+    }, 30_000);
+
+    it("drops a road sign in mixed case that the plate model misreads", async () => {
+        const of = fixtureTrack(fixture("road-sign-crop", 360, 120));
+        const read = await readTrack(of);
+        expect(read).toHaveLength(2);
+        // Lifted above the sure level, so only the sign check can drop it.
+        const sure = read.map((item) => ocr(item.ocr.text, 0.95, null));
+        const blank = track(2, [0, 0.5]);
+        expect(await recognizeTrack(blank, readings(blank, sure))).not.toBeNull();
+        expect(await recognizeTrack(of, readings(of, sure))).toBeNull();
+    }, 30_000);
+
+    it("keeps a letter-only vanity plate without a country", async () => {
+        const of = fixtureTrack(fixture("vanity-crop", 480, 110));
+        const result = await recognizeTrack(of, await readTrack(of));
+        expect(result).toMatchObject({ plate: "ROCKET", countryCode: null });
     }, 30_000);
 });
 

@@ -14,6 +14,7 @@ import { readInscription } from "./inscription.js";
 import { COUNTRY_LAYOUTS } from "./layouts.js";
 import { type OcrResult, readPlateCrop } from "./ocr.js";
 import type { PlateRegion } from "./regions/lookup.js";
+import { isMixedCaseSign } from "./road-sign.js";
 import { measurePrefixLength } from "./split.js";
 import type { PlateTrack, TrackCrop } from "./track.js";
 import { majority, plateDistance, type VoteResult, voteCharacters } from "./vote.js";
@@ -83,6 +84,14 @@ export async function recognizeTrack(
         bandCountry = majority(codes.map(countryFromBandCode).filter((code) => code !== null));
     }
     const countryCode = resolveCountry({ text: vote.text, scores, hasLeftBand, hasRightBand, bandCountry });
+    if (
+        await isMixedCaseSign(
+            readings.map((reading) => reading.crop.image),
+            vote.text,
+        )
+    ) {
+        return null;
+    }
     const best = readings.find((reading) => reading.ocr.text === vote.text)?.crop ?? readings[0]!.crop;
     const lengths = ambiguousPrefixLengths(vote.text, countryCode);
     let prefixLength = splits.get(vote.text) ?? null;
