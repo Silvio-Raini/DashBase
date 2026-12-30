@@ -484,6 +484,11 @@ export interface Store {
     listApprovedTracks(userId: string): Promise<{ assetId: string; filename: string; points: GpsPoint[] }[]>;
     /** Ready videos without a track or with one older than `telemetryVersion`. Originals come before their clips. */
     listVideosNeedingGps(telemetryVersion: number): Promise<AssetRow[]>;
+    /**
+     * Ready videos with a known duration, an examined but empty track and no
+     * job of `jobKind` whose payload carries at least `version`. Originals first.
+     */
+    listVideosNeedingOverlayGps(jobKind: string, version: number): Promise<AssetRow[]>;
     /** Ready videos without a playback copy and without an open job of `jobKind`. */
     listVideosWithoutPlayback(jobKind: string): Promise<AssetRow[]>;
     listVideosMissingRecordedAt(): Promise<AssetRow[]>;
@@ -500,8 +505,8 @@ export interface Store {
 
     enqueueJob(row: JobRow): Promise<boolean>;
     /**
-     * Takes ingest and GPS jobs first, then playback and plate jobs of assets
-     * still in `processing`, oldest asset first. Backfills come last.
+     * Takes ingest and GPS jobs first, then overlay GPS, playback and plate
+     * jobs of assets still in `processing`, oldest asset first. Backfills come last.
      */
     claimJob(workerId: string, now: string): Promise<JobRow | null>;
     finishJob(id: string, at: string): Promise<void>;

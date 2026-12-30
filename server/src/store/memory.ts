@@ -689,6 +689,35 @@ export function createMemoryStore(): Store {
                     (plateVersions.get(row.id) ?? 0) < platesVersion,
             );
         },
+        async listVideosNeedingOverlayGps(jobKind, version) {
+            const examined = new Set(
+                jobs
+                    .filter(
+                        (job) =>
+                            job.kind === jobKind &&
+                            typeof job.payload === "object" &&
+                            job.payload !== null &&
+                            "version" in job.payload &&
+                            Number(job.payload.version) >= version,
+                    )
+                    .map((job) => job.assetId),
+            );
+            const needs = assets.filter(
+                (row) =>
+                    !row.deletedAt &&
+                    row.status === "ready" &&
+                    row.contentType.startsWith("video/") &&
+                    (row.kind === "original" || row.kind === "export") &&
+                    !row.hasGps &&
+                    (row.durationSec ?? 0) > 0 &&
+                    tracks.get(row.id)?.length === 0 &&
+                    !examined.has(row.id),
+            );
+            return [
+                ...needs.filter((row) => row.kind === "original"),
+                ...needs.filter((row) => row.kind !== "original"),
+            ];
+        },
         async listVideosWithoutPlayback(jobKind) {
             return assets.filter(
                 (row) =>
@@ -808,7 +837,7 @@ export function createMemoryStore(): Store {
         },
         async claimJob(workerId, now) {
             const rank = (item: JobRow): { tier: number; since: string } => {
-                if (item.kind !== "plates" && item.kind !== "playback") return { tier: 0, since: "" };
+                if (!["plates", "playback", "overlay-gps"].includes(item.kind)) return { tier: 0, since: "" };
                 const asset = assets.find((candidate) => candidate.id === item.assetId);
                 return asset?.status === "processing" ? { tier: 1, since: asset.createdAt } : { tier: 2, since: "" };
             };

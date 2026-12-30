@@ -19,7 +19,8 @@ en-ppocrv5-mobile-rec.onnx
 
 General text recognizer from PaddleOCR, Apache License 2.0
 (see LICENSE-APACHE). Copyright (c) PaddlePaddle Authors. The server uses it
-only to read the short codes inside the blue bands of a plate.
+to read the short codes inside the blue bands of a plate and the coordinates
+a camera burned into the picture.
 
 Source: https://github.com/PaddlePaddle/PaddleOCR
 Model: en_PP-OCRv5_mobile_rec
@@ -29,7 +30,9 @@ b5f833dfc5d0eb71da397b4efa06ebeee9b431b690a47d6af40d77d8eabc557f
 
 Input `x` float32 [N, 3, 48, W], BGR scaled to [-1, 1].
 Output `fetch_name_0` [N, T, 438], CTC probabilities. Class 0 is blank,
-classes 1-62 are 0-9, A-Z, a-z.
+classes 1-62 are 0-9, A-Z, a-z. The full character table comes from
+`character_dict` in the model's inference.yml and is kept in
+server/src/overlay-gps/dictionary.ts.
 
 The DashBase server loads these files from disk. Recognition does not download
 models or call a third-party OCR service.
