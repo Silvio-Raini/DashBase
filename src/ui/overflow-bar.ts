@@ -104,13 +104,19 @@ export interface OverflowBarHandle {
  * collapse. The visual width is normalized by page scale: zoom changes the
  * visible area, not the toolbar's CSS layout, and comparing against the
  * zoomed width would hide every optional item while the flex spacer still
- * fills the bar.
+ * fills the bar. clientWidth stays at that CSS width when the layout
+ * viewport grows, so it is part of the same cap.
  */
 export function visibleRightEdge(group: HTMLElement): number {
     const rect = group.getBoundingClientRect();
     const padR = Number.parseFloat(getComputedStyle(group).paddingRight) || 0;
     const vp = window.visualViewport;
-    const viewportRight = vp ? vp.offsetLeft + vp.width * vp.scale : document.documentElement.clientWidth;
+    const layoutRight = document.documentElement.clientWidth;
+    const visualRight = vp ? vp.offsetLeft + vp.width * vp.scale : layoutRight;
+    // A widened mobile layout viewport can grow innerWidth while clientWidth
+    // stays at the visible CSS width. Cap both so overflowing header controls
+    // still collapse instead of looking like they fit.
+    const viewportRight = Math.min(visualRight, layoutRight);
     return Math.min(rect.right, viewportRight) - padR;
 }
 
