@@ -26,6 +26,9 @@ interface RailHooks {
 let hooks: RailHooks | null = null;
 let listed: PendingAsset[] = [];
 let currentId: string | null = null;
+const deleting = new Set<string>();
+/** Per running load: ids deleted since that load started. */
+const loads = new Set<Set<string>>();
 
 export function hidePendingRail(): void {
     document.body.classList.remove("dashbase-pending", "dashbase-pending-queue");
@@ -54,9 +57,18 @@ export async function showPendingRail(preferred: string | null, nextHooks: RailH
 }
 
 async function fetchPending(): Promise<PendingAsset[]> {
-    const data = await api<{ assets: PendingAsset[] }>("/api/assets?surface=pending");
-    // Uploading and processing stay on the upload tray until review can start.
-    return data.assets.filter((asset) => asset.status === "ready" || asset.status === "failed");
+    // Deleting the open recording reopens this list before the server has answered.
+    const removed = new Set(deleting);
+    loads.add(removed);
+    try {
+        const data = await api<{ assets: PendingAsset[] }>("/api/assets?surface=pending");
+        // Uploading and processing stay on the upload tray until review can start.
+        return data.assets.filter(
+            (asset) => (asset.status === "ready" || asset.status === "failed") && !removed.has(asset.id),
+        );
+    } finally {
+        loads.delete(removed);
+    }
 }
 
 function onProcessingSettled(): void {
@@ -110,9 +122,16 @@ function paint(): void {
         sidebar.append(list);
     }
     list.replaceChildren();
+    const head = document.createElement("div");
+    head.className = "dashbase-pending-head";
     const title = document.createElement("h2");
     title.textContent = ct("pending");
-    list.append(title);
+    // One row per capture, so the cameras of one recording count once.
+    const count = document.createElement("span");
+    count.className = "dashbase-pending-count";
+    count.textContent = String(listed.length);
+    head.append(title, count);
+    list.append(head);
     const reviewingReady = listed.some((asset) => asset.id === currentId && asset.status === "ready");
     // On a phone the review list is the page until a ready clip opens.
     document.body.classList.toggle("dashbase-pending-queue", !reviewingReady);
@@ -257,6 +276,8 @@ async function removeAsset(id: string, button: HTMLButtonElement): Promise<void>
     if (!removed) return;
     const wasCurrent = id === currentId;
     button.disabled = true;
+    deleting.add(id);
+    for (const gone of loads) gone.add(id);
     listed = listed.filter((asset) => asset.id !== id);
     currentId = wasCurrent ? (listed.find((asset) => asset.status === "ready")?.id ?? null) : currentId;
     paint();
@@ -267,6 +288,7 @@ async function removeAsset(id: string, button: HTMLButtonElement): Promise<void>
     try {
         await api(`/api/assets/${id}`, { method: "DELETE" });
     } catch {
+        for (const gone of loads) gone.delete(id);
         listed = snapshot;
         if (wasCurrent) currentId = id;
         paint();
@@ -274,6 +296,8 @@ async function removeAsset(id: string, button: HTMLButtonElement): Promise<void>
         note.className = "dashbase-pending-error";
         note.textContent = ct("error");
         document.getElementById("dashbase-pending-list")?.append(note);
+    } finally {
+        deleting.delete(id);
     }
 }
 
