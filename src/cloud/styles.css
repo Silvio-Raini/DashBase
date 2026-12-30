@@ -254,6 +254,7 @@ a.stat-tile--link:focus-visible {
 .dashbase-library-detail-rail textarea,
 .dashbase-describe-form input:not([type="checkbox"]),
 .dashbase-describe-form textarea,
+.dashbase-plate-form input,
 #settings-account-body input,
 #settings-storage-body input,
 .dashbase-storage-path-panel input {
@@ -290,6 +291,7 @@ a.stat-tile--link:focus-visible {
 .dashbase-library-detail-rail textarea::placeholder,
 .dashbase-describe-form input::placeholder,
 .dashbase-describe-form textarea::placeholder,
+.dashbase-plate-form input::placeholder,
 #settings-account-body input::placeholder,
 #settings-storage-body input::placeholder,
 .dashbase-storage-path-panel input::placeholder {
@@ -303,6 +305,7 @@ a.stat-tile--link:focus-visible {
 .dashbase-library-detail-rail textarea:hover,
 .dashbase-describe-form input:hover,
 .dashbase-describe-form textarea:hover,
+.dashbase-plate-form input:hover,
 #settings-account-body input:hover,
 #settings-storage-body input:hover,
 .dashbase-storage-path-panel input:hover {
@@ -316,6 +319,7 @@ a.stat-tile--link:focus-visible {
 .dashbase-library-detail-rail textarea:focus-visible,
 .dashbase-describe-form input:focus-visible,
 .dashbase-describe-form textarea:focus-visible,
+.dashbase-plate-form input:focus-visible,
 #settings-account-body input:focus-visible,
 #settings-storage-body input:focus-visible,
 .dashbase-storage-path-panel input:focus-visible,
@@ -339,6 +343,7 @@ a.stat-tile--link:focus-visible {
     .dashbase-library-detail-rail textarea,
     .dashbase-describe-form input:not([type="checkbox"]),
     .dashbase-describe-form textarea,
+    .dashbase-plate-form input,
     #settings-account-body input,
     #settings-storage-body input,
     .dashbase-storage-path-panel input {

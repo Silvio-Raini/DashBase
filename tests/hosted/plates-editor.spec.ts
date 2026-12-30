@@ -1,7 +1,7 @@
 import type { Locator, Page } from "@playwright/test";
 import { expect, presetLocalStorage, test } from "../e2e/_fixtures.js";
 import { ASSET_ID, CLIP, mockApi, waitForCloudPlayback, waitForView } from "./_api.js";
-import { pointOnPlate, waitForVideo } from "./_plates.js";
+import { closePlateDialog, editPlate, openPlateDialog, pointOnPlate, waitForVideo } from "./_plates.js";
 
 const BERLIN_ID = "11111111-1111-4111-8111-111111111111";
 const MUNICH_ID = "22222222-2222-4222-8222-222222222222";
@@ -135,13 +135,17 @@ async function expectReadableNavLabels(page: Page): Promise<void> {
     }
 }
 
-async function expectPhoneTapTargets(page: Page): Promise<void> {
-    const editor = page.locator("#dashbase-plate-editor");
-    await editor.scrollIntoViewIfNeeded();
-    for (const control of await editor.locator("input, button").all()) {
+async function expectPhoneTapTargets(scope: Locator): Promise<void> {
+    const controls = await scope.locator("input:visible, button:visible").all();
+    expect(controls.length).toBeGreaterThan(0);
+    // The dialog scales in, which briefly shrinks every box.
+    await scope.evaluate((node) => Promise.all(node.getAnimations({ subtree: true }).map((run) => run.finished)));
+    for (const control of controls) {
         const box = await control.boundingBox();
-        expect(box, (await control.getAttribute("id")) ?? "control").not.toBeNull();
-        expect(box!.height).toBeGreaterThanOrEqual(44);
+        const name = (await control.getAttribute("aria-label")) ?? (await control.getAttribute("id")) ?? "control";
+        expect(box, name).not.toBeNull();
+        expect(box!.height, name).toBeGreaterThanOrEqual(44);
+        expect(box!.width, name).toBeGreaterThanOrEqual(44);
     }
 }
 
@@ -156,6 +160,9 @@ async function expectReadOnlyConfidence(card: Locator, id: string, label: string
                 node instanceof HTMLElement && !node.isContentEditable && !node.matches("input, textarea, select"),
         ),
     ).toBe(true);
+}
+
+async function expectEditableFields(card: Locator, id: string): Promise<void> {
     await expect(card.locator("input")).toHaveCount(3);
     for (const field of ["number", "country", "city"]) {
         await expect(card.locator(`#dashbase-plate-${field}-${id}`)).toBeEditable();
@@ -205,28 +212,42 @@ test("the owner corrects each stored plate in the editor", async ({ page }) => {
     const state = await mockEditablePlates(page);
     await page.goto(`/en/library?assets=${ASSET_ID}`);
     await waitForCloudPlayback(page);
-    const editor = page.locator("#dashbase-plate-editor");
-    await expect(editor).toBeVisible();
+    await expect(page.getByRole("button", { name: "Plates 2" })).toBeVisible();
+    await expect(page.locator("#dashbase-plate-editor")).toHaveCount(0);
+    const editor = await openPlateDialog(page);
     await expect(editor.getByRole("heading", { name: "Plates" })).toBeVisible();
+    await expect(editor.locator("input")).toHaveCount(0);
     const berlin = editor.locator(`[data-reading-id="${BERLIN_ID}"]`);
     const munich = editor.locator(`[data-reading-id="${MUNICH_ID}"]`);
-    await expectReadOnlyConfidence(berlin, BERLIN_ID, "Read confidence", "91");
+    await expect(berlin.locator(".plate-badge--de")).toBeVisible();
+    await expect(berlin.locator(".plate-face-flag")).toBeVisible();
+    await expect(berlin).toContainText("Germany");
+    await expect(berlin).toContainText("Berlin");
+    await expectReadOnlyConfidence(berlin, BERLIN_ID, "Read confidence", "91%");
+    await expectReadOnlyConfidence(munich, MUNICH_ID, "Read confidence", "42%");
+
+    await berlin.getByRole("button", { name: "Edit B AB 1234" }).click();
+    await expectEditableFields(berlin, BERLIN_ID);
     await berlin.locator(`#dashbase-plate-number-${BERLIN_ID}`).fill("B XY 9999");
-    await berlin.locator(`#dashbase-plate-city-${BERLIN_ID}`).fill("Berlin");
+    await berlin.locator(`#dashbase-plate-country-${BERLIN_ID}`).fill("at");
+    await berlin.locator(`#dashbase-plate-city-${BERLIN_ID}`).fill("Wien");
     await berlin.getByRole("button", { name: "Save plate" }).click();
     await expect(editor.locator(".dashbase-plate-editor-status")).toHaveText("Saved");
-    await expect(editor.locator(`[data-reading-id="${BERLIN_ID}"]`)).toContainText("B XY 9999");
-    await expect(editor.locator(`[data-reading-id="${MUNICH_ID}"] #dashbase-plate-number-${MUNICH_ID}`)).toHaveValue(
-        "M XY 987",
-    );
-    await expectReadOnlyConfidence(berlin, BERLIN_ID, "Read confidence", "100");
-    await expectReadOnlyConfidence(munich, MUNICH_ID, "Read confidence", "42");
-    expect(state.readings.find((reading) => reading.id === BERLIN_ID)?.number).toBe("B XY 9999");
+    await expect(berlin).toContainText("B XY 9999");
+    await expect(berlin).toContainText("Corrected");
+    await expect(berlin.locator(".plate-badge--at")).toBeVisible();
+    await expect(munich).toContainText("M XY 987");
+    await expectReadOnlyConfidence(berlin, BERLIN_ID, "Read confidence", "100%");
+    await expectReadOnlyConfidence(munich, MUNICH_ID, "Read confidence", "42%");
+    expect(state.sent[0]).toEqual({ number: "B XY 9999", country: "AT", city: "Wien" });
     expect(state.readings.find((reading) => reading.id === MUNICH_ID)?.number).toBe("M XY 987");
+
+    await editPlate(munich);
+    await expect(munich.locator(`#dashbase-plate-number-${MUNICH_ID}`)).toHaveValue("M XY 987");
     await munich.locator(`#dashbase-plate-number-${MUNICH_ID}`).fill("M ZZ 222");
     await munich.getByRole("button", { name: "Save plate" }).click();
-    await expect(editor.locator(`[data-reading-id="${MUNICH_ID}"]`)).toContainText("M ZZ 222");
-    await expect(editor.locator(`[data-reading-id="${BERLIN_ID}"]`)).toContainText("B XY 9999");
+    await expect(munich).toContainText("M ZZ 222");
+    await expect(berlin).toContainText("B XY 9999");
     expectNoConfidenceSent(state.sent);
 });
 
@@ -238,16 +259,23 @@ test("a correction clears the uncertain hint and restoring brings it back", asyn
     const callout = await showCallout(page, MUNICH, "hover");
     await expect(callout).toContainText(UNCERTAIN_EN);
 
+    await openPlateDialog(page);
+    await editPlate(munich);
     await munich.locator(`#dashbase-plate-city-${MUNICH_ID}`).fill("Augsburg");
     await afterPlatesReload(page, () => munich.getByRole("button", { name: "Save plate" }).click());
-    await expectReadOnlyConfidence(munich, MUNICH_ID, "Read confidence", "100");
+    await expectReadOnlyConfidence(munich, MUNICH_ID, "Read confidence", "100%");
+    await closePlateDialog(page);
     await showCallout(page, MUNICH, "hover");
     await expect(callout).toContainText("Augsburg");
     await expect(callout).not.toContainText(UNCERTAIN_EN);
 
+    await openPlateDialog(page);
+    await editPlate(munich);
     await afterPlatesReload(page, () => munich.getByRole("button", { name: "Use automatic reading" }).click());
-    await expectReadOnlyConfidence(munich, MUNICH_ID, "Read confidence", "42");
+    await expectReadOnlyConfidence(munich, MUNICH_ID, "Read confidence", "42%");
+    await editPlate(munich);
     await expect(munich.locator(`#dashbase-plate-city-${MUNICH_ID}`)).toHaveValue("München");
+    await closePlateDialog(page);
     await showCallout(page, MUNICH, "hover");
     await expect(callout).toContainText("München");
     await expect(callout).toContainText(UNCERTAIN_EN);
@@ -257,9 +285,13 @@ test("the owner adds a missing plate by hand", async ({ page }) => {
     const state = await mockEditablePlates(page);
     await page.goto(`/de/library?assets=${ASSET_ID}`);
     await waitForCloudPlayback(page);
-    const editor = page.locator("#dashbase-plate-editor");
+    const editor = await openPlateDialog(page);
     await expect(editor.getByRole("heading", { name: "Kennzeichen" })).toBeVisible();
-    const add = editor.locator(".dashbase-plate-card--add");
+    await editor.getByRole("button", { name: "Kennzeichen hinzufügen" }).click();
+    const add = editor.locator(".dashbase-plate-form--add");
+    await add.getByRole("button", { name: "Kennzeichen hinzufügen" }).click();
+    await expect(add.getByRole("alert")).toHaveText("Trage eine Kennzeichennummer ein.");
+    await expect(add.locator("#dashbase-plate-number-new")).toBeFocused();
     await add.locator("#dashbase-plate-number-new").fill("K AB 12");
     await add.locator("#dashbase-plate-country-new").fill("DE");
     await add.locator("#dashbase-plate-city-new").fill("Köln");
@@ -268,9 +300,51 @@ test("the owner adds a missing plate by hand", async ({ page }) => {
     await expect(editor.locator(".dashbase-plate-editor-status")).toHaveText("Gespeichert");
     const added = editor.locator(`[data-reading-id="${ADDED_ID}"]`);
     await expect(added).toContainText("K AB 12");
-    await expectReadOnlyConfidence(added, ADDED_ID, "Lesesicherheit", "100");
+    await expectReadOnlyConfidence(added, ADDED_ID, "Lesesicherheit", "100 %");
+    await expect(page.locator("#dashbase-plate-opener")).toHaveAttribute("aria-label", "Kennzeichen 3");
     expect(state.readings.map((reading) => reading.number)).toContain("K AB 12");
     expectNoConfidenceSent(state.sent);
+});
+
+test("the plate dialog works by keyboard and edits one plate at a time", async ({ page }) => {
+    const state = await mockEditablePlates(page);
+    await page.goto(`/en/library?assets=${ASSET_ID}`);
+    await waitForCloudPlayback(page);
+    const opener = page.locator("#dashbase-plate-opener");
+    await expect(opener).toHaveAccessibleName("Plates 2");
+    await opener.focus();
+    await page.keyboard.press("Enter");
+    const editor = page.getByRole("dialog", { name: "Plates" });
+    await expect(editor).toBeVisible();
+    const berlin = editor.locator(`[data-reading-id="${BERLIN_ID}"]`);
+    const munich = editor.locator(`[data-reading-id="${MUNICH_ID}"]`);
+
+    for (let step = 0; step < 8; step += 1) {
+        await page.keyboard.press("Tab");
+        expect(await editor.evaluate((node) => node.contains(document.activeElement))).toBe(true);
+    }
+
+    await editPlate(berlin);
+    await editPlate(munich);
+    await expect(editor.locator("form")).toHaveCount(1);
+    await expect(munich.locator("form")).toBeVisible();
+    await munich.locator(`#dashbase-plate-number-${MUNICH_ID}`).fill("DISCARDED");
+    await page.keyboard.press("Escape");
+    await expect(editor.locator("form")).toHaveCount(0);
+    await expect(munich.locator(".dashbase-plate-edit")).toBeFocused();
+    expect(state.sent).toHaveLength(0);
+
+    await page.keyboard.press("Enter");
+    await expect(munich.locator(`#dashbase-plate-number-${MUNICH_ID}`)).toBeFocused();
+    await page.keyboard.press("ControlOrMeta+a");
+    await page.keyboard.type("M KEY 1");
+    await page.keyboard.press("Enter");
+    await expect(munich).toContainText("M KEY 1");
+    await expect(munich.locator(".dashbase-plate-edit")).toBeFocused();
+
+    await page.keyboard.press("Escape");
+    await expect(editor).toHaveCount(0);
+    await expect(opener).toBeFocused();
 });
 
 test.describe("phone editor plates", () => {
@@ -278,18 +352,21 @@ test.describe("phone editor plates", () => {
 
     test("phone plate fields stay 44px and nav labels stay readable", async ({ page }) => {
         await page.setViewportSize({ width: 390, height: 844 });
-        await mockEditablePlates(page);
+        const state = await mockEditablePlates(page);
+        state.readings[1] = { ...MUNICH, corrected: true, restorable: true, confidence: 1 };
         await page.goto(`/de/library?assets=${ASSET_ID}`);
         await waitForCloudPlayback(page);
         await waitForView(page);
         await expectReadableNavLabels(page);
-        await expectPhoneTapTargets(page);
-        const editor = page.locator("#dashbase-plate-editor");
-        await editor.locator(`#dashbase-plate-number-${BERLIN_ID}`).fill("B XY 9999");
-        await editor
-            .locator(`[data-reading-id="${BERLIN_ID}"]`)
-            .getByRole("button", { name: "Kennzeichen speichern" })
-            .click();
+        await expectPhoneTapTargets(page.locator("#dashbase-plate-editor-host"));
+        const editor = await openPlateDialog(page);
+        await expect(editor.locator(".dashbase-plate-jump")).toHaveCount(2);
+        await expectPhoneTapTargets(editor);
+        const munich = editor.locator(`[data-reading-id="${MUNICH_ID}"]`);
+        await editPlate(munich);
+        await expectPhoneTapTargets(editor);
+        await munich.locator(`#dashbase-plate-number-${MUNICH_ID}`).fill("B XY 9999");
+        await munich.getByRole("button", { name: "Kennzeichen speichern" }).click();
         await expect(editor.locator(".dashbase-plate-editor-status")).toHaveText("Gespeichert");
     });
 
@@ -299,21 +376,29 @@ test.describe("phone editor plates", () => {
         await afterPlatesReload(page, () => page.goto(`/de/library?assets=${ASSET_ID}`));
         await waitForCloudPlayback(page);
         const munich = page.locator(`#dashbase-plate-editor [data-reading-id="${MUNICH_ID}"]`);
-        await expectReadOnlyConfidence(munich, MUNICH_ID, "Lesesicherheit", "42");
+        await openPlateDialog(page);
+        await expectReadOnlyConfidence(munich, MUNICH_ID, "Lesesicherheit", "42 %");
+        await closePlateDialog(page);
         const callout = await showCallout(page, MUNICH, "tap");
         await expect(callout).toContainText(UNCERTAIN_DE);
 
+        await openPlateDialog(page);
+        await editPlate(munich);
         await munich.locator(`#dashbase-plate-number-${MUNICH_ID}`).fill("M ZZ 222");
         await afterPlatesReload(page, () => munich.getByRole("button", { name: "Kennzeichen speichern" }).click());
-        await expectReadOnlyConfidence(munich, MUNICH_ID, "Lesesicherheit", "100");
+        await expectReadOnlyConfidence(munich, MUNICH_ID, "Lesesicherheit", "100 %");
+        await closePlateDialog(page);
         await showCallout(page, MUNICH, "tap");
         await expect(callout).toContainText("M ZZ 222");
         await expect(callout).not.toContainText(UNCERTAIN_DE);
 
+        await openPlateDialog(page);
+        await editPlate(munich);
         await afterPlatesReload(page, () =>
             munich.getByRole("button", { name: "Automatische Lesung verwenden" }).click(),
         );
-        await expectReadOnlyConfidence(munich, MUNICH_ID, "Lesesicherheit", "42");
+        await expectReadOnlyConfidence(munich, MUNICH_ID, "Lesesicherheit", "42 %");
+        await closePlateDialog(page);
         await showCallout(page, MUNICH, "tap");
         await expect(callout).toContainText("M XY 987");
         await expect(callout).toContainText(UNCERTAIN_DE);

@@ -1,80 +1,691 @@
-.dashbase-plate-editor {
-    display: grid;
-    gap: var(--dc-space-2);
+.dashbase-plate-editor-host {
+    flex: none;
 }
 
-.dashbase-plate-editor-hint,
-.dashbase-plate-editor-empty,
-.dashbase-plate-editor-status {
-    margin: 0;
-    color: var(--fg-mute);
-    font-size: var(--dc-text-sm);
-    line-height: 1.4;
+/* A long review list scrolls under the button. */
+body.dashbase-pending .dashbase-plate-editor-host {
+    position: sticky;
+    top: 0;
+    z-index: 1;
+    padding-bottom: var(--dc-space-3);
+    background: var(--bg-elev);
 }
 
-.dashbase-plate-editor-status {
+.dashbase-plate-opener {
+    justify-content: flex-start;
+    width: 100%;
+    min-height: 40px;
+    padding: 0 var(--dc-space-3);
+    border-color: color-mix(in srgb, var(--accent) 55%, var(--border-strong));
+    background: color-mix(in srgb, var(--accent) 10%, var(--bg-elev));
+    font-size: var(--dc-text-base);
+    text-align: start;
+}
+
+.dashbase-plate-opener:hover:not(:disabled) {
+    background: color-mix(in srgb, var(--accent) 18%, var(--bg-elev));
+}
+
+.dashbase-plate-opener > svg:first-child {
+    flex: none;
+    width: 20px;
+    height: 20px;
+    color: var(--accent-ink);
+}
+
+.dashbase-plate-opener-chevron {
+    flex: none;
+    margin-left: auto;
     color: var(--fg-dim);
 }
 
-.dashbase-plate-card {
-    display: grid;
-    gap: var(--dc-space-2);
-    padding: var(--dc-space-2);
-    border: 1px solid var(--border);
-    border-radius: var(--dc-radius-sm);
-    background: color-mix(in srgb, var(--bg) 70%, var(--bg-elev-2));
-}
-
-.dashbase-plate-card-head {
-    display: flex;
-    align-items: baseline;
-    justify-content: space-between;
-    gap: var(--dc-space-2);
-}
-
-.dashbase-plate-card-title {
-    margin: 0;
+.dashbase-plate-count {
+    display: inline-grid;
+    place-items: center;
+    box-sizing: border-box;
+    min-width: 22px;
+    height: 20px;
+    padding: 0 7px;
+    border-radius: var(--dc-radius-pill);
+    background: var(--accent);
+    color: var(--accent-contrast);
+    font-size: var(--dc-text-sm);
     font-weight: 700;
+    font-variant-numeric: tabular-nums;
+    line-height: 1;
+}
+
+.dashbase-plate-count[hidden],
+.dashbase-plate-editor-hint[hidden],
+.dashbase-plate-form-error[hidden] {
+    display: none;
+}
+
+.dashbase-plate-opener:not([data-phase="ready"]) .dashbase-plate-count {
+    background: var(--bg-active);
+    color: var(--fg);
+}
+
+.dashbase-plate-opener[data-phase="failed"] .dashbase-plate-count {
+    color: var(--err-ink);
+}
+
+.dashbase-plate-modal {
+    z-index: var(--dc-z-modal-top);
+    padding: clamp(var(--dc-space-3), 5vh, var(--dc-space-7)) var(--dc-space-4);
+    font-size: var(--dc-text-base);
+    line-height: var(--dc-leading-normal);
+}
+
+.dashbase-plate-modal:focus {
+    outline: none;
+}
+
+.dashbase-plate-modal-card {
+    display: flex;
+    flex-direction: column;
+    width: min(780px, 100%);
+    max-height: min(760px, 100%);
+    overflow: clip;
+    box-shadow: var(--dc-shadow-sheet);
+}
+
+.dashbase-plate-modal[data-compact="true"] .dashbase-plate-modal-card {
+    width: min(520px, 100%);
+}
+
+.dashbase-plate-modal-head {
+    display: grid;
+    flex: none;
+    grid-template-columns: minmax(0, 1fr) auto auto;
+    align-items: center;
+    gap: var(--dc-space-2) var(--dc-space-3);
+    padding: var(--dc-space-4) var(--dc-space-5);
+    border-bottom: 1px solid var(--border);
+}
+
+.dashbase-plate-modal-titles {
+    display: grid;
+    gap: 2px;
+}
+
+.dashbase-plate-modal-title-row {
+    display: flex;
+    align-items: center;
+    gap: var(--dc-space-2);
+}
+
+.dashbase-plate-modal-title {
+    margin: 0;
+    font-family: var(--dc-font-display);
+    font-size: var(--dc-text-xl);
+    font-weight: 700;
+    letter-spacing: var(--dc-tracking-tight);
+    color: var(--fg);
+}
+
+.dashbase-plate-editor-hint,
+.dashbase-plate-form-note,
+.dashbase-plate-state-text {
+    margin: 0;
+    color: var(--fg-dim);
+    font-size: var(--dc-text-md);
+}
+
+.dashbase-plate-modal .dc-btn {
+    min-height: 34px;
+    padding: 6px var(--dc-space-3);
+}
+
+.dashbase-plate-modal .dc-btn svg {
+    flex: none;
+}
+
+.dashbase-plate-add-short {
+    display: none;
+}
+
+.dashbase-plate-modal .icon-action {
+    display: inline-grid;
+    flex: none;
+    place-items: center;
+    box-sizing: border-box;
+    width: 34px;
+    height: 34px;
+    padding: 0;
+    border: 1px solid transparent;
+    border-radius: var(--dc-radius-sm);
+    background: transparent;
+    color: var(--fg-dim);
+    cursor: pointer;
+    transition:
+        background var(--dc-dur-fast) var(--dc-ease),
+        color var(--dc-dur-fast) var(--dc-ease);
+}
+
+.dashbase-plate-modal .icon-action:hover:not(:disabled) {
+    background: var(--bg-active);
+    color: var(--fg);
+}
+
+.dashbase-plate-modal .icon-action:focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 1px;
+}
+
+.dashbase-plate-modal .icon-action:disabled {
+    opacity: 0.5;
+    cursor: default;
+}
+
+.dashbase-plate-modal .dashbase-plate-edit[aria-expanded="true"] {
+    background: var(--bg-active);
+    color: var(--accent-ink);
+    opacity: 1;
+}
+
+.dashbase-plate-modal .dashbase-plate-edit {
+    border-color: var(--border);
+}
+
+.dashbase-plate-close {
+    grid-column: 3;
+}
+
+/* Positioned so the hidden plate names scroll with their rows. */
+.dashbase-plate-modal-body {
+    position: relative;
+    flex: 1 1 auto;
+    min-height: 0;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    scroll-padding-block: var(--dc-space-2);
+}
+
+.dashbase-plate-editor-status {
+    flex: none;
+    margin: 0;
+    padding: var(--dc-space-2) var(--dc-space-5);
+    border-top: 1px solid var(--border);
+    color: var(--fg-dim);
+    font-size: var(--dc-text-md);
+}
+
+/* Stays in the accessibility tree, so the next message is announced. */
+.dashbase-plate-editor-status:empty {
+    padding-block: 0;
+    border-top-width: 0;
+}
+
+.dashbase-plate-editor-status[data-tone="ok"] {
+    color: var(--fg);
+}
+
+.dashbase-plate-editor-status[data-tone="ok"]:not(:empty)::before {
+    content: "";
+    display: inline-block;
+    width: 8px;
+    height: 8px;
+    margin-right: var(--dc-space-2);
+    border-radius: 50%;
+    background: var(--ok);
+}
+
+.dashbase-plate-list {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+}
+
+.dashbase-plate-row + .dashbase-plate-row {
+    border-top: 1px solid var(--border);
+}
+
+.dashbase-plate-row.is-editing {
+    background: var(--bg-elev-2);
+    box-shadow: inset 3px 0 0 var(--accent);
+}
+
+.dashbase-plate-row.is-saved {
+    animation: dashbase-plate-saved 1.6s var(--dc-ease);
+}
+
+@keyframes dashbase-plate-saved {
+    from {
+        background: color-mix(in srgb, var(--ok) 18%, transparent);
+    }
+}
+
+.dashbase-plate-summary {
+    display: grid;
+    grid-template-columns: 164px minmax(0, 1fr) auto;
+    grid-template-areas:
+        "badge meta actions"
+        "badge facts actions";
+    align-items: center;
+    gap: var(--dc-space-1) var(--dc-space-4);
+    padding: 10px var(--dc-space-5);
+}
+
+/* Badge and place take separate cells of the row grid. */
+.dashbase-plate-summary .plate-face {
+    display: contents;
+}
+
+.dashbase-plate-summary .plate-badge {
+    grid-area: badge;
+    box-sizing: border-box;
+    min-width: 0;
+    min-height: 38px;
+    font-size: var(--dc-text-base);
+}
+
+.dashbase-plate-summary .plate-badge-band {
+    flex: none;
+    width: 20px;
+}
+
+.dashbase-plate-summary .plate-badge-number {
+    min-width: 0;
+    white-space: normal;
+    overflow-wrap: anywhere;
+    text-align: center;
+}
+
+.dashbase-plate-summary .plate-face-meta {
+    grid-area: meta;
+    align-self: end;
+    gap: 2px var(--dc-space-2);
+    color: var(--fg);
+    font-size: var(--dc-text-base);
     overflow-wrap: anywhere;
 }
 
-.dashbase-plate-card-flag {
+.dashbase-plate-summary .plate-face-city {
+    color: var(--fg-dim);
+}
+
+.dashbase-plate-summary .plate-face-city::before {
+    content: "·";
+    margin-right: var(--dc-space-2);
     color: var(--fg-mute);
-    font-size: var(--dc-text-xs);
-    text-transform: uppercase;
-    letter-spacing: var(--dc-tracking-caps);
 }
 
-.dashbase-plate-card-grid {
-    display: grid;
-    gap: var(--dc-space-2);
+.dashbase-plate-summary .plate-face-country {
+    font-weight: 600;
 }
 
-.dashbase-plate-confidence,
-.dashbase-plate-confidence-value {
+.dashbase-plate-sr {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+}
+
+.dashbase-plate-facts {
+    grid-area: facts;
+    align-self: start;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--dc-space-1) var(--dc-space-2);
+    color: var(--fg-dim);
+    font-size: var(--dc-text-sm);
+}
+
+.dashbase-plate-confidence {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 0 6px;
+    margin: 0;
+}
+
+.dashbase-plate-confidence dd {
     margin: 0;
 }
 
 .dashbase-plate-confidence-value {
     color: var(--fg);
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+}
+
+.dashbase-plate-confidence.is-uncertain dd {
+    color: var(--warn-ink);
+}
+
+.dashbase-plate-confidence-note::before {
+    content: "·";
+    margin-right: 6px;
+}
+
+.dashbase-plate-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 3px;
+    padding: 0 7px;
+    border-radius: var(--dc-radius-pill);
+    background: var(--bg-active);
+    color: var(--fg);
+    font-size: var(--dc-text-xs);
+    font-weight: 600;
+    line-height: 18px;
+    white-space: nowrap;
+}
+
+.dashbase-plate-chip svg {
+    width: 11px;
+    height: 11px;
+}
+
+.dashbase-plate-chip--corrected {
+    background: color-mix(in srgb, var(--info-ink) 16%, transparent);
+    color: var(--info-ink);
+}
+
+.dashbase-plate-actions {
+    grid-area: actions;
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+    gap: var(--dc-space-1);
+}
+
+.dashbase-plate-modal .dashbase-plate-jump {
+    gap: 6px;
+    min-width: 84px;
+    font-variant-numeric: tabular-nums;
+}
+
+.dashbase-plate-jump svg {
+    width: 12px;
+    height: 12px;
+    color: var(--accent-ink);
+}
+
+.dashbase-plate-moment {
+    max-width: 110px;
+    padding-inline: var(--dc-space-2);
+    color: var(--fg-mute);
     font-size: var(--dc-text-sm);
     font-variant-numeric: tabular-nums;
-    line-height: 1.4;
+    line-height: var(--dc-leading-snug);
+    text-align: end;
 }
 
-.dashbase-plate-editor .dc-btn {
-    min-height: 40px;
-    width: 100%;
+.dashbase-plate-form {
+    display: grid;
+    gap: var(--dc-space-3);
+    padding: var(--dc-space-1) var(--dc-space-5) var(--dc-space-4);
 }
 
-@media (pointer: coarse) {
-    .dashbase-library-detail-rail .dashbase-plate-editor input:not([type="checkbox"]),
-    .dashbase-plate-editor-host .dashbase-plate-editor input:not([type="checkbox"]),
-    .dashbase-plate-editor .dc-btn {
-        min-height: 44px;
+.dashbase-plate-form--add {
+    padding-top: var(--dc-space-4);
+    background: var(--bg-elev-2);
+    box-shadow: inset 3px 0 0 var(--accent);
+}
+
+.dashbase-plate-form--add + .dashbase-plate-list {
+    border-top: 1px solid var(--border);
+}
+
+.dashbase-plate-form-head {
+    display: grid;
+    gap: 2px;
+}
+
+.dashbase-plate-form-title {
+    margin: 0;
+    font-size: var(--dc-text-base);
+    font-weight: 700;
+}
+
+.dashbase-plate-form-grid {
+    display: grid;
+    grid-template-columns: minmax(0, 1.2fr) minmax(0, 0.8fr) minmax(0, 1.2fr);
+    align-items: start;
+    gap: var(--dc-space-3);
+}
+
+.dashbase-plate-field {
+    display: grid;
+    gap: var(--dc-space-1);
+    min-width: 0;
+}
+
+.dashbase-plate-field-label {
+    color: var(--fg-dim);
+    font-size: var(--dc-text-sm);
+    font-weight: 600;
+}
+
+.dashbase-plate-field-note {
+    color: var(--fg-mute);
+    font-size: var(--dc-text-sm);
+}
+
+.dashbase-plate-field-note:empty {
+    display: none;
+}
+
+.dashbase-plate-form input[aria-invalid="true"] {
+    border-color: var(--err-ink);
+}
+
+.dashbase-plate-form-error {
+    margin: 0;
+    color: var(--err-ink);
+    font-size: var(--dc-text-md);
+}
+
+.dashbase-plate-form-actions {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    gap: var(--dc-space-2);
+}
+
+.dashbase-plate-modal .dashbase-plate-restore {
+    margin-right: auto;
+    padding-inline: var(--dc-space-2);
+    color: var(--fg-dim);
+}
+
+.dashbase-plate-state {
+    display: grid;
+    justify-items: center;
+    gap: var(--dc-space-2);
+    padding: var(--dc-space-6) var(--dc-space-5);
+    text-align: center;
+}
+
+.dashbase-plate-state .dc-btn {
+    margin-top: var(--dc-space-2);
+}
+
+.dashbase-plate-state-title {
+    margin: 0;
+    font-weight: 600;
+}
+
+.dashbase-plate-state--error .dashbase-plate-state-title {
+    color: var(--err-ink);
+}
+
+.dashbase-plate-state-icon {
+    display: grid;
+    place-items: center;
+    width: 48px;
+    height: 48px;
+    border-radius: 50%;
+    background: var(--bg-active);
+    color: var(--fg-dim);
+}
+
+.dashbase-plate-state-icon svg {
+    width: 24px;
+    height: 24px;
+}
+
+.dashbase-plate-spinner {
+    width: 22px;
+    height: 22px;
+    border: 2px solid var(--border-strong);
+    border-top-color: var(--accent);
+    border-radius: 50%;
+    animation: dashbase-plate-spin 0.8s linear infinite;
+}
+
+@keyframes dashbase-plate-spin {
+    to {
+        transform: rotate(360deg);
     }
 }
 
-body.dashbase-pending .dashbase-plate-editor-host {
-    padding: 0 var(--dc-space-3) var(--dc-space-3);
+@media (prefers-reduced-motion: reduce) {
+    .dashbase-plate-spinner,
+    .dashbase-plate-row.is-saved {
+        animation: none;
+    }
+}
+
+@media (max-width: 640px) {
+    .dashbase-plate-modal {
+        align-items: flex-end;
+        padding: max(var(--dc-space-5), env(safe-area-inset-top)) 0 0;
+    }
+
+    .dashbase-plate-modal .dashbase-plate-modal-card,
+    .dashbase-plate-modal[data-compact="true"] .dashbase-plate-modal-card {
+        width: 100%;
+        max-height: 100%;
+        padding-bottom: env(safe-area-inset-bottom);
+        border-width: 1px 0 0;
+        border-radius: var(--dc-radius-lg) var(--dc-radius-lg) 0 0;
+    }
+
+    .dashbase-plate-modal-head {
+        gap: var(--dc-space-1);
+        padding: var(--dc-space-2) var(--dc-space-2) var(--dc-space-3) var(--dc-space-4);
+    }
+
+    .dashbase-plate-modal-titles {
+        display: contents;
+    }
+
+    .dashbase-plate-modal-title-row {
+        grid-area: 1 / 1;
+        min-height: 44px;
+    }
+
+    .dashbase-plate-editor-hint {
+        grid-area: 2 / 1 / 3 / -1;
+    }
+
+    .dashbase-plate-modal-head .dashbase-plate-add {
+        grid-area: 1 / 2;
+    }
+
+    .dashbase-plate-add-long {
+        display: none;
+    }
+
+    .dashbase-plate-add-short {
+        display: inline;
+    }
+
+    .dashbase-plate-close {
+        grid-area: 1 / 3;
+    }
+
+    .dashbase-plate-summary {
+        grid-template-columns: minmax(0, 1fr) auto;
+        grid-template-areas:
+            "badge actions"
+            "meta meta"
+            "facts facts";
+        gap: var(--dc-space-1) var(--dc-space-2);
+        padding: var(--dc-space-3) var(--dc-space-4);
+    }
+
+    .dashbase-plate-summary .plate-badge {
+        width: 100%;
+        max-width: 172px;
+    }
+
+    .dashbase-plate-summary .plate-face-meta {
+        margin-top: var(--dc-space-1);
+    }
+
+    .dashbase-plate-form {
+        padding-inline: var(--dc-space-4);
+    }
+
+    .dashbase-plate-form-grid {
+        grid-template-columns: minmax(0, 1fr) minmax(0, 1.6fr);
+    }
+
+    .dashbase-plate-field:first-child {
+        grid-column: 1 / -1;
+    }
+
+    .dashbase-plate-form-actions .dc-btn {
+        flex: 1 1 auto;
+    }
+
+    .dashbase-plate-form-actions .dashbase-plate-restore {
+        flex-basis: 100%;
+        justify-content: flex-start;
+    }
+
+    .dashbase-plate-editor-status {
+        padding-inline: var(--dc-space-4);
+    }
+}
+
+@media (max-width: 374px) {
+    .dashbase-plate-add-short {
+        display: none;
+    }
+
+    .dashbase-plate-modal .dashbase-plate-jump {
+        min-width: 0;
+        padding-inline: var(--dc-space-2);
+    }
+}
+
+@media (max-height: 500px) {
+    .dashbase-plate-modal {
+        padding: var(--dc-space-2) max(var(--dc-space-2), env(safe-area-inset-right)) var(--dc-space-2)
+            max(var(--dc-space-2), env(safe-area-inset-left));
+    }
+
+    .dashbase-plate-modal-card {
+        max-height: 100%;
+    }
+
+    .dashbase-plate-modal-head {
+        padding-block: var(--dc-space-2);
+    }
+
+    .dashbase-plate-editor-hint {
+        display: none;
+    }
+}
+
+@media (pointer: coarse), (max-width: 640px) {
+    .dashbase-plate-opener,
+    .dashbase-plate-modal .dc-btn,
+    .dashbase-plate-form input {
+        min-height: 44px;
+    }
+
+    .dashbase-plate-modal .icon-action {
+        width: 44px;
+        height: 44px;
+    }
 }
