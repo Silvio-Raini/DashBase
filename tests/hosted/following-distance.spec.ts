@@ -20,7 +20,8 @@ const SEGMENTS = [stretch(0, 2, 7), stretch(4, 5.5, 18)];
 const TOGGLE = "#player-video-analysis";
 const VEHICLE = '.analysis-layer[data-analysis="vehicles"] .analysis-box';
 const PLATE = ".plate-outline";
-const VEHICLE_COLOR = "rgb(34, 211, 238)";
+const PLATE_TOGGLE = "#player-plate-outlines";
+const VEHICLE_COLOR = "rgb(88, 86, 214)";
 const PLATE_COLOR = "rgb(245, 197, 24)";
 
 /** Boxes the detector finds in the fixture, held for the whole clip. */
@@ -202,7 +203,7 @@ test("a recording without an estimate shows nothing", async ({ page }) => {
     await expect(page.locator(TOGGLE)).toBeHidden();
 });
 
-test("the video analysis toggle outlines vehicles and plates together", async ({ page }) => {
+test("the video analysis and plate toggles outline vehicles and plates side by side", async ({ page }) => {
     await page.setViewportSize({ width: 1440, height: 900 });
     await mockAnalysis(page);
     await open(page, "de/library");
@@ -215,6 +216,7 @@ test("the video analysis toggle outlines vehicles and plates together", async ({
     await expect(page.locator(".analysis-box")).toHaveCount(0);
 
     await toggle.click();
+    await page.locator(PLATE_TOGGLE).click();
     await expectBothKinds(page);
     await page.mouse.move(700, 100);
     await shot(page, "video-analysis-desktop");
@@ -281,6 +283,8 @@ test.describe("phone", () => {
         const entry = page.locator("#player-overflow-menu").getByRole("button", { name: "Videoanalyse" });
         await expect(page.locator(TOGGLE)).toHaveAttribute("aria-pressed", "false");
         await entry.tap();
+        await page.locator("#player-overflow").tap();
+        await page.locator("#player-overflow-menu").getByRole("button", { name: "Kennzeichen hervorheben" }).tap();
         await expectBothKinds(page);
         await shot(page, "video-analysis-phone");
     });

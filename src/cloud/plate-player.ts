@@ -34,6 +34,7 @@ export interface PlatePlayer {
     assetIds: readonly string[];
     locate: (assetId: string, span: PlateSpan) => PlateLocation;
     cameraOf: (assetId: string) => Channel | null;
+    assetOf: (file: File) => string | null;
     playhead: () => PlatePlayhead | null;
     /** The moment one camera shows, or null when it shows none. */
     playheadOf: (channel: Channel) => PlatePlayhead | null;
@@ -87,6 +88,7 @@ export function createPlatePlayer(assets: readonly PlatePlayerAsset[]): PlatePla
                 masterFor: masterAfterShowing,
             });
         },
+        assetOf: (file) => assets.find((row) => belongsTo(row, file))?.id ?? null,
         cameraOf: (assetId) => {
             const asset = byId.get(assetId);
             if (!asset) return null;

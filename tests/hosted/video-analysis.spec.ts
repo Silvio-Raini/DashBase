@@ -1,0 +1,316 @@
+import path from "node:path";
+import type { Page } from "@playwright/test";
+import { expect, pausePlayback, presetLocalStorage, shot, test } from "../e2e/_fixtures.js";
+import { ASSET_ID, CLIP, type MockClipOptions, mockApi, waitForCloudPlayback } from "./_api.js";
+import { waitForVideo } from "./_plates.js";
+
+const VIDEO = path.join(CLIP, "../../following-distance/vehicle-ahead.mp4");
+const ROUTE = `**/api/assets/${ASSET_ID}/video-analysis`;
+const TOGGLE = "#player-video-analysis";
+const OPTIONS = "#player-video-analysis-options";
+const PANEL = "#player-video-analysis-panel";
+const CANVAS = ".analysis-canvas";
+const PLATES = "#player-plate-outlines";
+
+const ALL = "pedestrians:1 cyclists:1 vehicles:2 trafficSigns:1 trafficLights:1 lanes:2";
+const CAR = [0x58, 0x56, 0xd6];
+
+/** Everything for three seconds, then only the car. The car moves right at 40 px/s. */
+function analysis() {
+    const frames = Array.from({ length: 12 }, (_, i) => {
+        const t = i / 2;
+        const car = { id: "v1", type: "car", box: [300 + t * 40, 300, 120, 90], confidence: 0.9 };
+        if (t >= 3) return { t, vehicles: [car] };
+        return {
+            t,
+            pedestrians: [{ id: "p1", box: [80, 300, 30, 80], confidence: 0.9 }],
+            cyclists: [{ id: "c1", box: [160, 300, 50, 80], confidence: 0.9 }],
+            vehicles: [car, { id: "v2", type: "van", box: [600, 300, 120, 100], confidence: 0.9 }],
+            trafficSigns: [{ id: "s1", box: [800, 150, 40, 40], label: "speed_50", confidence: 0.9 }],
+            trafficLights: [{ id: "t1", box: [700, 100, 20, 50], state: "green", confidence: 0.9 }],
+            lanes: [
+                {
+                    id: "l1",
+                    direction: "same",
+                    style: "dashed",
+                    points: [
+                        [700, 530],
+                        [520, 420],
+                    ],
+                },
+                {
+                    id: "l2",
+                    direction: "opposite",
+                    style: "solid",
+                    points: [
+                        [100, 530],
+                        [400, 420],
+                    ],
+                },
+            ],
+        };
+    });
+    return { videoId: ASSET_ID, fps: 30, width: 960, height: 540, frames };
+}
+
+async function mockAnalysis(page: Page, options: MockClipOptions = {}): Promise<void> {
+    await mockApi(page, true, true, VIDEO, { durationSec: 6, ...options });
+    await page.route(ROUTE, (route) => route.fulfill({ json: analysis() }));
+}
+
+async function open(page: Page, route = "en/library"): Promise<void> {
+    await page.goto(`/${route}?assets=${ASSET_ID}`);
+    await waitForCloudPlayback(page);
+    await waitForVideo(page, "#player");
+    await pausePlayback(page);
+}
+
+async function seek(page: Page, time: number): Promise<void> {
+    await page.locator("#player").evaluate(async (video: HTMLVideoElement, at) => {
+        const done = new Promise((resolve) => video.addEventListener("seeked", resolve, { once: true }));
+        video.currentTime = at;
+        await done;
+    }, time);
+}
+
+/** Leftmost pixel of `color` on the canvas, in pixels of the 960-wide analysis frame. */
+function leftEdgeOf(page: Page, color: number[]): Promise<number | null> {
+    return page.locator(CANVAS).evaluate((canvas: HTMLCanvasElement, [r, g, b]) => {
+        const { data, width, height } = canvas.getContext("2d")!.getImageData(0, 0, canvas.width, canvas.height);
+        const shownW = Math.min(width, (height * 16) / 9);
+        let left = Number.POSITIVE_INFINITY;
+        for (let i = 0; i < data.length; i += 4) {
+            if (data[i + 3]! < 200) continue;
+            if (Math.abs(data[i]! - r!) + Math.abs(data[i + 1]! - g!) + Math.abs(data[i + 2]! - b!) > 12) continue;
+            left = Math.min(left, (i / 4) % width);
+        }
+        return Number.isFinite(left) ? Math.round(((left - (width - shownW) / 2) / shownW) * 960) : null;
+    }, color);
+}
+
+function paintedPixels(page: Page): Promise<number> {
+    return page.locator(CANVAS).evaluate((canvas: HTMLCanvasElement) => {
+        const { data } = canvas.getContext("2d")!.getImageData(0, 0, canvas.width, canvas.height);
+        let count = 0;
+        for (let i = 3; i < data.length; i += 4) if (data[i]! > 0) count += 1;
+        return count;
+    });
+}
+
+async function expectCarAt(page: Page, time: number): Promise<void> {
+    await expect
+        .poll(async () => Math.abs(((await leftEdgeOf(page, CAR)) ?? -1000) - (300 + time * 40)))
+        .toBeLessThan(6);
+}
+
+const option = (page: Page, name: string) => page.locator(`${PANEL} [data-option="${name}"]`);
+
+test.beforeEach(async ({ page }) => {
+    await presetLocalStorage(page);
+});
+
+test("the overlay is off at first and follows the playback time", async ({ page }) => {
+    await mockAnalysis(page);
+    await open(page);
+    await seek(page, 1);
+    await expect(page.locator(TOGGLE)).toHaveAttribute("aria-pressed", "false");
+    await expect(page.locator(OPTIONS)).toBeHidden();
+    expect(await paintedPixels(page)).toBe(0);
+
+    await page.locator(TOGGLE).click();
+    await expect(page.locator(CANVAS)).toHaveAttribute("data-drawn", ALL);
+    await expectCarAt(page, 1);
+    await seek(page, 1.25);
+    await expectCarAt(page, 1.25);
+    await seek(page, 4);
+    await expect(page.locator(CANVAS)).toHaveAttribute("data-drawn", "vehicles:1");
+    await expectCarAt(page, 4);
+
+    await seek(page, 2.2);
+    await expect(page.locator(CANVAS)).toHaveAttribute("data-drawn", ALL);
+    await page.locator("#player-play").click();
+    await expect(page.locator(CANVAS), "playback runs past the third second").toHaveAttribute(
+        "data-drawn",
+        "vehicles:1",
+    );
+
+    await page.locator(TOGGLE).click();
+    await expect(page.locator(CANVAS)).not.toHaveAttribute("data-drawn");
+    expect(await paintedPixels(page)).toBe(0);
+    await expect(page.locator(OPTIONS)).toBeHidden();
+});
+
+test("each category and vehicle type switches off on its own", async ({ page }) => {
+    await mockAnalysis(page);
+    await open(page);
+    await seek(page, 1);
+    await page.locator(TOGGLE).click();
+    await page.locator(OPTIONS).click();
+    await expect(page.getByRole("dialog", { name: "Video analysis options" })).toBeVisible();
+
+    await option(page, "vehicle-van").click();
+    await expect(page.locator(CANVAS)).toHaveAttribute("data-drawn", ALL.replace("vehicles:2", "vehicles:1"));
+    await option(page, "vehicle-van").click();
+
+    const toggles = [
+        "showPedestrians",
+        "showCyclists",
+        "showVehicles",
+        "showTrafficSigns",
+        "showTrafficLights",
+        "showLanes",
+    ];
+    const left = ALL.split(" ");
+    for (const name of toggles) {
+        await option(page, name).click();
+        await expect(option(page, name)).toHaveAttribute("aria-checked", "false");
+        left.shift();
+        await expect(page.locator(CANVAS)).toHaveAttribute("data-drawn", left.join(" "));
+    }
+    expect(await paintedPixels(page)).toBe(0);
+
+    await page.keyboard.press("Escape");
+    await expect(page.locator(PANEL)).toBeHidden();
+    await expect(page.locator(OPTIONS)).toBeFocused();
+
+    await open(page);
+    await seek(page, 1);
+    await page.locator(TOGGLE).click();
+    await expect(page.locator(CANVAS), "the choice survives a reload").toHaveAttribute("data-drawn", "");
+});
+
+test("a chosen color replaces the default until colors are reset", async ({ page }) => {
+    await mockAnalysis(page);
+    await open(page);
+    await seek(page, 4);
+    await page.locator(TOGGLE).click();
+    await page.locator(OPTIONS).click();
+    const input = page.getByLabel("Color: Cars");
+    await expect(input).toHaveValue("#5856d6");
+    await input.fill("#00ff00");
+    await expect.poll(() => leftEdgeOf(page, [0, 255, 0])).not.toBeNull();
+    expect(await leftEdgeOf(page, CAR)).toBeNull();
+    await page.getByRole("button", { name: "Reset colors" }).click();
+    await expectCarAt(page, 4);
+    await expect(input).toHaveValue("#5856d6");
+});
+
+test("plates keep their own toggle above the analysis, which replaces the distance boxes", async ({ page }) => {
+    await mockAnalysis(page);
+    await page.route(`**/api/assets/${ASSET_ID}/following-distance`, (route) =>
+        route.fulfill({
+            json: {
+                segments: [],
+                vehicles: [Array.from({ length: 12 }, (_, i) => [i / 2, 0.4, 0.5, 0.1, 0.1])],
+            },
+        }),
+    );
+    await page.route(`**/api/assets/${ASSET_ID}/plates`, (route) =>
+        route.fulfill({
+            json: {
+                width: 960,
+                height: 540,
+                readings: [
+                    {
+                        number: "B AB 1234",
+                        country: "DE",
+                        city: "Berlin",
+                        confidence: 0.9,
+                        startSec: 0,
+                        endSec: 6,
+                        box: { x: 380, y: 360, w: 30, h: 12 },
+                    },
+                ],
+            },
+        }),
+    );
+    await open(page);
+    await seek(page, 1);
+    await page.locator(TOGGLE).click();
+    await expect(page.locator(CANVAS)).toHaveAttribute("data-drawn", ALL);
+    await expect(page.locator(".plate-outline")).toHaveCount(0);
+    await expect(page.locator(".analysis-box")).toHaveCount(0);
+
+    await page.locator(PLATES).click();
+    await expect(page.locator(".plate-outline")).toHaveCount(1);
+    const z = (selector: string) =>
+        page
+            .locator(`.video-tile[data-channel="front"] ${selector}`)
+            .evaluate((node) => Number(getComputedStyle(node).zIndex));
+    expect(await z(".plate-outlines")).toBeGreaterThan(await z('[data-analysis="scene"]'));
+
+    await page.locator(OPTIONS).click();
+    await option(page, "showVehicles").click();
+    await expect(page.locator(CANVAS)).toHaveAttribute("data-drawn", ALL.replace("vehicles:2 ", ""));
+    await expect(page.locator(".analysis-box"), "no fallback boxes").toHaveCount(0);
+
+    await page.locator(TOGGLE).click();
+    await expect(page.locator(CANVAS)).not.toHaveAttribute("data-drawn");
+    await expect(page.locator(".plate-outline")).toHaveCount(1);
+});
+
+test("the overlay follows the saved cut and leaves the export preview", async ({ page }) => {
+    await mockAnalysis(page, { overlay: { trimStartSec: 4, trimEndSec: 6 } });
+    await open(page);
+    await page.locator(TOGGLE).click();
+    await expect(page.locator(CANVAS)).toHaveAttribute("data-drawn", "vehicles:1");
+    await page.locator("#player-export").click();
+    await expect(page.locator("body")).toHaveClass(/export-mode/);
+    await expect(page.locator(CANVAS)).not.toHaveAttribute("data-drawn");
+    await page.locator("#export-panel-close").click();
+    await expect(page.locator(CANVAS)).toHaveAttribute("data-drawn", "vehicles:1");
+});
+
+test.describe("when the analysis cannot be loaded", () => {
+    test.use({ tolerateConsole: [/Failed to load resource|video analysis unavailable/] });
+
+    test("playback goes on without it", async ({ page }) => {
+        await mockApi(page, true, true, VIDEO, { durationSec: 6 });
+        await page.route(ROUTE, (route) => route.fulfill({ status: 500, json: { error: "server_error" } }));
+        await open(page);
+        await seek(page, 1);
+        await page.locator("#player-play").click();
+        await expect
+            .poll(() => page.locator("#player").evaluate((video: HTMLVideoElement) => video.currentTime))
+            .toBeGreaterThan(1.5);
+        await expect(page.locator(TOGGLE)).toBeHidden();
+    });
+});
+
+test.describe("phone", () => {
+    test.use({ hasTouch: true, isMobile: true, viewport: { width: 390, height: 844 } });
+
+    test("the overflow menu opens the options", async ({ page }) => {
+        await mockAnalysis(page);
+        await open(page, "de/library");
+        await seek(page, 1);
+        const more = page.locator("#player-overflow");
+        const menu = page.locator("#player-overflow-menu");
+        await expect(page.locator(TOGGLE)).toHaveAttribute("data-overflow-hidden", "true");
+        await more.tap();
+        await menu.getByRole("button", { name: "Videoanalyse" }).tap();
+        await expect(page.locator(CANVAS)).toHaveAttribute("data-drawn", ALL);
+
+        await expect(page.locator("#player-video-analysis-options-wrap")).toHaveAttribute(
+            "data-overflow-hidden",
+            "true",
+        );
+        await more.tap();
+        await menu.getByRole("button", { name: "Optionen für die Videoanalyse" }).tap();
+        const panel = page.locator(PANEL);
+        await expect(panel).toBeVisible();
+        const box = (await panel.boundingBox())!;
+        expect(box.x).toBeGreaterThanOrEqual(0);
+        expect(box.x + box.width).toBeLessThanOrEqual(390);
+        expect(box.y).toBeGreaterThanOrEqual(0);
+        await shot(page, "video-analysis-options-phone");
+
+        await option(page, "showPedestrians").tap();
+        await expect(page.locator(CANVAS)).toHaveAttribute("data-drawn", ALL.replace("pedestrians:1 ", ""));
+        await option(page, "showLanes").tap();
+        await expect(page.locator(CANVAS)).toHaveAttribute(
+            "data-drawn",
+            "cyclists:1 vehicles:2 trafficSigns:1 trafficLights:1",
+        );
+    });
+});

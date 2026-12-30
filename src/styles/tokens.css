@@ -49,7 +49,21 @@
     --dc-green: #1fa463; /* ok, start-marker */
     --dc-blue: #1aa7ec; /* info, low-speed end of gradient */
     --dc-violet: #8b5cf6; /* event-recording spans on the timeline */
-    --dc-cyan: #22d3ee; /* vehicle boxes on footage, far from yellow and bright on asphalt */
+
+    /* ----- VIDEO ANALYSIS (boxes and lanes on footage) ----- */
+    --dc-scene-red: #ff3b30;
+    --dc-scene-orange: #ff9500;
+    --dc-scene-yellow: #ffcc00;
+    --dc-scene-green: #34c759;
+    --dc-scene-teal: #30b0c7;
+    --dc-scene-sky: #32ade6;
+    --dc-scene-blue: #007aff;
+    --dc-scene-indigo: #5856d6;
+    --dc-scene-purple: #af52de;
+    --dc-scene-pink: #ff2d55;
+    --dc-scene-gray: #8e8e93;
+    --dc-scene-silver: #c7c7cc;
+    --dc-scene-brown: #a2845e;
 
     /* ----- DRIVING DYNAMICS (lanes under the speed chart) -----
        A warm red/green pair of their own rather than --dc-red/--dc-green:
@@ -197,12 +211,40 @@
        inferred lanes above. */
     --event-brake: var(--dc-red);
 
-    /* Boxes of the video analysis, one color per kind (src/cloud/video-analysis.ts).
-       Footage looks the same in both themes; the dark halo keeps the edges
-       visible on bright frames. */
-    --analysis-plates: var(--dc-yellow);
-    --analysis-vehicles: var(--dc-cyan);
+    /* Outline around recognized plates on the video. Footage looks the same
+       in both themes; the dark halo keeps the yellow edge visible on bright frames. */
+    --plate-outline: var(--dc-yellow);
+    --plate-outline-halo: color-mix(in srgb, var(--dc-black) 45%, transparent);
+
+    /* Default colors of the video analysis, the same in both themes. The
+       names follow AnalysisColorKey in src/video-analysis/settings.ts.
+       Keep plain hex values: the color pickers and the canvas read them. */
+    --analysis-pedestrians: var(--dc-scene-red);
+    --analysis-cyclists: var(--dc-scene-orange);
+    --analysis-vehicles: var(--dc-scene-indigo);
+    --analysis-vehicle-car: var(--analysis-vehicles);
+    --analysis-vehicle-motorcycle: var(--dc-scene-pink);
+    --analysis-vehicle-truck: var(--dc-scene-gray);
+    --analysis-vehicle-tractor: var(--dc-scene-brown);
+    --analysis-vehicle-van: var(--dc-scene-sky);
+    --analysis-vehicle-bus: var(--dc-scene-teal);
+    --analysis-vehicle-other: var(--dc-scene-silver);
+    --analysis-traffic-signs: var(--dc-scene-blue);
+    --analysis-traffic-lights: var(--dc-scene-yellow);
+    --analysis-lane-same: var(--dc-scene-green);
+    --analysis-lane-opposite: var(--dc-scene-purple);
+    --analysis-light-red: var(--dc-scene-red);
+    --analysis-light-yellow: var(--dc-scene-yellow);
+    --analysis-light-green: var(--dc-scene-green);
     --analysis-halo: color-mix(in srgb, var(--dc-black) 45%, transparent);
+    --analysis-shade: var(--dc-black);
+    --analysis-label-text: var(--dc-bone);
+
+    /* Order of the layers over a camera's picture (src/cloud/video-layers.ts).
+       The small plate boxes stay on top. */
+    --video-layer-analysis: 1;
+    --video-layer-vehicles: 2;
+    --video-layer-plates: 10;
 
     /* Readout drawn over the footage, the same in both themes. */
     --video-readout-bg: color-mix(in srgb, var(--dc-black) 65%, transparent);

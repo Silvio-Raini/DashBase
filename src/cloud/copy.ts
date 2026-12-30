@@ -128,6 +128,7 @@ export type CloudKey =
     | "processingStepPlayback"
     | "processingStepPlates"
     | "processingStepDistance"
+    | "processingStepAnalysis"
     | "processingStateWaiting"
     | "processingStateRunning"
     | "processingStateRetrying"
@@ -235,6 +236,7 @@ export type CloudKey =
     | "restorePlate"
     | "plateCorrected"
     | "plateNumberRequired"
+    | "plateOutlines"
     | "editorPlatesLoading"
     | "editorPlatesFailed"
     | "emptyEditorPlatesHint"
@@ -327,6 +329,7 @@ const en: Record<CloudKey, string> = {
     processingStepPlayback: "Playback copy",
     processingStepPlates: "Plates",
     processingStepDistance: "Distance ahead",
+    processingStepAnalysis: "Video analysis",
     processingStateWaiting: "Waiting",
     processingStateRunning: "In progress…",
     processingStateRetrying: "Trying again",
@@ -518,6 +521,7 @@ const en: Record<CloudKey, string> = {
     restorePlate: "Use automatic reading",
     plateCorrected: "Corrected",
     plateNumberRequired: "Enter a plate number.",
+    plateOutlines: "Highlight plates",
     editorPlatesLoading: "Loading plates…",
     editorPlatesFailed: "Couldn't load the plates.",
     emptyEditorPlatesHint: "Add one by hand at the moment shown in the video.",
@@ -614,6 +618,7 @@ const de: Record<CloudKey, string> = {
     processingStepPlayback: "Wiedergabekopie",
     processingStepPlates: "Kennzeichen",
     processingStepDistance: "Abstand nach vorn",
+    processingStepAnalysis: "Videoanalyse",
     processingStateWaiting: "Wartet",
     processingStateRunning: "Läuft…",
     processingStateRetrying: "Neuer Versuch",
@@ -805,6 +810,7 @@ const de: Record<CloudKey, string> = {
     restorePlate: "Automatische Lesung verwenden",
     plateCorrected: "Korrigiert",
     plateNumberRequired: "Trage eine Kennzeichennummer ein.",
+    plateOutlines: "Kennzeichen hervorheben",
     editorPlatesLoading: "Kennzeichen werden geladen…",
     editorPlatesFailed: "Die Kennzeichen konnten nicht geladen werden.",
     emptyEditorPlatesHint: "Trage eines von Hand ein, an der Stelle, die das Video gerade zeigt.",

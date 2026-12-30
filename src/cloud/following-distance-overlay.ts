@@ -23,6 +23,8 @@ import {
 import { shownPlateTime } from "./plate-hit.js";
 import type { PlatePlayer } from "./plate-player.js";
 import { bindAnalysisBoxes } from "./video-analysis.js";
+import { analysisSettings } from "./video-analysis-settings.js";
+import { hasLoadedAnalysis } from "./video-analysis-store.js";
 import "./following-distance.css";
 
 const log = createLogger("following-distance");
@@ -93,6 +95,8 @@ function mountVehicles(player: PlatePlayer, byAsset: ReadonlyMap<string, Vehicle
                 const playhead = isTileShowing(tile) ? player.playheadOf("front") : null;
                 const tracks = playhead ? byAsset.get(playhead.assetId) : undefined;
                 if (!playhead || !tracks) return [];
+                // The full analysis draws these vehicles itself.
+                if (hasLoadedAnalysis(playhead.assetId) || !analysisSettings().showVehicles) return [];
                 const clock = playhead.video.currentTime;
                 const lag = clock - shownPlateTime(clock, videoPresentedFrame(playhead.video)?.mediaTime);
                 return vehiclesAt(tracks, Math.max(0, playhead.fileSec - lag));

@@ -47,9 +47,34 @@
     max-width: calc(100% - 12px);
 }
 
+.plate-outlines {
+    position: absolute;
+    inset: 0;
+    z-index: var(--video-layer-plates);
+    overflow: hidden;
+    pointer-events: none;
+}
+
+/* The line sits just outside the box and leaves the plate itself uncovered. */
+.plate-outline {
+    position: absolute;
+    outline: 2px solid var(--plate-outline);
+    box-shadow:
+        0 0 0 3px var(--plate-outline-halo),
+        inset 0 0 0 1px var(--plate-outline-halo);
+}
+
+/* Forced colors keep the shared pressed fill of .player-btn. */
+@media (forced-colors: none) {
+    #player-plate-outlines[aria-pressed="true"] {
+        background: color-mix(in srgb, var(--accent) 18%, transparent);
+        box-shadow: inset 0 0 0 1px var(--accent);
+    }
+}
+
 .plate-outline.is-marked {
     outline-width: 3px;
-    background: color-mix(in srgb, var(--analysis-color) 22%, transparent);
+    background: color-mix(in srgb, var(--plate-outline) 22%, transparent);
 }
 
 /* A long press opens the plate menu instead of the browser's own callout. */

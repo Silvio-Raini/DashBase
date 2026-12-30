@@ -40,16 +40,31 @@ export interface DetectedLight extends DetectedObject {
     state: LightState;
 }
 
-export interface DetectedLane {
-    /** Stays the same for one lane across frames. */
+/** Geometry shared by everything painted on the road. */
+export interface RoadGeometry {
+    /** Stays the same for one marking across frames. */
     id: string;
-    direction: LaneDirection;
     points: readonly AnalysisPoint[];
-    /** Marking of the line. Absent when unknown. */
-    style?: LaneStyle;
     /** A polyline when absent. */
     shape?: LaneShape;
+    /** Pattern of the line. Absent when unknown. */
+    style?: LaneStyle;
     confidence?: number;
+}
+
+export interface DetectedLane extends RoadGeometry {
+    direction: LaneDirection;
+}
+
+/**
+ * A road marking other than a lane. `kind` is open, so further kinds need no
+ * change to storage or validation. The overlay does not draw them.
+ */
+export interface RoadMarking extends RoadGeometry {
+    /** Lower-case identifier such as `stop_line`. */
+    kind: string;
+    /** Facts specific to the kind. */
+    attributes?: Record<string, string | number | boolean>;
 }
 
 export interface AnalysisFrame {
@@ -61,6 +76,7 @@ export interface AnalysisFrame {
     trafficSigns: readonly DetectedSign[];
     trafficLights: readonly DetectedLight[];
     lanes: readonly DetectedLane[];
+    roadMarkings?: readonly RoadMarking[];
 }
 
 export interface VideoAnalysis {

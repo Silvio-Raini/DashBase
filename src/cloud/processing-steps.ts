@@ -4,7 +4,7 @@ import { api } from "./api.js";
 import { ct, ctName } from "./copy.js";
 import { el, ICONS, lucide, setText } from "./elements.js";
 
-type ProcessingStep = "probe" | "poster" | "gps" | "playback" | "plates" | "distance";
+type ProcessingStep = "probe" | "poster" | "gps" | "playback" | "plates" | "distance" | "analysis";
 type StepState = "waiting" | "running" | "retrying" | "done" | "skipped" | "failed";
 
 interface StepView {
@@ -35,6 +35,7 @@ const STEP_LABELS = {
     playback: "processingStepPlayback",
     plates: "processingStepPlates",
     distance: "processingStepDistance",
+    analysis: "processingStepAnalysis",
 } as const;
 
 const STATE_LABELS = {

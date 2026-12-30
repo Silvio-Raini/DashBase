@@ -5,8 +5,8 @@ import type {
     AnalysisBox,
     AnalysisFrame,
     AnalysisPoint,
-    DetectedLane,
     DetectedObject,
+    RoadGeometry,
     VideoAnalysis,
 } from "./types.js";
 
@@ -66,7 +66,10 @@ export function frameAt(timeline: AnalysisTimeline, fileSec: number): AnalysisFr
         vehicles: mixObjects(before.vehicles, after.vehicles, share),
         trafficSigns: mixObjects(before.trafficSigns, after.trafficSigns, share),
         trafficLights: mixObjects(before.trafficLights, after.trafficLights, share),
-        lanes: mixLanes(before.lanes, after.lanes, share),
+        lanes: mixGeometry(before.lanes, after.lanes, share),
+        ...(before.roadMarkings || after.roadMarkings
+            ? { roadMarkings: mixGeometry(before.roadMarkings ?? [], after.roadMarkings ?? [], share) }
+            : {}),
     };
 }
 
@@ -78,7 +81,7 @@ function mixObjects<T extends DetectedObject>(before: readonly T[], after: reado
     });
 }
 
-function mixLanes(before: readonly DetectedLane[], after: readonly DetectedLane[], share: number): DetectedLane[] {
+function mixGeometry<T extends RoadGeometry>(before: readonly T[], after: readonly T[], share: number): T[] {
     return mix(before, after, share, (a, b, near) => {
         if (a.points.length !== b.points.length || a.shape !== b.shape) return near;
         const points = a.points.map(

@@ -1,20 +1,23 @@
 // The "Video analysis" toggle of the player. Every analysis kind registers
-// its overlay here; the toggle shows and hides them together.
+// its overlay here; the toggle shows and hides them together. Plate outlines
+// have a toggle of their own (plate-outlines.ts).
 
 import { createLogger } from "../log.js";
 import { subscribeExportState } from "../ui/export-state.js";
 import { state } from "../ui/state.js";
 import { type ContainGeometry, type PlateBox, tileBoxFromFrame } from "./plate-hit.js";
+import { mountVideoLayer } from "./video-layers.js";
 import "./video-analysis.css";
 
 const log = createLogger("video-analysis");
 
 /**
  * Color token of each analysis kind, defined in src/styles/tokens.css. A new
- * kind adds an entry here and calls `bindAnalysisBoxes`.
+ * kind adds an entry here, a stacking rule in video-analysis.css, and calls
+ * `addAnalysisOverlay` or `bindAnalysisBoxes`.
  */
 const ANALYSIS_COLORS = {
-    plates: "--analysis-plates",
+    scene: "--analysis-vehicles",
     vehicles: "--analysis-vehicles",
 } as const;
 
@@ -36,6 +39,7 @@ let isShown = false;
 let isWired = false;
 let frame = 0;
 const overlays = new Set<AnalysisOverlay>();
+const listeners = new Set<() => void>();
 
 function toggleButton(): HTMLButtonElement | null {
     return document.getElementById("player-video-analysis") as HTMLButtonElement | null;
@@ -43,6 +47,12 @@ function toggleButton(): HTMLButtonElement | null {
 
 export function isAnalysisShown(): boolean {
     return isShown;
+}
+
+/** Calls `listener` whenever the toggle is synced. */
+export function subscribeAnalysis(listener: () => void): () => void {
+    listeners.add(listener);
+    return () => listeners.delete(listener);
 }
 
 /** Adds an overlay to the toggle. Call `syncAnalysis` when its content arrives. */
@@ -69,11 +79,12 @@ export function addAnalysisOverlay(overlay: AnalysisOverlay): () => void {
 export function syncAnalysis(): void {
     const button = toggleButton();
     if (!button) return;
-    // The export preview crops the picture and never saves these overlays.
+    // The export preview crops the picture; the export paints its own copy.
     const isAvailable = !state.exportModeOpen && [...overlays].some((overlay) => overlay.hasContent());
     if (button.hidden === isAvailable) button.hidden = !isAvailable;
     button.setAttribute("aria-pressed", String(isOn));
     isShown = isOn && isAvailable;
+    for (const listener of listeners) listener();
     if (isShown) {
         draw();
         if (!frame) frame = requestAnimationFrame(tick);
@@ -112,10 +123,7 @@ export function createAnalysisLayer(tile: HTMLElement, kind: AnalysisKind, class
     layer.dataset.analysis = kind;
     layer.setAttribute("aria-hidden", "true");
     layer.style.setProperty("--analysis-color", `var(${ANALYSIS_COLORS[kind]})`);
-    // Right above the videos, so camera labels and handles stay on top. The
-    // small plate boxes stay above the larger boxes of other kinds.
-    const below = kind === "plates" ? "video, .analysis-layer" : "video";
-    [...tile.querySelectorAll(below)].at(-1)?.after(layer);
+    mountVideoLayer(tile, layer);
     return layer;
 }
 

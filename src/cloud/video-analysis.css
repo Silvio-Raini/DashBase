@@ -3,6 +3,11 @@
     inset: 0;
     overflow: hidden;
     pointer-events: none;
+    z-index: var(--video-layer-analysis);
+}
+
+.analysis-layer[data-analysis="vehicles"] {
+    z-index: var(--video-layer-vehicles);
 }
 
 /* The line sits just outside the box and leaves its content uncovered.
@@ -20,5 +25,106 @@
     #player-video-analysis[aria-pressed="true"] {
         background: color-mix(in srgb, var(--accent) 18%, transparent);
         box-shadow: inset 0 0 0 1px var(--accent);
+    }
+}
+
+.analysis-canvas {
+    display: block;
+    width: 100%;
+    height: 100%;
+}
+
+#player-video-analysis-options-wrap[hidden] {
+    display: none;
+}
+
+#player-video-analysis-options[aria-expanded="true"] {
+    background: color-mix(in srgb, var(--accent) 16%, var(--bg-elev));
+    color: var(--accent-ink);
+}
+
+.view-menu-popover.analysis-panel {
+    width: 300px;
+    gap: 0;
+}
+
+.analysis-panel.is-below {
+    top: 100%;
+    bottom: auto;
+    margin: var(--dc-space-1) 0 0;
+}
+
+.analysis-panel > * {
+    flex-shrink: 0;
+}
+
+.analysis-panel__row {
+    display: flex;
+    align-items: center;
+    gap: var(--dc-space-1);
+    padding-right: var(--dc-space-2);
+}
+
+.analysis-panel__row .view-menu-row {
+    flex: 1 1 auto;
+    min-width: 0;
+    min-height: 34px;
+    padding-block: var(--dc-space-1);
+}
+
+.analysis-panel__row.is-empty .view-menu-row__label {
+    color: var(--fg-dim);
+}
+
+.analysis-panel__note {
+    flex: 0 0 auto;
+    color: var(--fg-dim);
+    font: var(--dc-text-xs) / 1.3 var(--dc-font-ui);
+}
+
+.analysis-panel__group {
+    padding-left: var(--dc-space-5);
+}
+
+.analysis-panel__group[hidden] {
+    display: none;
+}
+
+.analysis-panel__lane {
+    min-height: 34px;
+    padding-left: var(--dc-space-2);
+}
+
+.analysis-panel__color {
+    flex: 0 0 auto;
+    width: 32px;
+    height: 26px;
+    padding: 2px;
+    border: 1px solid var(--border);
+    border-radius: var(--dc-radius-sm);
+    background: var(--bg-elev);
+    cursor: pointer;
+}
+
+.analysis-panel__color:focus-visible {
+    outline: 2px solid var(--accent-ink);
+    outline-offset: 1px;
+}
+
+.analysis-panel__reset {
+    margin-top: var(--dc-space-1);
+    border-top: 1px solid var(--border);
+    border-radius: 0;
+}
+
+@media (pointer: coarse) {
+    .analysis-panel__row .view-menu-row,
+    .analysis-panel__lane {
+        min-height: 44px;
+    }
+
+    .analysis-panel__color {
+        width: 44px;
+        height: 36px;
     }
 }
