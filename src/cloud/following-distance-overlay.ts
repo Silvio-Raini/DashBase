@@ -1,14 +1,13 @@
-// Shows the estimated distance to the vehicle ahead on the front camera, as a
-// line to that vehicle, and adds the recognized vehicles to the video analysis.
+// Adds what the server found on the front camera to the video analysis: the
+// recognized vehicles and the estimated distance to the vehicle ahead, drawn
+// as a line to that vehicle.
 
 import { t } from "../i18n/index.js";
 import { createLogger } from "../log.js";
 import type { Channel } from "../parsers/types.js";
 import { channelTileFor } from "../ui/dom.js";
-import { subscribeExportState } from "../ui/export-state.js";
 import { formatNumber } from "../ui/format.js";
 import { videoPresentedFrame } from "../ui/player-frame-time.js";
-import { state } from "../ui/state.js";
 import { api } from "./api.js";
 import { editorTileGeometry, isTileShowing } from "./editor-tile-view.js";
 import { el, setText } from "./elements.js";
@@ -26,7 +25,7 @@ import {
 } from "./following-distance.js";
 import { type ContainGeometry, shownPlateTime, tileBoxFromFrame } from "./plate-hit.js";
 import type { PlatePlayer, PlatePlayhead } from "./plate-player.js";
-import { bindAnalysisBoxes, createLayerAboveBoxes } from "./video-analysis.js";
+import { addAnalysisOverlay, bindAnalysisBoxes, createLayerAboveBoxes } from "./video-analysis.js";
 import "./following-distance.css";
 
 const log = createLogger("following-distance");
@@ -145,19 +144,22 @@ function mount(player: PlatePlayer, channel: Channel, byAsset: ReadonlyMap<strin
 
     let shown: number | null = null;
     let drawn = "";
-    let frame = 0;
     let isBroken = false;
+    const hide = (): void => {
+        if (!layer.hidden) layer.hidden = true;
+        shown = null;
+    };
     const render = (): void => {
         const reading = currentDistance(player, channel, tile, byAsset);
         const geometry = reading ? editorTileGeometry(channel, 1, 1) : null;
         const from = geometry && pointIn(geometry, 0.5, 1);
         const to = geometry && reading ? pointIn(geometry, reading.x, reading.y) : null;
-        const isHidden = !reading || !geometry || !from || !to;
-        if (layer.hidden !== isHidden) layer.hidden = isHidden;
-        if (isHidden) {
-            shown = null;
+        if (!reading || !geometry || !from || !to) {
+            hide();
             return;
         }
+        // Shown before the badge is measured below.
+        if (layer.hidden) layer.hidden = false;
         const meters = roundedDistance(reading.meters, shown);
         if (meters !== shown) {
             shown = meters;
@@ -174,28 +176,19 @@ function mount(player: PlatePlayer, channel: Channel, byAsset: ReadonlyMap<strin
         const at = distanceLabelAt(from, to, size, { w: geometry.tileW, h: geometry.tileH });
         badge.style.transform = `translate(${at.x.toFixed(1)}px, ${at.y.toFixed(1)}px)`;
     };
-    const update = (): void => {
+    const draw = (): void => {
         if (isBroken) return;
         try {
             render();
         } catch (err) {
             isBroken = true;
-            layer.hidden = true;
-            cancelAnimationFrame(frame);
+            hide();
             log.warn("following distance stopped", { err: err instanceof Error ? err.message : "error" });
         }
     };
-    // Zoom, pan, layout and playback time change through many paths; one
-    // check per frame keeps the line on the vehicle.
-    const tick = (): void => {
-        frame = requestAnimationFrame(tick);
-        update();
-    };
-    const stopExport = subscribeExportState(update);
-    tick();
+    const remove = addAnalysisOverlay({ kind: "vehicles", hasContent: () => true, draw, hide });
     return () => {
-        cancelAnimationFrame(frame);
-        stopExport();
+        remove();
         layer.remove();
     };
 }
@@ -215,8 +208,7 @@ function currentDistance(
     tile: HTMLElement,
     byAsset: ReadonlyMap<string, DistanceSegment[]>,
 ): DistanceReading | null {
-    // The export preview shows what the saved file will contain.
-    if (state.exportModeOpen || !isTileShowing(tile) || tile.dataset.role === "thumb") return null;
+    if (!isTileShowing(tile) || tile.dataset.role === "thumb") return null;
     const playhead = player.playheadOf(channel);
     const segments = playhead ? byAsset.get(playhead.assetId) : undefined;
     return playhead && segments ? distanceAt(segments, shownSec(playhead)) : null;
