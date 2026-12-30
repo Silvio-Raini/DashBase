@@ -1,6 +1,8 @@
 import postgres from "postgres";
 import type { VehicleAnalysis } from "../following-distance/estimate.js";
 import { readSegments, readVehicles } from "../following-distance/segments.js";
+import type { AnalysisOrigin, StoredAnalysis } from "../video-analysis/types.js";
+import { checkAnalysis, compactFrames } from "../video-analysis/validate.js";
 import { pickRegion, storedDetails } from "../plates/details.js";
 import { correctVehicle, manualRow, planReread, vehicleSightings } from "../plates/rows.js";
 import { suppressionOf } from "../plates/suppress.js";
@@ -1034,9 +1036,9 @@ class PostgresStore implements Store {
                 LEFT JOIN media_assets a ON a.id = j.asset_id AND a.status = 'processing'
                 WHERE j.status = 'queued' AND j.run_after <= ${now}
                 ORDER BY
-                    CASE WHEN j.kind NOT IN ('plates', 'playback', 'distance', 'overlay-gps') THEN 0 WHEN a.id IS NOT NULL THEN 1 ELSE 2 END,
-                    CASE WHEN j.kind IN ('plates', 'playback', 'distance', 'overlay-gps') THEN a.created_at END,
-                    CASE j.kind WHEN 'distance' THEN 2 WHEN 'plates' THEN 1 ELSE 0 END,
+                    CASE WHEN j.kind NOT IN ('plates', 'playback', 'distance', 'analysis', 'overlay-gps') THEN 0 WHEN a.id IS NOT NULL THEN 1 ELSE 2 END,
+                    CASE WHEN j.kind IN ('plates', 'playback', 'distance', 'analysis', 'overlay-gps') THEN a.created_at END,
+                    CASE j.kind WHEN 'analysis' THEN 3 WHEN 'distance' THEN 2 WHEN 'plates' THEN 1 ELSE 0 END,
                     j.run_after
                 FOR UPDATE OF j SKIP LOCKED
                 LIMIT 1
@@ -1391,6 +1393,54 @@ class PostgresStore implements Store {
             WHERE a.deleted_at IS NULL AND a.status = 'ready' AND a.content_type LIKE 'video/%'
               AND a.kind = 'original'
               AND NOT EXISTS (SELECT 1 FROM following_distances d WHERE d.asset_id = a.id AND d.version >= ${version})
+            ORDER BY a.created_at`;
+        return rows.map(assetOf);
+    }
+
+    async putVideoAnalysis(userId: string, assetId: string, stored: StoredAnalysis, at: string) {
+        const { analysis, origin, version } = stored;
+        const rows = await this.sql`
+            INSERT INTO video_analyses (asset_id, user_id, origin, version, fps, width, height, frames, updated_at)
+            SELECT a.id, a.user_id, ${origin}::text, ${version}::smallint, ${analysis.fps}::double precision,
+                ${analysis.width}::integer, ${analysis.height}::integer,
+                ${this.sql.json(asJson(compactFrames(analysis.frames)))}::jsonb, ${at}::timestamptz
+            FROM media_assets a WHERE a.id = ${assetId} AND a.user_id = ${userId} AND a.deleted_at IS NULL
+            ON CONFLICT (asset_id) DO UPDATE SET origin = EXCLUDED.origin, version = EXCLUDED.version,
+                fps = EXCLUDED.fps, width = EXCLUDED.width, height = EXCLUDED.height,
+                frames = EXCLUDED.frames, updated_at = EXCLUDED.updated_at
+            WHERE EXCLUDED.origin = 'import' OR video_analyses.origin = 'auto'
+            RETURNING asset_id`;
+        return rows.length > 0;
+    }
+
+    async videoAnalysis(userId: string, assetId: string): Promise<StoredAnalysis | null> {
+        const rows = await this.sql<
+            { origin: AnalysisOrigin; version: number; fps: number; width: number; height: number; frames: unknown }[]
+        >`
+            SELECT v.origin, v.version, v.fps, v.width, v.height, v.frames FROM video_analyses v
+            JOIN media_assets a ON a.id = v.asset_id
+            WHERE v.user_id = ${userId} AND v.asset_id = ${assetId} AND a.deleted_at IS NULL`;
+        const row = rows[0];
+        if (!row) return null;
+        const checked = checkAnalysis(row, assetId);
+        if (!checked.isValid) throw new Error("stored video analysis is invalid");
+        return { analysis: checked.analysis, origin: row.origin, version: row.version };
+    }
+
+    async deleteVideoAnalysis(userId: string, assetId: string) {
+        const rows = await this.sql`
+            DELETE FROM video_analyses WHERE user_id = ${userId} AND asset_id = ${assetId} RETURNING asset_id`;
+        return rows.length > 0;
+    }
+
+    async listVideosNeedingAnalysis(version: number) {
+        const rows = await this.sql<Record<string, unknown>[]>`
+            SELECT ${this.sql.unsafe(ASSET)} FROM media_assets a
+            WHERE a.deleted_at IS NULL AND a.status = 'ready' AND a.content_type LIKE 'video/%'
+              AND a.kind = 'original'
+              AND NOT EXISTS (
+                SELECT 1 FROM video_analyses v
+                WHERE v.asset_id = a.id AND (v.origin = 'import' OR v.version >= ${version}))
             ORDER BY a.created_at`;
         return rows.map(assetOf);
     }

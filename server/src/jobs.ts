@@ -33,6 +33,7 @@ import {
 import { channelFromFilename, recordingTimeFromFilename } from "./recorded-at.js";
 import { readRenderPayload } from "./render.js";
 import type { AssetRow, GpsPoint, JobRow, ProcessingSteps, ProcessingStepState } from "./store/types.js";
+import { ANALYSIS_JOB, analysisJob, enqueueAnalysis } from "./video-analysis/job.js";
 import { renderBlurredRange, streamCopyRange } from "./trim.js";
 
 /** Refresh interval for a running job lock. Shorter than the stale-job window. */
@@ -73,6 +74,7 @@ export async function runDueJobs(deps: Deps, limit = 2): Promise<number> {
             else if (job.kind === PLAYBACK_JOB) await playbackJob(deps, job);
             else if (job.kind === PLATES_JOB) await platesJob(deps, job);
             else if (job.kind === DISTANCE_JOB) outcome = await distanceJob(deps, job);
+            else if (job.kind === ANALYSIS_JOB) outcome = await analysisJob(deps, job);
             else if (job.kind === GPS_JOB) outcome = await gpsJob(deps, job);
             else if (job.kind === OVERLAY_GPS_JOB) outcome = await overlayGpsJob(deps, job, fileGps(deps));
             else await processJob(deps, job.assetId);
@@ -86,13 +88,16 @@ export async function runDueJobs(deps: Deps, limit = 2): Promise<number> {
             const isFinal = job.attempts >= job.maxAttempts;
             const target = await deps.store.getAssetById(job.assetId);
             if (step) {
-                // GPS, playback, plate and distance reads leave the original in place.
+                // GPS, playback, plate, distance and analysis reads leave the original in place.
                 if (target && isHeldForProcessing(target)) {
                     await markStep(deps, job.assetId, step, isFinal ? failedState(job.kind) : "retrying");
                 }
                 if (job.kind === GPS_JOB && isFinal) console.error("gps extraction failed", job.assetId, message);
                 if (job.kind === DISTANCE_JOB && isFinal) {
                     console.error("distance estimate failed", job.assetId, message);
+                }
+                if (job.kind === ANALYSIS_JOB && isFinal) {
+                    console.error("video analysis failed", job.assetId, message);
                 }
             } else if (isFinal && target && isHeldCheck(job, target)) {
                 await markCheckFailed(deps, job.assetId, message.slice(0, 500));
@@ -174,6 +179,9 @@ async function queueFollowUps(deps: Deps, asset: AssetRow, hasTools: boolean): P
     }
     if (!isSettled(steps.distance)) {
         if (!hasTools || !(await enqueueDistance(deps, asset))) skipped.distance = "skipped";
+    }
+    if (!isSettled(steps.analysis)) {
+        if (!hasTools || !(await enqueueAnalysis(deps, asset))) skipped.analysis = "skipped";
     }
     if (Object.keys(skipped).length > 0) await deps.store.setProcessingSteps(asset.id, skipped, "merge");
 }

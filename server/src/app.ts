@@ -8,6 +8,7 @@ import { registerFollowingDistance } from "./routes/following-distance.js";
 import { registerLibrary } from "./routes/library.js";
 import { registerPlates } from "./routes/plates.js";
 import { registerPublicGallery } from "./routes/public-gallery.js";
+import { registerVideoAnalysis } from "./routes/video-analysis.js";
 import { registerOwnerShares, registerPublicShares } from "./routes/shares.js";
 
 export function createApp(deps: Deps): Hono {
@@ -66,6 +67,7 @@ export function createApp(deps: Deps): Hono {
     registerLibrary(app, deps);
     registerPlates(app, deps);
     registerFollowingDistance(app, deps);
+    registerVideoAnalysis(app, deps);
     registerOwnerShares(app, deps);
     return app;
 }

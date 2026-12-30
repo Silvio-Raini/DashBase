@@ -19,6 +19,7 @@ import { assertPlateReaderFiles } from "./plates/read.js";
 import { createPostgresStore } from "./store/postgres.js";
 import { createFsStorage } from "./storage/fs.js";
 import { mountStaticSite } from "./static-site.js";
+import { backfillAnalysis } from "./video-analysis/job.js";
 import { createStoragePathConfig, defaultStoragePath, OBJECT_STORAGE_PATH_KEY } from "./storage-path.js";
 
 async function main(): Promise<void> {
@@ -133,6 +134,9 @@ async function main(): Promise<void> {
             .catch((err: unknown) => {
                 console.error("distance backfill failed", err instanceof Error ? err.message : "error");
             });
+        void backfillAnalysis(deps).catch((err: unknown) => {
+            console.error("video analysis backfill failed", err instanceof Error ? err.message : "error");
+        });
         // One tick at a time: overlapping ticks would stack ffmpeg encodes on the host.
         let working = false;
         setInterval(() => {
