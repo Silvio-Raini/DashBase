@@ -71,7 +71,7 @@ export function buildSummary(input: SummaryInput): Summary {
         withGps,
         playlists: input.playlists,
         routePlaces: rankRoutePlaces({ assets: own, tracks: input.tracks }),
-        platePlaces: rankPlatePlaces(input.plateReadings),
+        platePlaces: rankPlatePlaces({ assets: own, readings: input.plateReadings }),
     };
 }
 

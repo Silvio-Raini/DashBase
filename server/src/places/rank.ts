@@ -1,6 +1,6 @@
-import { collapseCaptureGroups } from "../capture-groups.js";
+import { captureGroups, collapseCaptureGroups } from "../capture-groups.js";
 import { isLibraryAsset } from "../library-entry.js";
-import { groupPlates } from "../plates/catalog.js";
+import { groupPlates, type PlateGroup, plateKey } from "../plates/catalog.js";
 import { storedRegion } from "../plates/details.js";
 import type { PlateReadingRow } from "../plates/types.js";
 import type { AssetRow, GpsPoint } from "../store/types.js";
@@ -30,6 +30,12 @@ export interface PlaceRanking {
 export interface RoutePlaceInput {
     assets: AssetRow[];
     tracks: ReadonlyMap<string, GpsPoint[]>;
+}
+
+export interface PlatePlaceInput {
+    /** Assets the readings belong to, with the other cameras of their captures. */
+    assets: readonly AssetRow[];
+    readings: readonly PlateReadingRow[];
 }
 
 /**
@@ -68,26 +74,54 @@ export function rankRoutePlaces(input: RoutePlaceInput): PlaceRanking {
 }
 
 /**
- * Rankings of recognized plate origins. Each distinct plate counts once.
- * The dataset region wins over the stored city. The ranking stores places
- * and countries only, never a plate number.
+ * Rankings of recognized plate origins. Each capture group counts once per
+ * city or country, however many of its plates come from there. The dataset
+ * region wins over the stored city. The ranking stores places and countries
+ * only, never a plate number.
  */
-export function rankPlatePlaces(readings: readonly PlateReadingRow[]): PlaceRanking {
+export function rankPlatePlaces(input: PlatePlaceInput): PlaceRanking {
+    if (input.readings.length === 0) return emptyPlaceRanking();
     const cities = new Map<string, RankedCity>();
     const countries = new Map<string, RankedCountry>();
-    for (const plate of groupPlates(readings)) {
+
+    const captureOf = new Map<string, string>();
+    const assets = input.assets.filter((row) => !row.deletedAt);
+    for (const group of captureGroups(assets)) {
+        for (const member of group.members) captureOf.set(member.id, group.key);
+    }
+    const capturesByPlate = new Map<string, Set<string>>();
+    for (const reading of input.readings) {
+        const key = plateKey(reading.country, reading.number);
+        const captures = capturesByPlate.get(key) ?? new Set<string>();
+        captures.add(captureOf.get(reading.assetId) ?? `id:${reading.assetId}`);
+        capturesByPlate.set(key, captures);
+    }
+
+    const seenCities = new Set<string>();
+    const seenCountries = new Set<string>();
+    // Grouping across all readings gives one plate the same origin in every capture.
+    for (const plate of groupPlates(input.readings)) {
         const country = plate.countryCode ?? plate.country;
-        if (country) bumpCountry(countries, country);
-        const region = storedRegion(plate);
-        if (region) {
-            bumpCity(cities, { name: region.regionName.en, nameDe: region.regionName.de, country });
-            continue;
+        const city = plateCity(plate, country);
+        for (const capture of capturesByPlate.get(plate.key) ?? []) {
+            if (country && isFirst(seenCountries, `${capture}\n${country}`)) bumpCountry(countries, country);
+            if (city && isFirst(seenCities, `${capture}\n${cityKey(city.name, city.country)}`)) bumpCity(cities, city);
         }
-        const city = (plate.regionName ?? plate.city)?.trim();
-        if (!city) continue;
-        bumpCity(cities, { name: city, nameDe: city, country });
     }
     return { cities: topCities(cities), countries: topCountries(countries) };
+}
+
+function plateCity(plate: PlateGroup, country: string | null): Omit<RankedCity, "count"> | null {
+    const region = storedRegion(plate);
+    if (region) return { name: region.regionName.en, nameDe: region.regionName.de, country };
+    const city = (plate.regionName ?? plate.city)?.trim();
+    return city ? { name: city, nameDe: city, country } : null;
+}
+
+function isFirst(seen: Set<string>, key: string): boolean {
+    if (seen.has(key)) return false;
+    seen.add(key);
+    return true;
 }
 
 export function emptyPlaceRanking(): PlaceRanking {
