@@ -6,6 +6,8 @@ All rights reserved.
 
 The MMDetection maintainers name Apache 2.0 for RTMDet:
 https://github.com/open-mmlab/mmdetection/issues/10557#issuecomment-1612364307
+An author of RTMDet says the same about deploying the model:
+https://github.com/open-mmlab/mmdetection/discussions/10006
 Asked whether a pretrained RTMDet checkpoint from the same model zoo is under
 Apache 2.0, including ONNX export, a maintainer agreed:
 https://github.com/open-mmlab/mmdetection/issues/11484#issuecomment-6407704720
