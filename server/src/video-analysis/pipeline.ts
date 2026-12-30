@@ -1,7 +1,9 @@
+import { CAR_WIDTH_M, HEAVY_WIDTH_M } from "../following-distance/calibration.js";
 import { iouOf } from "../plates/geometry.js";
 import type { AnalyzerInput, VideoAnalyzer } from "./analyzer.js";
 import { decodeFrames, probeFrameRate } from "./decode.js";
 import { type Detection, sortScene } from "./detect.js";
+import { type AreaOutline, areaPoints, outlineOf, steadyOutlines } from "./drivable-area.js";
 import { hasMoved, smoothMotion, thumbnail } from "./ego-motion.js";
 import { overlapArea, type Rect, type RgbImage } from "./image.js";
 import { type MovingVehicle, type RoadSample, trackLanes } from "./lane-tracks.js";
@@ -19,21 +21,23 @@ import {
     type VehicleType,
     type VideoAnalysis,
 } from "./types.js";
+import { plausibleType } from "./vehicle-type.js";
 
 const SAMPLE_FPS = 2;
 const MIN_SAMPLE_FPS = 1;
 /** Longer recordings are sampled less often, and only up to this many frames. */
 const MAX_SAMPLES = 1200;
-/** Signs, lights and lanes are looked for in every n-th sample. */
-const SIGN_EVERY = 1;
-const ROAD_EVERY = 1;
+/** The sign detector is the costliest model; once a second is enough for things that stand still. */
+const SIGN_FPS = 1;
 /** Longer side of the frames the pipeline works on. */
 const WORK_SIDE = 1280;
 const CROPS_PER_TRACK = 3;
 /** Upper bound of objects per recording that get a second look. */
 const MAX_JUDGED = 300;
-const MAX_LIGHTS = 6;
+const PRUNE_EVERY = 50;
+const MAX_LIGHTS = 4;
 const MAX_ITEMS = 60;
+const BURNED_IN_SEC = 10;
 
 interface Rules {
     minSightings: number;
@@ -44,8 +48,8 @@ interface Rules {
 
 const VEHICLE_RULES: Rules = { minSightings: 2, minMedian: 0.4, sureAlone: 0.7 };
 const PERSON_RULES: Rules = { minSightings: 2, minMedian: 0.4, sureAlone: 0.7 };
-const SIGN_RULES: Rules = { minSightings: 2, minMedian: 0.5, sureAlone: 0.8 };
-const LIGHT_RULES: Rules = { minSightings: 2, minMedian: 0.45, sureAlone: 0.8 };
+const SIGN_RULES: Rules = { minSightings: 2, minMedian: 0.5, sureAlone: 0.7 };
+const LIGHT_RULES: Rules = { minSightings: 2, minMedian: 0.45, sureAlone: 0.7 };
 
 interface Seen extends Detection {
     isStop?: boolean;
@@ -79,11 +83,31 @@ export async function analyzeFrames(
     rate: number,
     see: Perception,
 ): Promise<Omit<VideoAnalysis, "videoId" | "fps">> {
-    const vehicles = new Tracker<Seen>({ maxShift: 1.2, minReach: 40, maxGrowth: 2.2, maxMissed: 2 });
-    const people = new Tracker<Seen>({ maxShift: 1.5, minReach: 50, maxGrowth: 2, maxMissed: 2 });
-    const signs = new Tracker<Seen>({ maxShift: 4, minReach: 100, maxGrowth: 2.2, maxMissed: 1 });
-    const lights = new Tracker<Seen>({ maxShift: 3, minReach: 80, maxGrowth: 2, maxMissed: 1 });
+    const signEvery = Math.max(1, Math.round(rate / SIGN_FPS));
+    // Ahead, things mostly come closer; behind the car they move away.
+    const sizes = (fast: number, slow: number) =>
+        input.facing === "front" ? { maxGrowth: fast, maxShrink: slow } : { maxGrowth: slow, maxShrink: fast };
+    const work = workingSize(input.width, input.height);
+    const side = Math.max(work.width, work.height);
+    const vehicles = new Tracker<Seen>({
+        maxShift: 1.2,
+        minReach: side * 0.03,
+        ...sizes(2.5, 1.5),
+        maxDrift: 1.4,
+        maxMissed: 2,
+    });
+    const people = new Tracker<Seen>({
+        maxShift: 1.5,
+        minReach: side * 0.04,
+        ...sizes(2, 1.6),
+        maxDrift: 1.4,
+        maxMissed: 2,
+    });
+    const fixed = { maxShift: 5, minReach: side * 0.12, maxReach: side * 0.25, maxReshape: 1.8, maxDrift: 1.6 };
+    const signs = new Tracker<Seen>({ ...fixed, ...sizes(3, 1.6), maxMissed: 1 });
+    const lights = new Tracker<Seen>({ ...fixed, ...sizes(3, 1.6), maxMissed: 1 });
     const road: RoadSample[] = [];
+    const outlines: (AreaOutline | null)[] = [];
     const motion: boolean[] = [];
     let previous: Float32Array | null = null;
     let size = { width: 1, height: 1 };
@@ -108,17 +132,18 @@ export async function analyzeFrames(
         previous = small;
 
         const cars = moving.filter((d) => d.kind !== "person" && d.kind !== "cyclist");
-        keepCrops(vehicles.add(index, cars), cars, index, image, see.vehicleType, (d) => d.kind !== "motorcycle");
+        keepCrops(vehicles.add(index, cars), cars, index, image, see.vehicleType);
+        if (index % PRUNE_EVERY === PRUNE_EVERY - 1) pruneCrops(vehicles.tracks, VEHICLE_RULES);
         people.add(
             index,
             moving.filter((d) => d.kind === "person" || d.kind === "cyclist"),
         );
 
-        if (index % SIGN_EVERY === 0) {
-            const step = index / SIGN_EVERY;
-            const found = mergeSignals(await see.signs(image), scene, cars);
+        if (index % signEvery === 0) {
+            const step = index / signEvery;
+            const found = mergeSignals(await see.signs(image), scene, cars, image);
             const signBoxes = found.filter((d) => d.kind === "sign");
-            keepCrops(signs.add(step, signBoxes), signBoxes, step, image, see.signLabel, () => true);
+            signs.add(step, signBoxes);
             const lightBoxes = found.filter((d) => d.kind === "light").sort((a, b) => b.w * b.h - a.w * a.h);
             for (const [i, light] of lightBoxes.entries()) {
                 light.state = i < MAX_LIGHTS ? await see.lightState(image, light) : "unknown";
@@ -126,9 +151,9 @@ export async function analyzeFrames(
             lights.add(step, lightBoxes);
         }
 
-        if (index % ROAD_EVERY === 0) {
-            road.push({ index, scene: compactScene(readRoadScene(await see.road(image), image, moving)) });
-        }
+        const masks = await see.road(image);
+        road.push({ index, scene: compactScene(readRoadScene(masks, image, moving)) });
+        outlines.push(outlineOf(masks));
     }
 
     const frames = Array.from({ length: count }, (_, i) => emptyFrame(Math.round((i / rate) * 1000) / 1000));
@@ -145,12 +170,32 @@ export async function analyzeFrames(
 
     const keptVehicles = kept(vehicles.tracks, VEHICLE_RULES);
     const judged = largest(keptVehicles);
+    const traffic: MovingVehicle[] = [];
     for (const [n, track] of keptVehicles.entries()) {
-        let type: VehicleType = VEHICLE_TYPES.find((known) => known === majority(track)) ?? "other";
-        if (see.vehicleType && judged.has(track)) type = (await see.vehicleType.judge(cropsOf(track), type)) ?? type;
+        const detected: VehicleType = VEHICLE_TYPES.find((known) => known === majority(track)) ?? "other";
+        const closer =
+            see.vehicleType && judged.has(track) ? await see.vehicleType.judge(cropsOf(track), detected) : null;
+        const type =
+            closer ??
+            plausibleType(
+                detected,
+                track.sightings.map(({ box }) => box),
+                size.width,
+            );
         for (const { index, box } of filledSightings(track)) {
             place(frames[index]!.vehicles, { ...objectOf(`v${n + 1}`, box), type });
         }
+        if (type === "motorcycle") continue;
+        traffic.push({
+            scale: type === "truck" || type === "bus" ? HEAVY_WIDTH_M / CAR_WIDTH_M : 1,
+            samples: track.sightings.map(({ index, box }) => ({
+                index,
+                x: (box.x + box.w / 2) / size.width,
+                bottom: (box.y + box.h) / size.height,
+                w: box.w / size.width,
+                h: box.h / size.width,
+            })),
+        });
     }
 
     let walkers = 0;
@@ -164,37 +209,28 @@ export async function analyzeFrames(
         }
     }
 
-    const keptSigns = kept(signs.tracks, SIGN_RULES);
-    const readSigns = largest(keptSigns);
+    const isMoving = smoothMotion(motion);
+    const isFixedToCamera = (track: Track<Seen>) => burnedIn(track, signEvery, rate, isMoving);
+    const keptSigns = kept(signs.tracks, SIGN_RULES).filter((track) => !isFixedToCamera(track));
     for (const [n, track] of keptSigns.entries()) {
-        let label = see.signLabel && readSigns.has(track) ? await see.signLabel.judge(cropsOf(track), null) : null;
+        // TODO: name further kinds of signs once a classifier rejects unknown ones reliably.
         const stops = track.sightings.filter(({ box }) => box.isStop).length;
-        if (!label && stops >= Math.min(2, track.sightings.length) && stops >= track.sightings.length * 0.4) {
-            label = "stop";
-        }
-        for (const { index, box } of spread(filledSightings(track), SIGN_EVERY, count)) {
+        const isStop = stops >= Math.min(2, track.sightings.length) && stops >= track.sightings.length * 0.4;
+        const label = isStop ? "stop" : null;
+        for (const { index, box } of spread(filledSightings(track), signEvery, count)) {
             place(frames[index]!.trafficSigns, { ...objectOf(`s${n + 1}`, box), ...(label ? { label } : {}) });
         }
     }
 
-    for (const [n, track] of kept(lights.tracks, LIGHT_RULES).entries()) {
+    const keptLights = kept(lights.tracks, LIGHT_RULES).filter((track) => !isFixedToCamera(track));
+    for (const [n, track] of keptLights.entries()) {
         const states = smoothStates(track.sightings.map(({ box }) => box.state ?? "unknown"));
         const sightings = track.sightings.map((s, i) => ({ ...s, box: { ...s.box, state: states[i]! } }));
-        for (const { index, box } of spread(filledSightings({ sightings, crops: [] }), SIGN_EVERY, count)) {
+        for (const { index, box } of spread(filledSightings({ sightings, crops: [] }), signEvery, count)) {
             place(frames[index]!.trafficLights, { ...objectOf(`tl${n + 1}`, box), state: box.state ?? "unknown" });
         }
     }
 
-    const isMoving = smoothMotion(motion);
-    const traffic: MovingVehicle[] = keptVehicles.map((track) => ({
-        samples: track.sightings.map(({ index, box }) => ({
-            index,
-            x: (box.x + box.w / 2) / size.width,
-            bottom: (box.y + box.h) / size.height,
-            w: box.w / size.width,
-            h: box.h / size.height,
-        })),
-    }));
     const lanes = trackLanes(road, traffic, (i) => isMoving[i] ?? false, {
         stepSec: 1 / rate,
         width: input.width,
@@ -206,27 +242,52 @@ export async function analyzeFrames(
         frame.lanes = directed;
         if (undirected.length > 0) frame.roadMarkings = undirected;
     }
+    steadyOutlines(outlines).forEach((outline, index) => {
+        if (outline) frames[index]!.drivableArea = areaPoints(outline, input.width, input.height);
+    });
     return { width: input.width, height: input.height, frames };
 }
 
-/** Adds what only the road-user detector saw and drops signals painted on vehicles. */
-function mergeSignals(found: readonly Detection<"sign" | "light">[], scene: readonly Seen[], cars: readonly Rect[]): Seen[] {
-    const out: Seen[] = found.map((d) => ({ ...d }));
+/**
+ * Adds what only the road-user detector saw and drops signs on vehicles and
+ * the strips of text cameras burn into the upper and lower edge.
+ */
+function mergeSignals(
+    found: readonly Detection<"sign" | "light">[],
+    scene: readonly Seen[],
+    cars: readonly Rect[],
+    frame: { width: number; height: number },
+): Seen[] {
+    const out: Seen[] = [];
+    for (const d of [...found].sort((p, q) => q.score - p.score)) {
+        if (!out.some((other) => iouOf(other, d) > 0.5)) out.push({ ...d });
+    }
     for (const extra of scene) {
         if (extra.kind !== "light" && extra.kind !== "stop") continue;
         const kind = extra.kind === "stop" ? "sign" : "light";
-        const same = out.find((d) => d.kind === kind && iouOf(d, extra) > 0.3);
+        const same = out.find((d) => iouOf(d, extra) > 0.3);
         if (same) {
+            if (same.kind !== kind && extra.score <= same.score) continue;
+            same.kind = kind;
             same.score = Math.max(same.score, extra.score);
             if (kind === "sign") same.isStop = true;
         } else if (extra.score >= 0.4) out.push({ ...extra, kind, isStop: kind === "sign" });
     }
-    return out.filter(
-        (d) =>
-            !cars.some(
-                (car) => overlapArea(d, car) > 0.8 * d.w * d.h && d.y + d.h / 2 > car.y + car.h * 0.3,
-            ),
-    );
+    return out.filter((d) => {
+        const isAtEdge = d.y < frame.height * 0.08 || d.y + d.h > frame.height * 0.92;
+        if (isAtEdge && d.w > d.h * 4) return false;
+        return !cars.some((car) => overlapArea(d, car) > 0.8 * d.w * d.h && d.y + d.h / 2 > car.y + car.h * 0.3);
+    });
+}
+
+/** A box that stays put for seconds of driving is part of the camera's own overlay. */
+function burnedIn(track: Track<Seen>, every: number, rate: number, isMoving: readonly boolean[]): boolean {
+    const { sightings } = track;
+    const first = sightings[0]!;
+    const last = sightings[sightings.length - 1]!;
+    if (((last.index - first.index) * every) / rate < BURNED_IN_SEC) return false;
+    const moving = sightings.filter(({ index }) => isMoving[index * every]).length;
+    return moving >= sightings.length * 0.8 && sightings.every(({ box }) => iouOf(box, first.box) > 0.6);
 }
 
 function keepCrops(
@@ -235,11 +296,10 @@ function keepCrops(
     index: number,
     image: RgbImage,
     judge: Pick<CropJudge<unknown, unknown>, "minSize" | "cut"> | undefined,
-    isWanted: (box: Seen) => boolean,
 ): void {
     if (!judge) return;
     boxes.forEach((box, i) => {
-        if (!isWanted(box) || Math.max(box.w, box.h) < judge.minSize) return;
+        if (box.kind === "motorcycle" || Math.min(box.w, box.h) < judge.minSize) return;
         const isCut = box.x < 2 || box.x + box.w > image.width - 2;
         const quality = Math.sqrt(box.w * box.h) * box.score * (isCut ? 0.5 : 1);
         offerCrop(tracks[i]!, index, quality, CROPS_PER_TRACK, () => judge.cut(image, box));
@@ -248,6 +308,16 @@ function keepCrops(
 
 function cropsOf(track: Track<Seen>): Uint8Array[] {
     return track.crops.map((crop) => crop.pixels);
+}
+
+/** Frees the crops of vehicles that will get no second look, which bounds memory on long recordings. */
+function pruneCrops(tracks: readonly Track<Seen>[], rules: Rules): void {
+    const held = tracks.filter((track) => track.crops.length > 0);
+    if (held.length <= MAX_JUDGED) return;
+    const keep = largest(kept(held, rules));
+    // The newest tracks may still qualify.
+    for (const track of held.slice(-50)) keep.add(track);
+    for (const track of held) if (!keep.has(track)) track.crops = [];
 }
 
 function largest(tracks: readonly Track<Seen>[]): Set<Track<Seen>> {
@@ -292,6 +362,9 @@ function spread(sightings: Sighting<Seen>[], every: number, count: number): Sigh
     if (every === 1) return sightings;
     const mapped = filledSightings({ sightings: sightings.map((s) => ({ ...s, index: s.index * every })), crops: [] });
     const end = mapped[mapped.length - 1]!;
+    const before = sightings[sightings.length - 2]?.box;
+    // Only a box that hardly moves is still there a moment later.
+    if (before && iouOf(before, end.box) < 0.3) return mapped;
     for (let i = 1; i < every && end.index + i < count; i += 1) mapped.push({ ...end, index: end.index + i });
     return mapped;
 }

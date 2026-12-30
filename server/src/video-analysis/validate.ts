@@ -13,7 +13,7 @@ import {
     type VideoAnalysis,
 } from "./types.js";
 
-export const MAX_ANALYSIS_FRAMES = 36_000;
+const MAX_ANALYSIS_FRAMES = 36_000;
 const MAX_ITEMS = 100;
 const MAX_POINTS = 200;
 const MAX_ATTRIBUTES = 20;
@@ -195,7 +195,7 @@ function textOf(raw: unknown, at: string): string {
     if (typeof raw !== "string") throw new InvalidField(at);
     const text = raw.trim();
     // Postgres rejects NUL and lone surrogates in jsonb.
-    if (text.length === 0 || text.length > MAX_TEXT || /[\u0000-\u001f\u007f]|\p{Cs}/u.test(text)) {
+    if (text.length === 0 || text.length > MAX_TEXT || /[\p{Cc}\p{Cs}]/u.test(text)) {
         throw new InvalidField(at);
     }
     return text;

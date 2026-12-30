@@ -1,5 +1,6 @@
 // Follows lane lines over time and assigns each the direction of its traffic.
 
+import { CAR_WIDTH_M, FOCAL_PER_WIDTH } from "../following-distance/calibration.js";
 import { medianOf } from "../following-distance/plate-scale.js";
 import type { CameraFacing } from "./analyzer.js";
 import { type LaneLine, type RoadScene, xAt } from "./lanes.js";
@@ -19,9 +20,11 @@ export interface RoadSample {
     scene: RoadScene;
 }
 
-/** A vehicle followed over time, in shares of the frame. */
+/** A vehicle followed over time, in shares of the frame; `h` is a share of its width. */
 export interface MovingVehicle {
     samples: { index: number; x: number; bottom: number; w: number; h: number }[];
+    /** Real width over that of a car. */
+    scale?: number;
 }
 
 interface LineTrack {
@@ -33,10 +36,22 @@ const MAX_MISSED = 2;
 const MIN_SIGHTINGS = 3;
 /** Seconds around a moment in which observed traffic tells the direction of a lane. */
 const MEMORY_SEC = 20;
-/** Fastest approach, in 1/s (relative speed over distance), of traffic going the same way. */
-const ONCOMING_RATE = 0.9;
+/** Faster closing than overtaking or passing parked cars usually gives. */
+const ONCOMING_MPS = 20;
+/** Two sightings alone need a clearer approach. */
+const ONCOMING_PAIR_MPS = 25;
+const MAX_APPROACH_SEC = 2.5;
+const MAX_NEAREST_M = 25;
+/** Growth in 1/s that still counts as holding the distance. */
 const FOLLOWING_RATE = 0.2;
 const MIN_FOLLOW_SEC = 3;
+/** Mean deviation of the log size from its trend. */
+const MAX_FOLLOW_SCATTER = 0.12;
+/** Flatter boxes show a vehicle from the side. */
+const MIN_END_VIEW = 0.55;
+const CAR_HEIGHT_M = 1.5;
+/** Lines closer than this share of the own lane's width bound the same lane. */
+const MIN_NEIGHBOR = 0.4;
 /** Widest plausible own lane, in shares of the frame width at the reference row. */
 const MIN_LANE = 0.15;
 const MAX_LANE = 0.9;
@@ -61,31 +76,12 @@ export function trackLanes(
     const center = headingOf(road, horizon);
 
     const tracks = link(road, ref).map((track) => steadied(track, road, ref));
-    const bySample = road.map(() => [] as { track: LineTrack; line: LaneLine; slot: number }[]);
+    const bySample = road.map(() => [] as Placed[]);
     for (const track of tracks) {
         for (const { sample, line } of track.seen) bySample[sample]!.push({ track, line, slot: 0 });
     }
-    for (const lines of bySample) {
-        const left = lines.filter((l) => xAt(l.line, ref) < center).sort((p, q) => xAt(q.line, ref) - xAt(p.line, ref));
-        const right = lines.filter((l) => xAt(l.line, ref) >= center).sort((p, q) => xAt(p.line, ref) - xAt(q.line, ref));
-        const width = left[0] && right[0] ? xAt(right[0].line, ref) - xAt(left[0].line, ref) : null;
-        if (width !== null && (width < MIN_LANE || width > MAX_LANE)) {
-            lines.length = 0;
-            continue;
-        }
-        // A lone line far to the side does not bound the own lane.
-        const isNear = (l: { line: LaneLine }) => width !== null || Math.abs(xAt(l.line, ref) - center) < 0.35;
-        if (![...left.slice(0, 1), ...right.slice(0, 1)].every(isNear)) {
-            lines.length = 0;
-            continue;
-        }
-        left.forEach((l, i) => {
-            l.slot = -(i + 1);
-        });
-        right.forEach((l, i) => {
-            l.slot = i + 1;
-        });
-    }
+    for (const lines of bySample) assignSlots(lines, ref, center);
+    settleSlots(bySample);
 
     const evidence = observeTraffic(road, bySample, vehicles, isMoving, horizon, options.stepSec, options.facing);
     const memory = MEMORY_SEC / options.stepSec;
@@ -118,6 +114,74 @@ export function trackLanes(
         if (lanes.length + undirected.length > 0) out.set(index, { lanes, undirected });
     });
     return out;
+}
+
+interface Placed {
+    track: LineTrack;
+    line: LaneLine;
+    /** -1 and 1 bound the own lane, -2 and 2 the next ones. */
+    slot: number;
+}
+
+function assignSlots(lines: Placed[], ref: number, center: number): void {
+    const at = (l: Placed) => xAt(l.line, ref);
+    const left = lines.filter((l) => at(l) < center).sort((p, q) => at(q) - at(p));
+    const right = lines.filter((l) => at(l) >= center).sort((p, q) => at(p) - at(q));
+    const width = left[0] && right[0] ? at(right[0]) - at(left[0]) : null;
+    if (width !== null && (width < MIN_LANE || width > MAX_LANE)) {
+        lines.length = 0;
+        return;
+    }
+    // A lone line far to the side does not bound the own lane.
+    if (width === null && [...left, ...right].slice(0, 1).some((l) => Math.abs(at(l) - center) >= 0.35)) {
+        lines.length = 0;
+        return;
+    }
+    const gap = (width ?? 0.4) * MIN_NEIGHBOR;
+    const kept: Placed[] = [];
+    for (const [side, group] of [
+        [-1, left],
+        [1, right],
+    ] as const) {
+        let count = 0;
+        let inner: Placed | null = null;
+        for (const l of group) {
+            if (inner && Math.abs(at(l) - at(inner)) < gap) {
+                // Of two lines this close, the longer one stays.
+                if (l.line.bottom - l.line.top <= inner.line.bottom - inner.line.top) continue;
+                kept.pop();
+                count -= 1;
+            }
+            count += 1;
+            l.slot = side * count;
+            kept.push(l);
+            inner = l;
+        }
+    }
+    lines.splice(0, lines.length, ...kept);
+}
+
+/**
+ * Gives each line one slot for as long as it stays on its side, so that a
+ * briefly missing neighbor does not move it inward.
+ */
+function settleSlots(bySample: readonly Placed[][]): void {
+    const votes = new Map<LineTrack, Map<number, number>>();
+    for (const lines of bySample) {
+        // Only samples with both sides of the own lane count fully.
+        const weight = lines.some((l) => l.slot === -1) && lines.some((l) => l.slot === 1) ? 1 : 0.1;
+        for (const { track, slot } of lines) {
+            const own = votes.get(track) ?? new Map<number, number>();
+            own.set(slot, (own.get(slot) ?? 0) + weight);
+            votes.set(track, own);
+        }
+    }
+    for (const lines of bySample) {
+        for (const placed of lines) {
+            const own = [...votes.get(placed.track)!].filter(([slot]) => Math.sign(slot) === Math.sign(placed.slot));
+            placed.slot = own.sort((p, q) => q[1] - p[1])[0]![0];
+        }
+    }
 }
 
 /** Column the road runs toward, or the middle of the frame. */
@@ -177,7 +241,14 @@ function steadied(track: LineTrack, road: readonly RoadSample[], ref: number): L
     const seen = filled.map((entry, i) => {
         const around = filled.slice(Math.max(0, i - 1), i + 2);
         const weights = around.map((other) => (other === entry ? 2 : 1));
-        return { ...entry, line: blend(around.map((other) => other.line), weights, ref) };
+        return {
+            ...entry,
+            line: blend(
+                around.map((other) => other.line),
+                weights,
+                ref,
+            ),
+        };
     });
     return { seen };
 }
@@ -233,31 +304,43 @@ function observeTraffic(
 ): Evidence[] {
     const out: Evidence[] = [];
     const sampleAt = new Map(road.map((r, i) => [r.index, i]));
-    for (const { samples } of vehicles) {
-        const direction = motionOf(samples, stepSec, facing, isMoving);
-        if (!direction) continue;
+    for (const vehicle of vehicles) {
+        const motion = motionOf(vehicle, stepSec, facing, isMoving);
+        if (!motion) continue;
+        const { direction, samples } = motion;
         const votes = new Map<number, number>();
         for (const v of samples) {
             const sample = sampleAt.get(v.index);
-            if (sample === undefined || v.bottom < horizon + 0.03) continue;
+            if (sample === undefined || v.bottom < horizon + 0.01) continue;
             const { scene } = road[sample]!;
-            // Parked cars stand beside the drivable area.
-            const below = Math.min(0.99, v.bottom + 0.02);
-            if (!scene.isDrivable(v.x, below) && !scene.isDrivable(v.x - v.w / 3, below)) continue;
             const lines = bySample[sample]!;
-            const slot = laneSlot(lines, v.x, v.bottom);
+            let slot: number | null;
+            if (direction === "opposite") {
+                // The drivable area often leaves out the oncoming lane, so
+                // only a lane bounded on both sides counts here.
+                slot = boundedSlot(lines, v, horizon);
+            } else {
+                // Parked cars stand beside the drivable area.
+                const below = Math.min(0.99, v.bottom + 0.02);
+                if (!scene.isDrivable(v.x, below)) continue;
+                slot = laneSlot(lines, v.x, v.bottom);
+            }
             if (slot !== null) votes.set(slot, (votes.get(slot) ?? 0) + 1);
         }
         const [slot, count] = [...votes].sort((p, q) => q[1] - p[1])[0] ?? [0, 0];
         const total = [...votes.values()].reduce((s, n) => s + n, 0);
-        if (slot === 0 || count < 2 || count < total * 0.7) continue;
+        const needed = direction === "opposite" ? Math.min(2, samples.length) : 3;
+        if (slot === 0 || count < needed || count < total * 0.7) continue;
         out.push({ slot, index: samples[samples.length >> 1]!.index, direction });
     }
     return out;
 }
 
+type VehicleSample = MovingVehicle["samples"][number];
+type SlotLine = { line: LaneLine; slot: number };
+
 /** The inner line of the neighboring lane at (x, y); 0 for the own lane. */
-function laneSlot(lines: readonly { line: LaneLine; slot: number }[], x: number, y: number): number | null {
+function laneSlot(lines: readonly SlotLine[], x: number, y: number): number | null {
     const left = lines.find((l) => l.slot === -1);
     const right = lines.find((l) => l.slot === 1);
     if (!left || !right) return null;
@@ -265,7 +348,7 @@ function laneSlot(lines: readonly { line: LaneLine; slot: number }[], x: number,
     if (width <= 0) return null;
     const side = x < xAt(left.line, y) ? -1 : x > xAt(right.line, y) ? 1 : 0;
     if (side === 0) return 0;
-    const outer = lines.filter((l) => Math.sign(l.slot) === side).sort((p, q) => Math.abs(p.slot) - Math.abs(q.slot));
+    const outer = outward(lines, side);
     for (let i = outer.length - 1; i >= 0; i -= 1) {
         const offset = (x - xAt(outer[i]!.line, y)) * side;
         if (offset <= 0) continue;
@@ -276,44 +359,122 @@ function laneSlot(lines: readonly { line: LaneLine; slot: number }[], x: number,
     return null;
 }
 
+function outward(lines: readonly SlotLine[], side: number): SlotLine[] {
+    return lines.filter((l) => Math.sign(l.slot) === side).sort((p, q) => Math.abs(p.slot) - Math.abs(q.slot));
+}
+
 /**
- * Oncoming traffic closes in far faster than any vehicle going the same way.
- * A vehicle that holds its distance for seconds while the own car moves goes
- * the same way.
+ * The inner line of a neighboring lane that has lines on both sides of the
+ * vehicle. Distant vehicles stand above the lines, so the lines are extended
+ * straight toward the horizon.
+ */
+function boundedSlot(lines: readonly SlotLine[], v: VehicleSample, horizon: number): number | null {
+    const y = Math.max(v.bottom, horizon + 0.02);
+    const at = (l: SlotLine) => {
+        const { top, bottom } = l.line;
+        if (y >= top) return xAt(l.line, Math.min(y, bottom + 0.05));
+        const mid = (top + bottom) / 2;
+        return xAt(l.line, top) + ((xAt(l.line, mid) - xAt(l.line, top)) / (mid - top)) * (y - top);
+    };
+    for (const side of [-1, 1]) {
+        const outer = outward(lines, side);
+        for (let i = 0; i + 1 < outer.length; i += 1) {
+            const from = at(outer[i]!);
+            const to = at(outer[i + 1]!);
+            const room = (to - from) * side;
+            const offset = (v.x - from) * side;
+            if (room <= 0 || offset <= 0 || offset >= room) continue;
+            // A lane is about one and a half to four vehicles wide.
+            return room > v.w * 0.8 && room < v.w * 5 ? outer[i]!.slot : null;
+        }
+    }
+    return null;
+}
+
+interface Motion {
+    direction: LaneDirection;
+    /** The stretch that shows it. */
+    samples: VehicleSample[];
+}
+
+/**
+ * Oncoming traffic closes in faster than overtaken or parked vehicles
+ * usually do. A vehicle that holds its distance for seconds while the own
+ * car moves goes the same way.
  */
 export function motionOf(
-    samples: MovingVehicle["samples"],
+    vehicle: MovingVehicle,
     stepSec: number,
     facing: CameraFacing,
     isMoving: (index: number) => boolean,
-): LaneDirection | null {
-    const inner = samples.filter((s) => s.x - s.w / 2 > 0.01 && s.x + s.w / 2 < 0.99);
+): Motion | null {
+    const inner = vehicle.samples.filter((s) => s.x - s.w / 2 > 0.01 && s.x + s.w / 2 < 0.99);
+    if (inner.length < 2) return null;
+    const approach = approachOf(inner, vehicle.scale ?? 1, stepSec, facing);
+    if (approach) return { direction: "opposite", samples: approach };
     if (inner.length < 3) return null;
-    const first = inner[0]!;
-    const last = inner[inner.length - 1]!;
-    const seconds = (last.index - first.index) * stepSec;
-    const size = (s: { w: number; h: number }) => Math.log(Math.sqrt(s.w * s.h));
-    // Least-squares slope of the log size: relative speed divided by distance.
-    const n = inner.length;
-    const mt = inner.reduce((s, v) => s + v.index * stepSec, 0) / n;
-    const ms = inner.reduce((s, v) => s + size(v), 0) / n;
+    const seconds = (inner[inner.length - 1]!.index - inner[0]!.index) * stepSec;
+    if (seconds < MIN_FOLLOW_SEC || Math.max(...inner.map((s) => s.w)) < 0.03) return null;
+    const times = inner.map((s) => s.index * stepSec);
+    const sizes = inner.map((s) => Math.log(Math.sqrt(s.w * s.h)));
+    const rate = slopeOf(times, sizes);
+    if (Math.abs(rate) > FOLLOWING_RATE) return null;
+    // A row of parked cars can pass for one vehicle that keeps jumping in size.
+    const mean = sizes.reduce((s, v) => s + v, 0) / sizes.length;
+    const mid = times.reduce((s, v) => s + v, 0) / times.length;
+    const scatter = sizes.reduce((s, v, i) => s + Math.abs(v - mean - rate * (times[i]! - mid)), 0) / sizes.length;
+    if (scatter > MAX_FOLLOW_SCATTER) return null;
+    if (medianOf(inner.map((s) => s.h / s.w)) < MIN_END_VIEW) return null;
+    const moving = inner.filter((s) => isMoving(s.index)).length;
+    return moving >= inner.length * 0.8 ? { direction: "same", samples: inner } : null;
+}
+
+/** The unbroken stretch of fast closing that ends where the vehicle is nearest. */
+function approachOf(
+    samples: readonly VehicleSample[],
+    scale: number,
+    stepSec: number,
+    facing: CameraFacing,
+): VehicleSample[] | null {
+    // Behind the car, oncoming traffic moves away.
+    const path = facing === "front" ? [...samples] : [...samples].reverse();
+    const meters = path.map(
+        (s) => (FOCAL_PER_WIDTH * scale * Math.sqrt(CAR_WIDTH_M * CAR_HEIGHT_M)) / Math.sqrt(s.w * s.h),
+    );
+    const time = (i: number) => Math.abs(path[i]!.index - path[0]!.index) * stepSec;
+    let end = 0;
+    for (let i = 1; i < path.length; i += 1) if (meters[i]! < meters[end]!) end = i;
+    if (meters[end]! > MAX_NEAREST_M || time(path.length - 1) - time(end) > 0.5) return null;
+    let start = end;
+    while (start > 0 && time(end) - time(start - 1) <= MAX_APPROACH_SEC && meters[start - 1]! > meters[start]! * 1.05) {
+        start -= 1;
+    }
+    if (start === end || time(start) > 3) return null;
+    const seconds = time(end) - time(start);
+    const growth = Math.log(meters[start]! / meters[end]!);
+    const stretch = path.slice(start, end + 1);
+    const speed = -slopeOf(
+        stretch.map((_, i) => time(start + i)),
+        meters.slice(start, end + 1),
+    );
+    const isPair = stretch.length === 2;
+    if (speed < (isPair ? ONCOMING_PAIR_MPS : ONCOMING_MPS)) return null;
+    if (growth < (isPair ? 0.45 : 0.7) || growth / seconds < 0.5) return null;
+    if (medianOf(stretch.map((s) => s.h / s.w)) < MIN_END_VIEW) return null;
+    return stretch;
+}
+
+/** Least-squares slope. */
+function slopeOf(xs: readonly number[], ys: readonly number[]): number {
+    const mx = xs.reduce((s, x) => s + x, 0) / xs.length;
+    const my = ys.reduce((s, y) => s + y, 0) / ys.length;
     let num = 0;
     let den = 0;
-    for (const v of inner) {
-        num += (v.index * stepSec - mt) * (size(v) - ms);
-        den += (v.index * stepSec - mt) ** 2;
-    }
-    const rate = num / den;
-    // Behind the car, oncoming traffic moves away.
-    const closing = facing === "front" ? rate : -rate;
-    const growth = Math.abs(size(last) - size(first));
-    const nearest = Math.max(...inner.map((s) => s.w));
-    if (closing >= ONCOMING_RATE && growth >= 0.7 && nearest >= 0.06) return "opposite";
-    if (seconds >= MIN_FOLLOW_SEC && Math.abs(rate) <= FOLLOWING_RATE && nearest >= 0.03) {
-        const moving = inner.filter((s) => isMoving(s.index)).length;
-        if (moving >= n * 0.8) return "same";
-    }
-    return null;
+    xs.forEach((x, i) => {
+        num += (x - mx) * (ys[i]! - my);
+        den += (x - mx) ** 2;
+    });
+    return den > 0 ? num / den : 0;
 }
 
 function directionOf(slot: number, index: number, evidence: readonly Evidence[], memory: number): LaneDirection | null {

@@ -111,3 +111,18 @@ export function unionOf(a: Rect, b: Rect): Rect {
     const y = Math.min(a.y, b.y);
     return { x, y, w: Math.max(a.x + a.w, b.x + b.w) - x, h: Math.max(a.y + a.h, b.y + b.h) - y };
 }
+
+/** Turns a square of interleaved pixels 90 degrees counterclockwise. */
+export function turnedLeft(pixels: Uint8Array, side: number): Uint8Array {
+    const out = new Uint8Array(pixels.length);
+    for (let y = 0; y < side; y += 1) {
+        for (let x = 0; x < side; x += 1) {
+            const from = (y * side + x) * 3;
+            const to = ((side - 1 - x) * side + y) * 3;
+            out[to] = pixels[from]!;
+            out[to + 1] = pixels[from + 1]!;
+            out[to + 2] = pixels[from + 2]!;
+        }
+    }
+    return out;
+}

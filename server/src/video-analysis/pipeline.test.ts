@@ -1,13 +1,15 @@
 import { describe, expect, it } from "vitest";
 import { type Detection, decodeRoadUsers, decodeSigns, ROAD_CLASSES, type RoadClass, sortScene } from "./detect.js";
+import { areaPoints, outlineOf, steadyOutlines } from "./drivable-area.js";
 import { hasMoved, thumbnail } from "./ego-motion.js";
-import type { RgbImage } from "./image.js";
+import { type RgbImage, turnedLeft } from "./image.js";
 import { motionOf, UNDIRECTED_LANE } from "./lane-tracks.js";
 import { readRoadScene, type RoadMasks } from "./lanes.js";
 import type { Perception } from "./perception.js";
 import { analysisSampleRate, analyzeFrames, smoothStates, workingSize } from "./pipeline.js";
 import { filledSightings, Tracker } from "./track.js";
 import { checkAnalysis } from "./validate.js";
+import { CLASSIFIER_TYPES, plausibleType, refinedType } from "./vehicle-type.js";
 
 const W = 640;
 const H = 360;
@@ -87,7 +89,12 @@ describe("detections", () => {
     });
 
     it("decodes signs and lights", () => {
-        const found = decodeSigns([0.9, 0.1, 0.1, 0.8, 0.1, 0.1], [0.5, 0.5, 0.1, 0.2, 0.2, 0.2, 0.1, 0.1, 0, 0, 1, 1], 1000, 500);
+        const found = decodeSigns(
+            [0.9, 0.1, 0.1, 0.8, 0.1, 0.1],
+            [0.5, 0.5, 0.1, 0.2, 0.2, 0.2, 0.1, 0.1, 0, 0, 1, 1],
+            1000,
+            500,
+        );
         expect(found.map((d) => d.kind)).toEqual(["sign", "light"]);
         expect(found[0]!.x).toBeCloseTo(450);
         expect(found[0]!.h).toBeCloseTo(100);
@@ -115,7 +122,14 @@ describe("detections", () => {
 
 describe("tracking", () => {
     it("follows moving boxes and fills gaps", () => {
-        const tracker = new Tracker({ maxShift: 1, minReach: 10, maxGrowth: 2, maxMissed: 1 });
+        const tracker = new Tracker({
+            maxShift: 1,
+            minReach: 10,
+            maxGrowth: 2,
+            maxShrink: 2,
+            maxDrift: 1.4,
+            maxMissed: 1,
+        });
         const a = tracker.add(0, [det("car", 0, 0, 50, 50), det("car", 300, 0, 50, 50)]);
         const b = tracker.add(1, [det("car", 290, 0, 50, 50), det("car", 10, 0, 50, 50)]);
         expect(b).toEqual([a[1], a[0]]);
@@ -137,15 +151,21 @@ describe("lanes", () => {
     });
 
     it("tells oncoming from following traffic", () => {
-        const path = (n: number, grow: number) =>
-            Array.from({ length: n }, (_, index) => {
-                const w = 0.03 * grow ** index;
-                return { index, x: 0.3, bottom: 0.7, w, h: w };
-            });
-        expect(motionOf(path(4, 1.7), 0.5, "front", () => true)).toBe("opposite");
-        expect(motionOf(path(4, 1.7), 0.5, "rear", () => true)).toBeNull();
-        expect(motionOf(path(10, 1), 0.5, "front", () => true)).toBe("same");
-        expect(motionOf(path(10, 1), 0.5, "front", () => false)).toBeNull();
+        const path = (n: number, from: number, mps: number) => ({
+            samples: Array.from({ length: n }, (_, index) => {
+                const w = 0.9 / (from - (mps * index) / 2);
+                return { index, x: 0.3, bottom: 0.7, w, h: w * 0.83 };
+            }),
+        });
+        const of = (v: ReturnType<typeof path>, facing: "front" | "rear" = "front", isMoving = true) =>
+            motionOf(v, 0.5, facing, () => isMoving)?.direction ?? null;
+        expect(of(path(4, 50, 28))).toBe("opposite");
+        expect(of(path(2, 36, 32))).toBe("opposite");
+        expect(of(path(4, 50, 28), "rear")).toBeNull();
+        expect(of(path(4, 8, -28), "rear")).toBe("opposite");
+        expect(of(path(6, 45, 12)), "overtaking").toBeNull();
+        expect(of(path(10, 20, 0))).toBe("same");
+        expect(of(path(10, 20, 0), "front", false)).toBeNull();
     });
 
     it("gives neighboring lanes a direction only from observed traffic", async () => {
@@ -159,9 +179,9 @@ describe("lanes", () => {
                 {
                     roadUsers: async () => {
                         i += 1;
-                        if (!withCar || i > 4) return [];
+                        if (!withCar || i > 3) return [];
                         // An oncoming car in the left lane, growing as it nears.
-                        const below = 0.06 * 1.6 ** i;
+                        const below = 1.5 / (55 - 15 * i);
                         const w = below * 0.6 * W;
                         const cx = (0.5 - 0.4 * (below / 0.5)) * W;
                         return [det("car", cx - w / 2, (HORIZON + below) * H - w * 0.8, w, w * 0.8)];
@@ -180,9 +200,40 @@ describe("lanes", () => {
         expect(busy.roadMarkings).toBeUndefined();
     });
 
+    it("keeps a line's place when its inner neighbor drops out", async () => {
+        const full = road([0.3, 0.7, -0.1]);
+        const partial = road([0.7, -0.1]);
+        let i = 0;
+        const result = await fake(10, () => [], {
+            road: async () => (i++ >= 6 ? partial.masks : full.masks),
+        });
+        const late = result.frames[9]!;
+        expect(late.lanes).toHaveLength(1);
+        expect(late.roadMarkings?.map((m) => m.kind)).toEqual([UNDIRECTED_LANE]);
+    });
+
+    it("outlines the drivable area with a steady number of points", async () => {
+        const masks = emptyMasks();
+        expect(outlineOf(masks)).toBeNull();
+        for (let y = 20; y < 34; y += 1) masks.drivable.fill(0.9, y * 64 + 40 - y, y * 64 + 24 + y);
+        // A separate patch beside the road stays out.
+        masks.drivable.fill(0.9, 20 * 64, 20 * 64 + 4);
+        const outline = outlineOf(masks)!;
+        expect(outline.top).toBeCloseTo(20 / 36);
+        expect(Math.min(...outline.left)).toBeGreaterThan(0.05);
+        expect(areaPoints(outline, 640, 360)).toHaveLength(20);
+        expect(steadyOutlines([outline, null, outline, outline]).every(Boolean)).toBe(true);
+        expect(steadyOutlines([null, outline, null])).toEqual([null, null, null]);
+        const result = await fake(4, () => [], { road: async () => masks });
+        expect(result.frames[0]!.drivableArea).toHaveLength(20);
+        expect(checkAnalysis({ ...result, fps: 30 }, "a").isValid).toBe(true);
+    });
+
     it("notices whether the camera moves", () => {
         const noise = (seed: number): RgbImage => ({
-            data: Uint8Array.from({ length: W * H * 3 }, (_, i) => (Math.floor((i / 3) % W / 40) + seed) % 2 ? 200 : 40),
+            data: Uint8Array.from({ length: W * H * 3 }, (_, i) =>
+                (Math.floor(((i / 3) % W) / 40) + seed) % 2 ? 200 : 40,
+            ),
             width: W,
             height: H,
         });
@@ -227,6 +278,44 @@ describe("pipeline", () => {
         });
         expect(result.frames[0]!.trafficSigns).toHaveLength(1);
         expect(result.frames[0]!.trafficSigns[0]).not.toHaveProperty("label");
+    });
+
+    it("looks for signs once a second and fills the samples between", async () => {
+        let looks = 0;
+        const result = await fake(6, () => [], {
+            signs: async () => [det("sign", 300 + 40 * looks++, 50, 30, 30)],
+        });
+        expect(looks).toBe(3);
+        expect(result.frames.map((f) => f.trafficSigns[0]?.box[0])).toEqual([600, 640, 680, 720, 760, undefined]);
+        const still = await fake(4, () => [], { signs: async () => [det("sign", 300, 50, 30, 30)] });
+        expect(still.frames.every((f) => f.trafficSigns.length === 1)).toBe(true);
+    });
+
+    it("takes flat trucks for cars unless a closer look says otherwise", async () => {
+        const box = (h: number) => [{ x: 200, y: 100, w: 100, h }];
+        expect(plausibleType("truck", box(80), W)).toBe("car");
+        expect(plausibleType("truck", box(130), W)).toBe("truck");
+        expect(plausibleType("bus", box(80), W)).toBe("bus");
+        const result = await fake(3, () => [det("truck", 200, 150, 100, 80)]);
+        expect(result.frames[0]!.vehicles[0]!.type).toBe("car");
+    });
+
+    it("corrects the detector's vehicle type only when the classifier is clear", () => {
+        const view = (type: string, p: number, rest = "bus") =>
+            CLASSIFIER_TYPES.map((known) => (known === type ? p : known === rest ? 1 - p : 0));
+        expect(refinedType("truck", [view("car", 0.7)])).toBe("car");
+        expect(refinedType("bus", [view("car", 0.7)])).toBe("bus");
+        expect(refinedType("car", [view("van", 0.95)])).toBe("van");
+        expect(refinedType("truck", [view("tractor", 0.95)])).toBe("tractor");
+        expect(refinedType("car", [view("van", 0.95), view("car", 0.6, "van")])).toBe("car");
+        expect(refinedType("truck", [view("truck", 0.8)])).toBe("truck");
+        expect(refinedType("truck", [])).toBeNull();
+        expect(refinedType("motorcycle", [view("car", 1)])).toBeNull();
+    });
+
+    it("turns upright lights onto their side", () => {
+        const pixels = Uint8Array.from([1, 1, 1, 2, 2, 2, 3, 3, 3, 4, 4, 4]);
+        expect([...turnedLeft(pixels, 2)].filter((_, i) => i % 3 === 0)).toEqual([2, 4, 1, 3]);
     });
 
     it("evens out single odd light readings", () => {

@@ -9,7 +9,15 @@ const pathOf = (frame: object) => {
     return result.isValid ? null : result.path;
 };
 const car = { id: "v1", box: [10, 20, 30, 40], confidence: 0.9, type: "car" };
-const line = { id: "l1", points: [[0, 1000], [900, 600]], direction: "same", style: "solid" };
+const line = {
+    id: "l1",
+    points: [
+        [0, 1000],
+        [900, 600],
+    ],
+    direction: "same",
+    style: "solid",
+};
 
 describe("checkAnalysis", () => {
     it("accepts every category and fills in the missing ones", () => {
@@ -33,7 +41,11 @@ describe("checkAnalysis", () => {
             id: "y1",
             kind: "yield_line",
             shape: "polygon",
-            points: [[0, 0], [10, 0], [5, 10]],
+            points: [
+                [0, 0],
+                [10, 0],
+                [5, 10],
+            ],
             confidence: 0.8,
             attributes: { status: "warning", hasConflict: true, count: 3 },
         };

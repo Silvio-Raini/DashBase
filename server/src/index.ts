@@ -20,6 +20,7 @@ import { createPostgresStore } from "./store/postgres.js";
 import { createFsStorage } from "./storage/fs.js";
 import { mountStaticSite } from "./static-site.js";
 import { backfillAnalysis } from "./video-analysis/job.js";
+import { assertAnalysisModels } from "./video-analysis/models.js";
 import { createStoragePathConfig, defaultStoragePath, OBJECT_STORAGE_PATH_KEY } from "./storage-path.js";
 
 async function main(): Promise<void> {
@@ -107,6 +108,19 @@ async function main(): Promise<void> {
                     "",
                     "The worker needs server/models/*.onnx.",
                     "Der Worker braucht server/models/*.onnx.",
+                ].join("\n"),
+            );
+        }
+        try {
+            assertAnalysisModels();
+        } catch {
+            throw new ConfigError(
+                [
+                    "DashBase cannot start — a video analysis model is missing.",
+                    "DashBase kann nicht starten — ein Modell der Videoanalyse fehlt.",
+                    "",
+                    "The worker needs server/models/analysis/*.onnx.",
+                    "Der Worker braucht server/models/analysis/*.onnx.",
                 ].join("\n"),
             );
         }

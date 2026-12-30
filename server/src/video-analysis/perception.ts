@@ -5,7 +5,7 @@ import type { LightState, VehicleType } from "./types.js";
 
 /** Looks again at one object and decides from a few views of it. */
 export interface CropJudge<C, R> {
-    /** Smallest longer side, in pixels of the working frame, worth a look. */
+    /** Smallest shorter side, in pixels of the working frame, worth a look. */
     minSize: number;
     cut(image: RgbImage, box: Rect): Uint8Array;
     /** Null when the views do not settle it. */
@@ -19,5 +19,4 @@ export interface Perception {
     road(image: RgbImage): Promise<RoadMasks>;
     lightState(image: RgbImage, box: Rect): Promise<LightState>;
     vehicleType?: CropJudge<VehicleType, VehicleType>;
-    signLabel?: CropJudge<null, string>;
 }

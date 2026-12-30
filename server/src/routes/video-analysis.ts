@@ -11,7 +11,7 @@ const ROUTE = "/api/assets/:id/video-analysis";
 const MAX_IMPORT_BYTES = 32 * 1024 * 1024;
 
 function isVideo(asset: AssetRow | null): asset is AssetRow {
-    return asset != null && asset.contentType.startsWith("video/");
+    return asset?.contentType.startsWith("video/") ?? false;
 }
 
 export function registerVideoAnalysis(app: Hono, deps: Deps): void {

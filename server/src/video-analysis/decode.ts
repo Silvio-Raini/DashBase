@@ -9,11 +9,17 @@ export async function probeFrameRate(path: string): Promise<number | null> {
     try {
         const { stdout } = await execFileAsync(
             "ffprobe",
-            ["-v", "error", "-select_streams", "v:0", "-show_entries", "stream=avg_frame_rate,r_frame_rate"].concat([
+            [
+                "-v",
+                "error",
+                "-select_streams",
+                "v:0",
+                "-show_entries",
+                "stream=avg_frame_rate,r_frame_rate",
                 "-of",
                 "json",
                 path,
-            ]),
+            ],
             { timeout: 60_000 },
         );
         const parsed = JSON.parse(stdout) as { streams?: { avg_frame_rate?: string; r_frame_rate?: string }[] };
@@ -41,13 +47,22 @@ export async function* decodeFrames(
     const filter = `fps=${fps}:round=up,scale=${width}:${height}:flags=area,format=rgb24`;
     const child = spawn(
         "ffmpeg",
-        ["-hide_banner", "-loglevel", "error", "-i", path, "-map", "0:v:0", "-vf", filter].concat([
+        [
+            "-hide_banner",
+            "-loglevel",
+            "error",
+            "-i",
+            path,
+            "-map",
+            "0:v:0",
+            "-vf",
+            filter,
             "-frames:v",
             String(maxFrames),
             "-f",
             "rawvideo",
             "pipe:1",
-        ]),
+        ],
         { stdio: ["ignore", "pipe", "ignore"] },
     );
     const closed = new Promise<number>((done) => {

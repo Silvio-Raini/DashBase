@@ -28,8 +28,7 @@ const MIN_LIGHT_SCORE = 0.4;
 const BONNET_WIDTH = 0.6;
 const BONNET_SHAPE = 0.45;
 
-const groupOf = (kind: RoadClass): string =>
-    kind === "car" || kind === "bus" || kind === "truck" ? "vehicle" : kind;
+const groupOf = (kind: RoadClass): string => (kind === "car" || kind === "bus" || kind === "truck" ? "vehicle" : kind);
 
 /** Turns model rows (x1, y1, x2, y2, one score per class) into boxes of a `width` by `height` frame. */
 export function decodeRoadUsers(data: ArrayLike<number>, width: number, height: number): Detection<RoadClass>[] {
@@ -43,7 +42,14 @@ export function decodeRoadUsers(data: ArrayLike<number>, width: number, height: 
         const kind = ROAD_CLASSES[best]!;
         const isPairable = kind === "person" || kind === "bicycle" || kind === "motorcycle";
         if (!(score >= (isPairable ? MIN_PAIR_SCORE : MIN_SCORE))) continue;
-        const box = clipped(data[row]! * sx, data[row + 1]! * sy, data[row + 2]! * sx, data[row + 3]! * sy, width, height);
+        const box = clipped(
+            data[row]! * sx,
+            data[row + 1]! * sy,
+            data[row + 2]! * sx,
+            data[row + 3]! * sy,
+            width,
+            height,
+        );
         if (box) found.push({ ...box, kind, score });
     }
     return strongest(found, (a, b) => groupOf(a.kind) === groupOf(b.kind) && iouOf(a, b) > MAX_OVERLAP);
@@ -130,7 +136,9 @@ function riderFit(person: Rect, wheel: Rect): number {
 }
 
 function isInside(person: Rect, vehicle: Rect): boolean {
-    return overlapArea(person, vehicle) > 0.9 * person.w * person.h && person.y + person.h < vehicle.y + vehicle.h * 0.75;
+    return (
+        overlapArea(person, vehicle) > 0.9 * person.w * person.h && person.y + person.h < vehicle.y + vehicle.h * 0.75
+    );
 }
 
 function isBonnet(box: Rect, width: number, height: number): boolean {

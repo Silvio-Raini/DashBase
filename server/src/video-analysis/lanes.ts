@@ -306,7 +306,7 @@ function extendToPaint(line: LaneLine, image: RgbImage, horizon: number | null):
  * Reads the pattern of the paint along the line. Dashes show as alternating
  * bright and plain stretches; a solid line stays bright throughout.
  */
-export function styleOf(
+function styleOf(
     line: LaneLine,
     image: RgbImage,
     horizon: number | null,

@@ -8,6 +8,8 @@ export const MODEL_FILES = {
     road: "rtmdet-tiny-road.onnx",
     signs: "traffic-signs.onnx",
     lanes: "lanes.onnx",
+    lightState: "traffic-light-state.onnx",
+    vehicleType: "vehicle-type.onnx",
 } as const;
 
 export type ModelName = keyof typeof MODEL_FILES;
@@ -34,7 +36,11 @@ export function assertAnalysisModels(): void {
     }
 }
 
-export async function runModel(name: ModelName, inputName: string, input: ModelInput): Promise<Record<string, ModelOutput>> {
+export async function runModel(
+    name: ModelName,
+    inputName: string,
+    input: ModelInput,
+): Promise<Record<string, ModelOutput>> {
     let pending = open.get(name);
     if (!pending) {
         const path = analysisModelPath(name);

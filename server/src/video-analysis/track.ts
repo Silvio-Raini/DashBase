@@ -19,8 +19,16 @@ export interface TrackRules {
     maxShift: number;
     /** Shift always allowed, in pixels. Small, distant objects move far for their size. */
     minReach: number;
-    /** Largest change of size between two samples, as a factor. */
+    /** Largest growth between two samples, as a factor. */
     maxGrowth: number;
+    /** Largest shrink between two samples, as a factor. */
+    maxShrink: number;
+    /** Largest change of size across missed samples, as a factor. */
+    maxDrift: number;
+    /** Largest shift in pixels, however large the box. */
+    maxReach?: number;
+    /** Largest change of the aspect ratio, as a factor. */
+    maxReshape?: number;
     /** Samples a track survives without a sighting. */
     maxMissed: number;
 }
@@ -39,7 +47,7 @@ export class Tracker<T extends Rect & { score: number }> {
         for (const track of this.open) {
             const guess = predicted(track, index);
             boxes.forEach((box, i) => {
-                const cost = this.cost(guess, box, index - lastOf(track).index);
+                const cost = this.cost(track, guess, box, index - lastOf(track).index);
                 if (cost !== null) pairs.push({ track, i, cost });
             });
         }
@@ -62,18 +70,45 @@ export class Tracker<T extends Rect & { score: number }> {
         });
     }
 
-    private cost(a: Rect, b: Rect, steps: number): number | null {
-        const size = Math.max(a.w, a.h, b.w, b.h);
-        const shift = Math.hypot(a.x + a.w / 2 - b.x - b.w / 2, a.y + a.h / 2 - b.y - b.h / 2);
-        const growth = Math.abs(Math.log(Math.sqrt((b.w * b.h) / (a.w * a.h))));
-        const reach = Math.max(this.rules.minReach, this.rules.maxShift * size) * (steps > 1 ? 1.3 : 1);
-        if (shift > reach || growth > Math.log(this.rules.maxGrowth)) return null;
-        return shift / reach + growth - iouOf(a, b) + (steps - 1) * 0.5;
+    private cost(track: Track<T>, guess: Rect, b: Rect, steps: number): number | null {
+        const { maxShift, minReach, maxGrowth, maxShrink, maxDrift } = this.rules;
+        const { maxReach = Number.POSITIVE_INFINITY, maxReshape = Number.POSITIVE_INFINITY } = this.rules;
+        const last = lastOf(track).box;
+        const size = Math.max(guess.w, guess.h, b.w, b.h);
+        const shift = Math.hypot(guess.x + guess.w / 2 - b.x - b.w / 2, guess.y + guess.h / 2 - b.y - b.h / 2);
+        const reach = Math.min(maxReach, Math.max(minReach, maxShift * size)) * (steps > 1 ? 1.3 : 1);
+        if (shift > reach) return null;
+        if (Math.abs(Math.log((b.w * last.h) / (b.h * last.w))) > Math.log(maxReshape)) return null;
+        const change = growthOf(last, b);
+        const up = Math.log(steps > 1 ? Math.min(maxDrift, maxGrowth) : maxGrowth);
+        const down = Math.log(steps > 1 ? Math.min(maxDrift, maxShrink) : maxShrink);
+        if (change > up || -change > down) return null;
+        let cost = shift / reach + Math.abs(growthOf(guess, b)) - iouOf(guess, b) + (steps - 1) * 0.5;
+        const before = track.sightings[track.sightings.length - 2]?.box;
+        if (before) {
+            const dx = last.x + last.w / 2 - before.x - before.w / 2;
+            const dy = last.y + last.h / 2 - before.y - before.h / 2;
+            const ex = b.x + b.w / 2 - last.x - last.w / 2;
+            const ey = b.y + b.h / 2 - last.y - last.h / 2;
+            const was = Math.hypot(dx, dy);
+            const now = Math.hypot(ex, ey);
+            // A steady object does not turn back sharply.
+            if (was > size * 0.4 && now > size * 0.4 && (dx * ex + dy * ey) / (was * now) < -0.3) return null;
+            const trend = growthOf(before, last);
+            if (Math.abs(trend) > 0.2 && Math.abs(change) > 0.2 && trend * change < 0) cost += 0.5;
+            // Nor does it suddenly grow much faster than before.
+            if (Math.abs(change) > 0.5 && Math.abs(change - trend) > 0.5) return null;
+        }
+        return cost;
     }
 }
 
 function lastOf<T extends Rect & { score: number }>(track: Track<T>): Sighting<T> {
     return track.sightings[track.sightings.length - 1]!;
+}
+
+function growthOf(a: Rect, b: Rect): number {
+    return Math.log(Math.sqrt((b.w * b.h) / (a.w * a.h)));
 }
 
 /** Continues the last movement at half speed. */
@@ -84,11 +119,14 @@ function predicted<T extends Rect & { score: number }>(track: Track<T>, index: n
     const k = (0.5 * (index - last.index)) / (last.index - before.index);
     const a = before.box;
     const b = last.box;
+    const scale = Math.exp(Math.max(-0.5, Math.min(0.5, growthOf(a, b) * k)));
+    const w = b.w * scale;
+    const h = b.h * scale;
     return {
-        x: b.x + (b.x + b.w / 2 - a.x - a.w / 2) * k,
-        y: b.y + (b.y + b.h / 2 - a.y - a.h / 2) * k,
-        w: b.w,
-        h: b.h,
+        x: b.x + (b.x + b.w / 2 - a.x - a.w / 2) * k - (w - b.w) / 2,
+        y: b.y + (b.y + b.h / 2 - a.y - a.h / 2) * k - (h - b.h) / 2,
+        w,
+        h,
     };
 }
 
@@ -120,7 +158,8 @@ export function filledSightings<T extends Rect & { score: number }>(track: Track
         if (prev) {
             for (let index = prev.index + 1; index < next.index; index += 1) {
                 const share = (index - prev.index) / (next.index - prev.index);
-                const mix = (key: "x" | "y" | "w" | "h" | "score") => prev.box[key] + (next.box[key] - prev.box[key]) * share;
+                const mix = (key: "x" | "y" | "w" | "h" | "score") =>
+                    prev.box[key] + (next.box[key] - prev.box[key]) * share;
                 out.push({
                     index,
                     box: { ...prev.box, x: mix("x"), y: mix("y"), w: mix("w"), h: mix("h"), score: mix("score") },
