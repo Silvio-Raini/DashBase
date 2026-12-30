@@ -205,8 +205,6 @@ export type CloudKey =
     | "plateCountry"
     | "plateCountryHint"
     | "plateCity"
-    | "plateRegion"
-    | "plateParentRegion"
     | "plateConfidence"
     | "savePlate"
     | "addPlate"
@@ -451,8 +449,6 @@ const en: Record<CloudKey, string> = {
     plateCountry: "Country",
     plateCountryHint: "DE",
     plateCity: "City",
-    plateRegion: "Region",
-    plateParentRegion: "Parent region",
     plateConfidence: "Read confidence",
     savePlate: "Save plate",
     addPlate: "Add a plate",
@@ -698,8 +694,6 @@ const de: Record<CloudKey, string> = {
     plateCountry: "Land",
     plateCountryHint: "DE",
     plateCity: "Stadt",
-    plateRegion: "Region",
-    plateParentRegion: "Übergeordnete Region",
     plateConfidence: "Lesesicherheit",
     savePlate: "Kennzeichen speichern",
     addPlate: "Kennzeichen hinzufügen",

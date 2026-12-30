@@ -153,6 +153,87 @@ test("a plate from another camera brings that camera forward", async ({ page }) 
     await expectPausedAt(page, 0.5);
 });
 
+test("a vehicle seen several times gets one row that corrects all sightings", async ({ page }) => {
+    await mockApi(page, true, true, CLIP, { durationSec: 3, overlay: { trimStartSec: 1, trimEndSec: 3 } });
+    const camera = (id: string, channel: string) => ({
+        id,
+        filename: `2026_0101_100000_${channel}.mp4`,
+        contentType: "video/mp4",
+        byteSize: statSync(CLIP).size,
+        status: "ready",
+        kind: "original",
+        reviewStatus: "approved",
+        hasPoster: false,
+        hasGps: false,
+        durationSec: 3,
+        recordedAt: "2026-01-01T10:00:00.000Z",
+        channel,
+        overlay: {},
+    });
+    const front = camera(ASSET_ID, "front");
+    const rear = camera(REAR_ID, "rear");
+    await page.route(`**/api/assets/${ASSET_ID}`, (route) => route.fulfill({ json: { asset: front } }));
+    await page.route(`**/api/assets/${ASSET_ID}/channels`, (route) =>
+        route.fulfill({ json: { assets: [front, rear] } }),
+    );
+    await page.route(`**/api/assets/${REAR_ID}`, (route) => route.fulfill({ json: { asset: rear } }));
+    await page.route(`**/api/assets/${REAR_ID}/content`, (route) => fulfillVideo(route, CLIP));
+    const same = (id: string, at: number) => ({ ...reading(id, at, at + 0.3), number: "B AA 1" });
+    const stored: Record<string, Reading[]> = {
+        [ASSET_ID]: [same("aa", 1), same("bb", 2), reading("cc", 1.5)],
+        [REAR_ID]: [same("dd", 2.2)],
+    };
+    const sent: { id: string; body: { number: string; alsoReadingIds?: string[] } }[] = [];
+    for (const assetId of [ASSET_ID, REAR_ID]) {
+        await page.route(`**/api/assets/${assetId}/plates`, (route) =>
+            route.fulfill({ json: { width: 640, height: 360, readings: stored[assetId] } }),
+        );
+        await page.route(`**/api/assets/${assetId}/plates/*`, (route) => {
+            const body = route.request().postDataJSON() as { number: string; alsoReadingIds?: string[] };
+            sent.push({ id: new URL(route.request().url()).pathname.split("/").pop() ?? "", body });
+            for (const list of Object.values(stored)) {
+                for (const item of list) {
+                    if (item.number === "B AA 1") Object.assign(item, { number: body.number, corrected: true });
+                }
+            }
+            return route.fulfill({ json: { reading: stored[ASSET_ID]![0], key: "aa" } });
+        });
+    }
+
+    await page.goto(`/en/library?assets=${ASSET_ID}`);
+    await waitForCloudPlayback(page);
+    await expect(page.locator("#dashbase-plate-opener")).toHaveAccessibleName("Plates 2");
+    const dialog = await openPlateDialog(page);
+    await expect(dialog.locator("[data-reading-id]")).toHaveCount(2);
+    await expect(row(dialog, "aa")).toContainText("Front");
+    await expect(row(dialog, "aa")).toContainText("Rear");
+    await expect(row(dialog, "aa").locator(".dashbase-plate-jump")).toHaveText("0:01");
+
+    await editPlate(row(dialog, "aa"));
+    await dialog.locator("#dashbase-plate-number-aa").fill("B NEW 2");
+    await dialog.getByRole("button", { name: "Save plate" }).click();
+    await expect(dialog.locator(".dashbase-plate-editor-status")).toHaveText("Saved");
+    expect(sent).toEqual([{ id: "aa", body: expect.objectContaining({ number: "B NEW 2", alsoReadingIds: ["dd"] }) }]);
+    await expect(dialog.locator("[data-reading-id]")).toHaveCount(2);
+    await expect(row(dialog, "aa")).toContainText("B NEW 2");
+    await row(dialog, "aa").locator(".dashbase-plate-jump").click();
+    await expectPausedAt(page, 1);
+});
+
+test("a vehicle jumps to its first sighting inside the cut", async ({ page }) => {
+    await mockPlates(page, [reading("aa", 0.1, 0.4), { ...reading("bb", 2, 2.4), number: "B AA 1" }], {
+        overlay: { trimStartSec: 1, trimEndSec: 2.5 },
+    });
+    await page.goto(`/en/library?assets=${ASSET_ID}`);
+    await waitForCloudPlayback(page);
+    const dialog = await openPlateDialog(page);
+    await expect(dialog.locator("[data-reading-id]")).toHaveCount(1);
+    await row(dialog, "aa")
+        .getByRole("button", { name: /at 0:01/ })
+        .click();
+    await expectPausedAt(page, 2);
+});
+
 test("pending review offers the same plate dialog", async ({ page }) => {
     await mockPlates(page, [reading("aa", 2)], { reviewStatus: "pending" });
     await page.goto(`/en/pending?assets=${ASSET_ID}`);

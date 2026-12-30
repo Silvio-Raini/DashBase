@@ -1,6 +1,7 @@
 import { isoCountry, localizeOrigin, pickRegion } from "./details.js";
 import { compactPlateText } from "./format.js";
 import { type RegionLanguage, regionLanguage, STORED_REGION_LANGUAGE } from "./regions/lookup.js";
+import { vehicleKey } from "./rows.js";
 import type { PlateBoxSample, PlateReadingRow, PlateRegionFields } from "./types.js";
 
 export interface PlateGroup extends PlateRegionFields {
@@ -117,17 +118,14 @@ export interface VehiclePlate extends PlateRegionFields {
     sightings: VehicleSighting[];
 }
 
-/**
- * One entry per vehicle of a recording. Sightings share an entry while they
- * share a track and the same text, so a corrected sighting stands alone.
- */
+/** One entry per vehicle of a recording: every sighting of the same plate. */
 export function groupVehicles(
     readings: readonly PlateReadingRow[],
     language: RegionLanguage = STORED_REGION_LANGUAGE,
 ): VehiclePlate[] {
     const groups = new Map<string, PlateReadingRow[]>();
     for (const row of [...readings].sort((a, b) => a.startSec - b.startSec)) {
-        const key = row.trackId ? `${row.trackId}\n${plateKey(row.country, row.number)}` : `row:${row.id}`;
+        const key = vehicleKey(row);
         const list = groups.get(key);
         if (list) list.push(row);
         else groups.set(key, [row]);

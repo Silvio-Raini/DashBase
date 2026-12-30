@@ -337,25 +337,6 @@ body.dashbase-pending .dashbase-plate-editor-host {
 
 .dashbase-plate-origin {
     flex-basis: 100%;
-    display: flex;
-    flex-wrap: wrap;
-    gap: 0 var(--dc-space-3);
-    margin: 0;
-    min-width: 0;
-}
-
-.dashbase-plate-origin-item {
-    display: flex;
-    align-items: baseline;
-    gap: 6px;
-    min-width: 0;
-}
-
-.dashbase-plate-origin-label {
-    flex: none;
-}
-
-.dashbase-plate-origin-value {
     margin: 0;
     min-width: 0;
     color: var(--fg);

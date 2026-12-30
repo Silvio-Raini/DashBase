@@ -148,3 +148,63 @@ export function cropBandCode(image: RgbImage, band: Rect): RgbImage | null {
     const crop = cropImage(image, { x: band.x, y: band.y + band.h * 0.55, w: band.w, h: band.h * 0.42 });
     return crop && crop.height >= 4 ? crop : null;
 }
+
+/** How much bluer than the plate ground a faded band must be, in 8-bit levels. */
+const MIN_FADED_TINT = 12;
+const MIN_FADED_FILL = 0.4;
+
+/**
+ * Locates the right band of a plate known to carry one. Large glyphs eat into
+ * the measured width, so it takes at least the width of the left band. A band
+ * too faded for `findBands` is sought opposite the left one.
+ */
+export function locateRightBand(image: RgbImage, bands: PlateBands): Rect | null {
+    const { left, right } = bands;
+    if (!left) return right;
+    if (right) {
+        if (right.w >= left.w) return right;
+        return { ...right, x: right.x - (left.w - right.w) / 2, w: left.w };
+    }
+    // Two-line plates do not mirror their bands.
+    if (image.width < image.height * 2.5) return null;
+    const tint = (x: number, y: number) => {
+        const i = (y * image.width + x) * 3;
+        return image.data[i + 2]! - image.data[i]!;
+    };
+    const top = Math.round(left.y + left.h / 2);
+    const bottom = Math.min(image.height, Math.round(left.y + left.h));
+    const ground: number[] = [];
+    const step = Math.max(1, Math.round(image.width / 100));
+    for (let y = top; y < bottom; y += 1) {
+        for (let x = Math.round(image.width * 0.3); x < image.width * 0.7; x += step) ground.push(tint(x, y));
+    }
+    if (ground.length === 0) return null;
+    const base = ground.sort((a, b) => a - b)[Math.floor(ground.length / 2)]!;
+    const mirrored = image.width - left.x - left.w;
+    let best = 0;
+    let bestX = mirrored;
+    const reach = Math.round(left.w / 2);
+    for (let x = Math.max(0, mirrored - reach); x <= Math.min(image.width - left.w, mirrored + reach); x += 1) {
+        let count = 0;
+        for (let y = top; y < bottom; y += 1) {
+            for (let i = 0; i < left.w; i += 1) if (tint(x + i, y) - base >= MIN_FADED_TINT) count += 1;
+        }
+        const fill = count / ((bottom - top) * left.w);
+        if (fill > best) {
+            best = fill;
+            bestX = x;
+        }
+    }
+    return best >= MIN_FADED_FILL ? { x: bestX, y: left.y, w: left.w, h: left.h } : null;
+}
+
+/** A roomier cut of the code, for when the tight one clips a glyph. */
+export function cropBandCodeWide(image: RgbImage, band: Rect): RgbImage | null {
+    const crop = cropImage(image, {
+        x: band.x - band.w * 0.2,
+        y: band.y + band.h * 0.5,
+        w: band.w * 1.4,
+        h: band.h * 0.5,
+    });
+    return crop && crop.height >= 4 ? crop : null;
+}

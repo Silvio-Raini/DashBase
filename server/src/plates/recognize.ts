@@ -1,16 +1,29 @@
 import { readBandText } from "./band-ocr.js";
-import { cropBandCode, findBands, type PlateBands } from "./bands.js";
+import { cropBandCode, cropBandCodeWide, findBands, locateRightBand, type PlateBands } from "./bands.js";
 import { countryFromBandCode, isSureCountry, MODEL_COUNTRIES, resolveCountry } from "./countries.js";
-import { ambiguousPrefixLengths, hasBandRegion, isPlausiblePlate, parseBandRegion, parsePlate } from "./format.js";
+import {
+    ambiguousPrefixLengths,
+    hasBandRegion,
+    inscriptionPlace,
+    isPlausiblePlate,
+    parseBandRegion,
+    parsePlate,
+} from "./format.js";
 import type { Rect, RgbImage } from "./image.js";
+import { readInscription } from "./inscription.js";
+import { COUNTRY_LAYOUTS } from "./layouts.js";
 import { type OcrResult, readPlateCrop } from "./ocr.js";
 import type { PlateRegion } from "./regions/lookup.js";
 import { measurePrefixLength } from "./split.js";
 import type { PlateTrack, TrackCrop } from "./track.js";
-import { majority, plateDistance, voteCharacters } from "./vote.js";
+import { majority, plateDistance, type VoteResult, voteCharacters } from "./vote.js";
 
 const MIN_CROP_CONFIDENCE = 0.4;
-const MIN_TRACK_CONFIDENCE = 0.75;
+/** Matches PLATE_SURE_CONFIDENCE in src/cloud/plate-hit.ts; the client marks lower values uncertain. */
+export const SURE_TRACK_CONFIDENCE = 0.75;
+/** Between this and SURE_TRACK_CONFIDENCE a well-supported track stays as a best guess. */
+const MIN_UNCERTAIN_CONFIDENCE = 0.55;
+const MIN_UNCERTAIN_LENGTH = 5;
 /** A plate read from one crop alone has no second opinion. */
 const MIN_SINGLE_CONFIDENCE = 0.9;
 const MIN_BAND_CONFIDENCE = 0.5;
@@ -56,8 +69,9 @@ export async function recognizeTrack(
     const readings = consistentReadings(all);
     const vote = voteCharacters(readings.map((reading) => reading.ocr));
     if (!vote) return null;
-    const floor = readings.length > 1 ? MIN_TRACK_CONFIDENCE : MIN_SINGLE_CONFIDENCE;
-    if (vote.confidence < floor) return null;
+    const isUncertain = vote.confidence < SURE_TRACK_CONFIDENCE;
+    if (readings.length === 1 && vote.confidence < MIN_SINGLE_CONFIDENCE) return null;
+    if (isUncertain && !isSupportedGuess(vote, readings, all.length)) return null;
 
     const scores = meanScores(readings);
     const hasLeftBand = isMostly(readings, (reading) => reading.bands.left !== null);
@@ -76,11 +90,18 @@ export async function recognizeTrack(
         if (prefixLength !== null) splits.set(vote.text, prefixLength);
     }
     const parsed = parsePlate(vote.text, countryCode, { prefixLength });
+    if (isUncertain && (!countryCode || (COUNTRY_LAYOUTS[countryCode] && !parsed.isKnownLayout))) return null;
 
     let region = parsed.region;
-    if (!region && hasRightBand && hasBandRegion(countryCode)) {
-        const codes = await readBandCodes(readings, (bands) => bands.right);
-        region = majority(codes.map((code) => parseBandRegion(code, countryCode)).filter((hit) => hit !== null));
+    if (!region && countryCode && hasBandRegion(countryCode)) region = await readRightBand(readings, countryCode);
+    const place = inscriptionPlace(countryCode);
+    if (!region && countryCode && place && parsed.isKnownLayout) {
+        const found: PlateRegion[] = [];
+        for (const reading of readings.slice(0, MAX_BAND_CROPS)) {
+            const hit = await readInscription(reading.crop.image, place, countryCode);
+            if (hit) found.push(hit);
+        }
+        region = majority(found);
     }
 
     return {
@@ -94,6 +115,18 @@ export async function recognizeTrack(
         confidence: vote.confidence,
         best,
     };
+}
+
+/**
+ * A guess below the sure level needs several crops of one length that back
+ * each other and make up most of what the track showed.
+ */
+function isSupportedGuess(vote: VoteResult, readings: readonly CropReading[], total: number): boolean {
+    if (vote.confidence < MIN_UNCERTAIN_CONFIDENCE || vote.voters < 2) return false;
+    if (vote.text.length < MIN_UNCERTAIN_LENGTH || !/\d/.test(vote.text)) return false;
+    if (readings.length * 3 < total * 2) return false;
+    const close = readings.filter((reading) => plateDistance(reading.ocr.text, vote.text) <= 1).length;
+    return close >= 2 && close * 2 > readings.length;
 }
 
 /** Drops readings of another vehicle that slipped into the track. */
@@ -113,6 +146,30 @@ export async function readBandCode(image: RgbImage, band: Rect): Promise<string 
     const code = crop ? await readBandText(crop) : null;
     if (!code || code.confidence < MIN_BAND_CONFIDENCE || code.text.length > 4) return null;
     return code.text;
+}
+
+async function readRightBand(readings: readonly CropReading[], countryCode: string): Promise<PlateRegion | null> {
+    const found: PlateRegion[] = [];
+    let tried = 0;
+    for (const { crop, bands } of readings) {
+        const band = locateRightBand(crop.image, bands);
+        if (!band) continue;
+        for (const cut of [cropBandCode, cropBandCodeWide]) {
+            const image = cut(crop.image, band);
+            const code = image ? await readBandText(image) : null;
+            const hit =
+                code && code.confidence >= MIN_BAND_CONFIDENCE && code.text.length <= 4
+                    ? parseBandRegion(code.text, countryCode)
+                    : null;
+            if (hit) {
+                found.push(hit);
+                break;
+            }
+        }
+        tried += 1;
+        if (tried >= MAX_BAND_CROPS) break;
+    }
+    return majority(found);
 }
 
 async function readBandCodes(

@@ -3,8 +3,10 @@ import {
     ambiguousPrefixLengths,
     compactPlateText,
     guessCountry,
+    isOutsidePlateText,
     isPlausiblePlate,
     parseBandRegion,
+    parseInscription,
     parsePlate,
 } from "./format.js";
 import { COUNTRY_LAYOUTS } from "./layouts.js";
@@ -47,6 +49,23 @@ describe("parsePlate", () => {
         ["AB12CDE", "GB", "AB12 CDE", "AB"],
         ["WA12345", "PL", "WA 12345", "WA"],
         ["123ABC75", "FR", "123 ABC 75", "75"],
+        ["ABC1D23", "BR", "ABC1D23", "ABC"],
+        ["RIO1234", "BR", "RIO-1234", "RIO"],
+        ["ABC123D", "MX", "ABC-123-D", "AB"],
+        ["ZPA123D", "MX", "ZPA-123-D", "ZPA"],
+        ["DD1234E", "MX", "DD-1234-E", "DD"],
+        ["A123BHA", "MX", "A-123-BHA", "BHA"],
+        ["123CH456", "MX", "123-CH-456", "CH"],
+        ["Y123DA", "MX", "Y123DA", "DA"],
+        ["Z123AB", "MX", "Z123AB", "AB"],
+        ["S123ABC", "AU", "S123 ABC", "S"],
+        ["XQ12AA", "AU", "XQ 12 AA", "Q"],
+        ["G1234A", "GI", "G 1234 A", "G"],
+        ["AY1234", "GG", "AY 1234", "AY"],
+        ["PU123A", "SG", "PU 123A", "PU"],
+        ["TAXI001G", "MT", "TAXI 001 G", "G"],
+        ["L123456", "PT", "L-123456", "L"],
+        ["R12345", "IS", "R 12345", "R"],
     ])("places the region code of %s in %s", (raw, country, plate, code) => {
         const parsed = parsePlate(raw, country);
         expect(parsed.plate).toBe(plate);
@@ -78,6 +97,21 @@ describe("parsePlate", () => {
         expect(parsePlate("OLD A 123", "DE").region).toMatchObject({ code: "OLD", isActive: false });
     });
 
+    it("tells apart the same letters in different Mexican series", () => {
+        expect(parsePlate("DDA123B", "MX").region?.regionName.en).toBe("Baja California Sur");
+        expect(parsePlate("DD1234B", "MX").region?.regionName.en).toBe("Chihuahua");
+        // Two states share FY on trucks.
+        expect(parsePlate("FY1234B", "MX").region).toBeNull();
+    });
+
+    it("leaves plates outside a regional series without a region", () => {
+        expect(parsePlate("SAV1234", "BR")).toMatchObject({ plate: "SAV-1234", region: null });
+        expect(parsePlate("SBA1234A", "SG")).toMatchObject({ plate: "SBA 1234A", region: null });
+        expect(parsePlate("AA12BB", "PT")).toMatchObject({ plate: "AA-12-BB", region: null });
+        expect(parsePlate("JO123", "IS")).toMatchObject({ plate: "JO 123", region: null });
+        expect(parsePlate("CA12BB", "AU")).toMatchObject({ plate: "CA 12 BB", region: null });
+    });
+
     it("formats layouts without a region", () => {
         expect(parsePlate("AB123CD", "FR")).toMatchObject({ plate: "AB-123-CD", region: null });
         expect(parsePlate("AB123C", "NL").plate).toBe("AB-123-C");
@@ -91,7 +125,10 @@ describe("parsePlate", () => {
     it("has a layout for every vendored country", () => {
         for (const country of regionCountries()) {
             const layouts = COUNTRY_LAYOUTS[country];
-            expect(layouts && (layouts.regional.length > 0 || layouts.hasBandRegion), country).toBe(true);
+            expect(
+                Boolean(layouts && (layouts.regional.length > 0 || layouts.hasBandRegion || layouts.inscription)),
+                country,
+            ).toBe(true);
         }
     });
 });
@@ -107,6 +144,26 @@ describe("parseBandRegion", () => {
     it("ignores countries without a region band", () => {
         expect(parseBandRegion("B", "DE")).toBeNull();
         expect(parseBandRegion("00", "FR")).toBeNull();
+    });
+});
+
+describe("parseInscription", () => {
+    it("finds a province by its printed name", () => {
+        expect(parseInscription("PHNOMPENH", "KH")?.code).toBe("PHNOM PENH");
+        expect(parseInscription("PHNOMPENHE", "KH")?.code).toBe("PHNOM PENH");
+        expect(parseInscription("POLICE", "KH")).toBeNull();
+    });
+
+    it("finds a province by its printed number", () => {
+        expect(parseInscription("01", "TH")?.regionName.en).toBe("Bangkok");
+        expect(parseInscription("O1", "TH")).toBeNull();
+        expect(parseInscription("01", "DE")).toBeNull();
+    });
+
+    it("knows which codes sit outside the plate text", () => {
+        expect(isOutsidePlateText("SIEM REAP", "KH")).toBe(true);
+        expect(isOutsidePlateText("75", "FR")).toBe(true);
+        expect(isOutsidePlateText("NI", "DE")).toBe(false);
     });
 });
 

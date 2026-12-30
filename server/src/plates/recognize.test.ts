@@ -2,10 +2,11 @@ import { execFileSync } from "node:child_process";
 import { resolve } from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
 import { closeBandOcr, decodeBandText } from "./band-ocr.js";
-import { findBands } from "./bands.js";
+import { findBands, locateRightBand } from "./bands.js";
 import { countryFromBandCode, MODEL_COUNTRIES } from "./countries.js";
 import { suppressOverlaps, tileRects } from "./geometry.js";
 import type { RgbImage } from "./image.js";
+import { codeAfterCountryName } from "./inscription.js";
 import { assignCorrectionMatches, mergeTracks } from "./merge.js";
 import { closePlateOcr, decodeOcr, type OcrResult } from "./ocr.js";
 import { measureCrop } from "./quality.js";
@@ -173,6 +174,32 @@ describe("findBands", () => {
     });
 });
 
+describe("locateRightBand", () => {
+    it("gives a narrowed right band the width of the left one", () => {
+        const bands = { left: { x: 10, y: 10, w: 40, h: 80 }, right: { x: 360, y: 10, w: 20, h: 80 } };
+        expect(locateRightBand(canvas(400, 100), bands)).toEqual({ x: 350, y: 10, w: 40, h: 80 });
+    });
+
+    it("finds a faded right band opposite the left one", () => {
+        const image = canvas(400, 100);
+        fill(image, 10, 10, 40, 80, BLUE);
+        expect(locateRightBand(image, findBands(image))).toBeNull();
+        fill(image, 350, 10, 40, 80, [190, 200, 225]);
+        const bands = findBands(image);
+        expect(bands.right).toBeNull();
+        expect(locateRightBand(image, bands)).toEqual({ x: 350, y: 10, w: 40, h: 80 });
+    });
+});
+
+describe("codeAfterCountryName", () => {
+    it("takes only the code behind the country name", () => {
+        expect(codeAfterCountryName("THAILAND42")).toBe("42");
+        expect(codeAfterCountryName("THA1LAND42")).toBeNull();
+        expect(codeAfterCountryName("THALLAND01")).toBe("01");
+        expect(codeAfterCountryName("N2222")).toBeNull();
+    });
+});
+
 describe("decodeBandText", () => {
     it("collapses repeats and skips blanks", () => {
         const classes = 438;
@@ -228,11 +255,34 @@ describe("recognizeTrack", () => {
         expect(result).toMatchObject({ rawPlate: "W0BKT482", plate: "WOB KT 482" });
     });
 
-    it("drops uncertain tracks and asks more of a single crop", async () => {
+    it("asks more of a single crop", async () => {
         const of = track(1, [0, 0.5]);
         expect(await recognizeTrack(of, readings(of, [ocr("NISH2004", 0.8)]))).toBeNull();
         expect(await recognizeTrack(of, readings(of, [ocr("NISH2004", 0.8), ocr("NISH2004", 0.8)]))).not.toBeNull();
-        expect(await recognizeTrack(of, readings(of, [ocr("NISH2004", 0.6), ocr("NISH2004", 0.6)]))).toBeNull();
+    });
+
+    it("keeps a supported guess below the sure level", async () => {
+        const of = track(1, [0, 0.5, 1]);
+        const result = await recognizeTrack(
+            of,
+            readings(of, [ocr("NISH2004", 0.65), ocr("NISH2004", 0.65), ocr("NISH2001", 0.5)]),
+        );
+        expect(result).toMatchObject({ plate: "NI SH 2004", countryCode: "DE" });
+        expect(result!.confidence).toBeLessThan(0.75);
+    });
+
+    it.each([
+        ["too weak", [ocr("NISH2004", 0.5), ocr("NISH2004", 0.5)]],
+        ["no country", [ocr("12AB345", 0.65, null), ocr("12AB345", 0.65, null)]],
+        ["no layout", [ocr("12345678", 0.65, "FR"), ocr("12345678", 0.65, "FR")]],
+        ["split readings", [ocr("NISH2004", 0.65), ocr("NISH2099", 0.6)]],
+        ["mostly other text", [ocr("NISH2004", 0.65), ocr("NISH2004", 0.65), ocr("ZZ999ZZ", 0.5), ocr("QQ555QQ", 0.5)]],
+    ])("drops an implausible guess: %s", async (_name, results) => {
+        const of = track(
+            1,
+            results.map((_, i) => i / 2),
+        );
+        expect(await recognizeTrack(of, readings(of, results))).toBeNull();
     });
 
     it("reads the codes in both bands of a synthetic crop", async () => {
@@ -293,6 +343,20 @@ describe("mergeTracks", () => {
         expect(new Set(later.map((item) => item.number))).toEqual(new Set(["NI SH 2004"]));
         const beside = mergeTracks([lead, await recognized(2, [0.5], "NISH2001", 700)]);
         expect(new Set(beside.map((item) => item.trackId)).size).toBe(2);
+    });
+
+    it("lets a sure reading lead over a longer guess", async () => {
+        const of = track(2, [20, 20.5, 21]);
+        const guess = (await recognizeTrack(
+            of,
+            readings(
+                of,
+                [0, 1, 2].map(() => ocr("NISH2099", 0.65)),
+            ),
+        ))!;
+        const merged = mergeTracks([guess, await recognized(1, [0, 0.5], "NISH2004")]);
+        expect(merged.map((item) => item.number)).toEqual(["NI SH 2004", "NI SH 2004"]);
+        expect(merged[1]!.confidence).toBeGreaterThan(0.75);
     });
 
     it("starts the span where the plate becomes readable", async () => {

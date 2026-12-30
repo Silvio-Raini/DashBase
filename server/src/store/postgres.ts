@@ -1,6 +1,6 @@
 import postgres from "postgres";
 import { pickRegion, storedDetails } from "../plates/details.js";
-import { correctRow, manualRow, planReread } from "../plates/rows.js";
+import { correctVehicle, manualRow, planReread } from "../plates/rows.js";
 import type { PlateBoxSample, PlateRegionFields } from "../plates/types.js";
 import { buildSummary } from "../summary.js";
 import type {
@@ -1162,7 +1162,8 @@ class PostgresStore implements Store {
             WHERE r.id = ${readingId} AND r.user_id = ${userId} AND a.deleted_at IS NULL`;
         const row = current[0] ? plateOf(current[0]) : null;
         if (!row) return null;
-        await this.updatePlateRow(correctRow(row, patch, at));
+        const siblings = await this.listPlateReadings(userId, row.assetId);
+        for (const next of correctVehicle(row, siblings, patch, at)) await this.updatePlateRow(next);
         const updated = await this.sql<Record<string, unknown>[]>`
             SELECT ${this.sql.unsafe(PLATE)} FROM plate_readings r WHERE r.id = ${readingId} AND r.user_id = ${userId}`;
         return updated[0] ? plateOf(updated[0]) : null;

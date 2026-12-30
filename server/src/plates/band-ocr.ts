@@ -18,12 +18,16 @@ export interface BandCode {
 
 let modelPromise: Promise<OnnxModel> | null = null;
 
+export function bandModelPath(): string | null {
+    return findOcrFile(MODEL_FILE);
+}
+
 /**
  * Reads the short code in a blue band. The plate model cannot read one or two
  * isolated characters, so this uses a general text recognizer.
  */
 export async function readBandText(image: RgbImage): Promise<BandCode | null> {
-    const path = findOcrFile(MODEL_FILE);
+    const path = bandModelPath();
     if (!path) return null;
     modelPromise ??= openOnnxModel(path);
     const model = await modelPromise;

@@ -8,6 +8,7 @@ import {
     loadCountryRegions,
     regionCountries,
     regionLanguage,
+    regionsForCode,
 } from "./lookup.js";
 
 describe("plate region index", () => {
@@ -48,6 +49,23 @@ describe("plate region index", () => {
         const serbia = loadCountryRegions("RS")!;
         expect(findRegion(serbia, "BC")).toBeNull();
         expect(findRegion(serbia, "BČ")?.code).toBe("BČ");
+    });
+
+    it("resolves a code inside a block to that code", () => {
+        const brazil = loadCountryRegions("BR")!;
+        expect(findRegion(brazil, "ABC")).toMatchObject({
+            code: "ABC",
+            folded: "ABC",
+            position: "prefix",
+            codeType: "letters",
+            isActive: false,
+            regionName: { en: "Paraná" },
+            parentRegion: { de: "Brasilien" },
+        });
+        const mexico = loadCountryRegions("MX")!;
+        expect(findRegion(mexico, "DD", "prefix")).toBeNull();
+        expect(findRegion(mexico, "DD", "prefix", "truck")?.regionName.en).toBe("Chihuahua");
+        expect(regionsForCode(mexico, "DD").length).toBeGreaterThan(1);
     });
 
     it("reads the language from a tag or header", () => {

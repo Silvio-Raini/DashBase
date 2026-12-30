@@ -437,6 +437,7 @@ export interface Store {
         version: number,
         at: string,
     ): Promise<void>;
+    /** Corrects the reading and every other sighting of the same plate in its recording. */
     correctPlateReading(
         userId: string,
         readingId: string,

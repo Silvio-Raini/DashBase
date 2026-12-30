@@ -76,6 +76,8 @@ export interface PlateCorrection {
     city?: string | null;
     /** False restores the last automatic reading. */
     corrected?: boolean;
+    /** Finished result for a vehicle seen in several recordings. Only the server sets it. */
+    shared?: Pick<PlateReadingRow, "number" | "country" | "city"> & PlateRegionFields;
 }
 
 export interface PlateReader {

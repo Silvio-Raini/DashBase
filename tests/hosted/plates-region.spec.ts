@@ -73,8 +73,7 @@ test("the plate dialog shows region and parent region and follows a correction",
     const languages = await mockRegions(page);
     const dialog = await open(page, "en");
     const row = dialog.locator('[data-reading-id="one"]');
-    await expect(row.locator(".dashbase-plate-region")).toHaveText("RegionCity of Cologne");
-    await expect(row.locator(".dashbase-plate-parent-region")).toHaveText("Parent regionNorth Rhine-Westphalia");
+    await expect(row.locator(".dashbase-plate-origin")).toHaveText("City of Cologne · North Rhine-Westphalia");
     await expect(row.locator(".plate-face-city")).toHaveCount(0);
     await expect(dialog.locator('[data-reading-id="two"] .dashbase-plate-origin')).toHaveCount(0);
     expect(new Set(languages)).toEqual(new Set(["en"]));
@@ -83,8 +82,7 @@ test("the plate dialog shows region and parent region and follows a correction",
     await expect(row.locator("#dashbase-plate-city-one")).toHaveValue("City of Cologne");
     await row.locator("#dashbase-plate-number-one").fill("M XY 987");
     await row.getByRole("button", { name: "Save plate" }).click();
-    await expect(row.locator(".dashbase-plate-region dd")).toHaveText("City of Munich / District of Munich");
-    await expect(row.locator(".dashbase-plate-parent-region dd")).toHaveText("Bavaria");
+    await expect(row.locator(".dashbase-plate-origin")).toHaveText("City of Munich / District of Munich · Bavaria");
 });
 
 test.describe("phone", () => {
@@ -94,9 +92,7 @@ test.describe("phone", () => {
         const languages = await mockRegions(page);
         const dialog = await open(page, "de");
         const row = dialog.locator('[data-reading-id="one"]');
-        await expect(row.locator(".dashbase-plate-parent-region")).toHaveText(
-            "Übergeordnete RegionNordrhein-Westfalen",
-        );
+        await expect(row.locator(".dashbase-plate-origin")).toHaveText(`${NAMES.de.K.join(" · ")}`);
         expect(new Set(languages)).toEqual(new Set(["de"]));
         const body = dialog.locator(".dashbase-plate-modal-body");
         expect(await body.evaluate((node) => node.scrollWidth - node.clientWidth)).toBeLessThanOrEqual(0);

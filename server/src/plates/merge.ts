@@ -2,7 +2,7 @@ import { regionFields } from "./details.js";
 import { compactPlateText } from "./format.js";
 import { iouOf } from "./geometry.js";
 import type { Rect } from "./image.js";
-import type { RecognizedTrack } from "./recognize.js";
+import { type RecognizedTrack, SURE_TRACK_CONFIDENCE } from "./recognize.js";
 import { MIN_READ_WIDTH_PX } from "./track.js";
 import type { AutomaticPlateReading, PlateBoxSample } from "./types.js";
 import { plateDistance } from "./vote.js";
@@ -22,7 +22,11 @@ interface Vehicle {
  */
 export function mergeTracks(tracks: readonly RecognizedTrack[]): AutomaticPlateReading[] {
     const vehicles: Vehicle[] = [];
-    const ranked = [...tracks].sort((a, b) => b.readings.length - a.readings.length || b.confidence - a.confidence);
+    const isSure = (track: RecognizedTrack) => Number(track.confidence >= SURE_TRACK_CONFIDENCE);
+    // A sure reading leads even when a guess has more crops.
+    const ranked = [...tracks].sort(
+        (a, b) => isSure(b) - isSure(a) || b.readings.length - a.readings.length || b.confidence - a.confidence,
+    );
     for (const track of ranked) {
         const home = vehicles.find((vehicle) => belongsTo(vehicle, track));
         if (!home) {
@@ -30,7 +34,9 @@ export function mergeTracks(tracks: readonly RecognizedTrack[]): AutomaticPlateR
             continue;
         }
         home.tracks.push(track);
-        if (!home.lead.countryCode && track.countryCode && track.compact === home.lead.compact) home.lead = track;
+        if (!home.lead.countryCode && track.countryCode && track.compact === home.lead.compact) {
+            home.lead = { ...track, confidence: Math.max(track.confidence, home.lead.confidence) };
+        }
     }
     for (const vehicle of vehicles) vehicle.tracks.sort((a, b) => startOf(a) - startOf(b));
     vehicles.sort((a, b) => startOf(a.tracks[0]!) - startOf(b.tracks[0]!) || a.lead.best.box.x - b.lead.best.box.x);
@@ -79,7 +85,8 @@ function belongsTo(vehicle: Vehicle, track: RecognizedTrack): boolean {
     const distance = plateDistance(lead.compact, track.compact);
     if (distance === 0) return true;
     // A near miss joins only when it is weaker and never on screen together.
-    if (distance > 1 || track.compact.length < 5) return false;
+    const isGuess = track.confidence < SURE_TRACK_CONFIDENCE && lead.confidence >= SURE_TRACK_CONFIDENCE;
+    if (distance > (isGuess ? 2 : 1) || track.compact.length < 5) return false;
     if (track.readings.length > 2 && track.confidence >= lead.confidence) return false;
     return vehicle.tracks.every((other) => endOf(other) < startOf(track) || endOf(track) < startOf(other));
 }

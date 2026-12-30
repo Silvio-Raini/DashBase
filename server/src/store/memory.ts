@@ -1,5 +1,5 @@
 import { isLibraryAsset, isPendingAsset } from "../library-entry.js";
-import { correctRow, manualRow, planReread } from "../plates/rows.js";
+import { correctVehicle, manualRow, planReread } from "../plates/rows.js";
 import { buildSummary } from "../summary.js";
 import type {
     AssetListQuery,
@@ -635,7 +635,10 @@ export function createMemoryStore(): Store {
         async correctPlateReading(userId, readingId, patch, at) {
             const row = plateReadings.find((item) => item.id === readingId && item.userId === userId);
             if (!row || !visibleAsset(userId, row.assetId)) return null;
-            Object.assign(row, correctRow(row, patch, at));
+            for (const next of correctVehicle(row, plateReadings, patch, at)) {
+                const target = plateReadings.find((item) => item.id === next.id);
+                if (target) Object.assign(target, next);
+            }
             return cloneReading(row);
         },
         async insertManualPlateReading(userId, assetId, reading, at) {

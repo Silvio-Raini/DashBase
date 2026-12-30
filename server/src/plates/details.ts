@@ -1,10 +1,10 @@
 import { isIsoCountry } from "./countries.js";
-import { parseBandRegion, parsePlate } from "./format.js";
+import { isOutsidePlateText, parsePlate } from "./format.js";
 import {
-    findRegion,
     loadCountryRegions,
     type PlateRegion,
     type RegionLanguage,
+    regionsForCode,
     STORED_REGION_LANGUAGE,
 } from "./regions/lookup.js";
 import type { AutomaticPlateReading, PlateDetails, PlateReadingRow, PlateRegionFields } from "./types.js";
@@ -57,15 +57,15 @@ export function ownerRegion(number: string, country: string | null): PlateRegion
 }
 
 /**
- * Region after an owner correction. A code read from the right band is not
- * part of the number, so it survives while the country stays.
+ * Region after an owner correction. A code read from a band or an inscription
+ * is not part of the number, so it survives while the country stays.
  */
 export function correctedRegion(row: PlateReadingRow, number: string, country: string | null): PlateRegionFields {
     const isSameCountry = isoCountry(country) === isoCountry(row.country);
     if (isSameCountry && number === row.number) return pickRegion(row);
     const next = ownerRegion(number, country);
     if (next.regionCode || !isSameCountry || !row.regionCode) return next;
-    return parseBandRegion(row.regionCode, isoCountry(country))?.code === row.regionCode ? pickRegion(row) : next;
+    return isOutsidePlateText(row.regionCode, isoCountry(country)) ? pickRegion(row) : next;
 }
 
 /** The dataset entry behind stored region fields, for other languages. */
@@ -77,12 +77,11 @@ export function storedRegion(fields: {
     if (!fields.regionCode) return null;
     const index = loadCountryRegions(isoCountry(fields.country));
     if (!index) return null;
-    const named = index.regions.find(
-        (region) =>
-            region.code === fields.regionCode &&
-            (region.regionName.de === fields.regionName || region.regionName.en === fields.regionName),
+    const candidates = regionsForCode(index, fields.regionCode).filter((region) => region.code === fields.regionCode);
+    const named = candidates.find(
+        (region) => region.regionName.de === fields.regionName || region.regionName.en === fields.regionName,
     );
-    return named ?? findRegion(index, fields.regionCode);
+    return named ?? candidates[0] ?? null;
 }
 
 /** Region names in the requested language. A city taken from the region follows. */

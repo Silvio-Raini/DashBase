@@ -1,14 +1,22 @@
 import { execFile, spawn } from "node:child_process";
 import { promisify } from "node:util";
+import { bandModelPath } from "./band-ocr.js";
 import { detectPlates } from "./detect.js";
 import { mergeTracks } from "./merge.js";
 import { ocrModelPath } from "./ocr.js";
+import { assertRegionIndex } from "./regions/lookup.js";
 import { type RecognizedTrack, readTrack, recognizeTrack } from "./recognize.js";
 import { type PlateTrack, PlateTracker } from "./track.js";
 import type { AutomaticPlateReading, PlateReader } from "./types.js";
 
 const execFileAsync = promisify(execFile);
 const SAMPLE_FPS = 2;
+
+/** Fails when the files the reader needs beside the detector are missing. */
+export function assertPlateReaderFiles(): void {
+    if (!ocrModelPath() || !bandModelPath()) throw new Error("plate ocr model missing");
+    assertRegionIndex();
+}
 
 export const localPlateReader: PlateReader = {
     readOriginal,

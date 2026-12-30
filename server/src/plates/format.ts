@@ -1,4 +1,4 @@
-import { COUNTRY_LAYOUTS, type PlateLayout } from "./layouts.js";
+import { COUNTRY_LAYOUTS, type InscriptionPlace, type PlateLayout } from "./layouts.js";
 import {
     type CountryRegions,
     findRegion,
@@ -7,6 +7,7 @@ import {
     type PlateRegion,
     type RegionCodeType,
 } from "./regions/lookup.js";
+import { plateDistance } from "./vote.js";
 
 export interface ParsedPlate {
     /** Formatted plate. */
@@ -132,6 +133,39 @@ export function parseBandRegion(raw: string, countryCode: string | null): PlateR
 
 export function hasBandRegion(countryCode: string | null): boolean {
     return Boolean(countryCode && COUNTRY_LAYOUTS[countryCode]?.hasBandRegion);
+}
+
+export function inscriptionPlace(countryCode: string | null): InscriptionPlace | null {
+    return (countryCode && COUNTRY_LAYOUTS[countryCode]?.inscription) || null;
+}
+
+/**
+ * Finds the region named in an inscription. Names forgive one misread letter
+ * per six, as long as a single name is closest.
+ */
+export function parseInscription(raw: string, countryCode: string | null): PlateRegion | null {
+    const place = inscriptionPlace(countryCode);
+    const index = place ? loadCountryRegions(countryCode) : null;
+    const compact = compactPlateText(raw);
+    if (!index || !compact) return null;
+    if (place === "top-right") return /^\d{2,3}$/.test(compact) ? findRegion(index, compact, "embedded") : null;
+    let best: PlateRegion | null = null;
+    let bestDistance = Number.POSITIVE_INFINITY;
+    let isTie = false;
+    for (const region of index.regions) {
+        const name = compactPlateText(region.code);
+        const distance = plateDistance(compact, name);
+        if (distance > Math.floor(name.length / 6) || distance > bestDistance) continue;
+        isTie = distance === bestDistance;
+        best = region;
+        bestDistance = distance;
+    }
+    return isTie ? null : best;
+}
+
+/** Whether a stored code was read beside the plate text. */
+export function isOutsidePlateText(code: string, countryCode: string | null): boolean {
+    return (parseBandRegion(code, countryCode) ?? parseInscription(code, countryCode))?.code === code;
 }
 
 /**
@@ -277,12 +311,12 @@ function regionHits(
     layout: PlateLayout,
     budget: number,
 ): { region: PlateRegion; cost: number }[] {
-    const exact = findRegion(index, piece, layout.position);
+    const exact = findRegion(index, piece, layout.position, layout.series);
     if (exact) return [{ region: exact, cost: 0 }];
     if (budget <= 0) return [];
     const hits: { region: PlateRegion; cost: number }[] = [];
     for (const [variant, cost] of variants(piece, budget)) {
-        const region = findRegion(index, variant, layout.position);
+        const region = findRegion(index, variant, layout.position, layout.series);
         if (region && fitsCodeType(variant, region.codeType)) hits.push({ region, cost });
     }
     return hits;
