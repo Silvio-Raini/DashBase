@@ -20,6 +20,7 @@ import type {
     PlateSuppression,
     PasskeyChallengeRow,
     PasskeyRow,
+    ProcessingDurations,
     ProcessingSteps,
     Store,
     UploadBatchRow,
@@ -110,6 +111,7 @@ const ASSET = `
     status,
     error,
     processing_steps AS "processingSteps",
+    processing_durations AS "processingDurations",
     duration_sec AS "durationSec",
     width,
     height,
@@ -158,6 +160,7 @@ function assetOf(row: Record<string, unknown>): AssetRow {
         status: row.status as AssetRow["status"],
         error: (row.error as string | null) ?? null,
         processingSteps: (row.processingSteps as ProcessingSteps | null) ?? null,
+        processingDurations: (row.processingDurations as ProcessingDurations | null) ?? null,
         durationSec: num(row.durationSec),
         width: num(row.width),
         height: num(row.height),
@@ -1098,16 +1101,36 @@ class PostgresStore implements Store {
         return rows.map(assetOf);
     }
 
-    async setProcessingSteps(id: string, steps: ProcessingSteps | null, mode: "replace" | "merge") {
+    async setProcessingSteps(
+        id: string,
+        steps: ProcessingSteps | null,
+        mode: "replace" | "merge",
+        durations: ProcessingDurations = {},
+    ) {
+        const next = () => this.sql`${this.sql.json(asJson(steps ?? {}))}::jsonb`;
+        const measured = () => this.sql`${this.sql.json(asJson(durations))}::jsonb`;
         if (mode === "merge") {
             await this.sql`
-                UPDATE media_assets SET processing_steps = processing_steps || ${this.sql.json(asJson(steps ?? {}))}
+                UPDATE media_assets SET
+                    processing_steps = processing_steps || ${next()},
+                    processing_durations =
+                        (COALESCE(processing_durations, '{}'::jsonb) - ARRAY(SELECT jsonb_object_keys(${next()}))) || ${measured()}
                 WHERE id = ${id} AND processing_steps IS NOT NULL`;
             return;
         }
+        if (!steps) {
+            await this.sql`
+                UPDATE media_assets SET processing_steps = NULL, processing_durations = NULL WHERE id = ${id}`;
+            return;
+        }
         await this.sql`
-            UPDATE media_assets
-            SET processing_steps = ${steps ? this.sql.json(asJson(steps)) : null}
+            UPDATE media_assets SET
+                processing_steps = ${next()},
+                processing_durations = COALESCE((
+                    SELECT jsonb_object_agg(kept.key, kept.value)
+                    FROM jsonb_each(COALESCE(processing_durations, '{}'::jsonb)) kept
+                    WHERE processing_steps -> kept.key = ${next()} -> kept.key
+                ), '{}'::jsonb) || ${measured()}
             WHERE id = ${id}`;
     }
 

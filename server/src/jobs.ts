@@ -17,7 +17,9 @@ import { PLATES_JOB } from "./plates/types.js";
 import { hasMediaTools, posterJpeg, probeMedia } from "./probe.js";
 import {
     canRunFollowUp,
+    earlierStepMs,
     failedState,
+    finishStep,
     GPS_JOB,
     initialSteps,
     isHeldForProcessing,
@@ -27,6 +29,7 @@ import {
     OVERLAY_GPS_JOB,
     queuedJob,
     settleProcessing,
+    startStepClock,
     stepOfJob,
     waitsForAllSteps,
 } from "./processing-state.js";
@@ -68,7 +71,10 @@ export async function runDueJobs(deps: Deps, limit = 2): Promise<number> {
             if (job.attempts > job.maxAttempts) throw new Error("processing was interrupted");
             const target = step ? await deps.store.getAssetById(job.assetId) : null;
             const isTracked = target != null && isHeldForProcessing(target);
-            if (step && isTracked) await markStep(deps, job.assetId, step, "running");
+            const earlierMs = target ? earlierStepMs(target, job) : undefined;
+            // Kept while running, so an interrupted job still finds it.
+            if (step && isTracked) await markStep(deps, job.assetId, step, "running", earlierMs);
+            const elapsedMs = startStepClock(deps, earlierMs);
             let outcome: ProcessingStepState = "done";
             if (job.kind === "render") await renderJob(deps, job);
             else if (job.kind === PLAYBACK_JOB) await playbackJob(deps, job);
@@ -78,7 +84,7 @@ export async function runDueJobs(deps: Deps, limit = 2): Promise<number> {
             else if (job.kind === GPS_JOB) outcome = await gpsJob(deps, job);
             else if (job.kind === OVERLAY_GPS_JOB) outcome = await overlayGpsJob(deps, job, fileGps(deps));
             else await processJob(deps, job.assetId);
-            if (step && isTracked) await markStep(deps, job.assetId, step, outcome);
+            if (step && isTracked) await finishStep(deps, job.assetId, step, outcome, elapsedMs());
             await deps.store.finishJob(job.id, deps.now().toISOString());
         } catch (err) {
             const raw = err instanceof Error ? err.message : "processing failed";
@@ -194,6 +200,7 @@ async function processJob(deps: Deps, assetId: string): Promise<void> {
         await deps.store.setProcessingSteps(asset.id, { ...initialSteps(), ...asset.processingSteps }, "replace");
         await markStep(deps, asset.id, "probe", "running");
     }
+    const probeMs = startStepClock(deps);
     const head = await deps.storage.head(asset.storageKey);
     if (!head) throw new Error("object missing");
     if (head.size !== asset.byteSize) throw new Error("stored size does not match the upload");
@@ -219,14 +226,18 @@ async function processJob(deps: Deps, assetId: string): Promise<void> {
                 asset.id,
                 { probe: probe ? "done" : hasTools ? "failed" : "skipped", poster: "running" },
                 "merge",
+                probe ? { probe: probeMs() } : {},
             );
         }
+        const posterMs = startStepClock(deps);
         const poster = await posterJpeg(media);
         if (poster) {
             posterStorageKey = `${asset.storageKey}.poster.jpg`;
             await deps.storage.put(posterStorageKey, poster, "image/jpeg");
         }
-        if (isHeld) await markStep(deps, asset.id, "poster", poster ? "done" : hasTools ? "failed" : "skipped");
+        if (isHeld) {
+            await finishStep(deps, asset.id, "poster", poster ? "done" : hasTools ? "failed" : "skipped", posterMs());
+        }
     }
     const recordedAt = asset.recordedAt ?? (await recordingIsoFromName(asset.filename));
     const channel = asset.channel ?? channelFromFilename(asset.filename);

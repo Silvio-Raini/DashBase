@@ -9,6 +9,8 @@ export type ProcessingStep = (typeof PROCESSING_STEPS)[number];
 /** `skipped` means the step does not apply to this file. */
 export type ProcessingStepState = "waiting" | "running" | "retrying" | "done" | "skipped" | "failed";
 export type ProcessingSteps = Partial<Record<ProcessingStep, ProcessingStepState>>;
+/** Milliseconds the worker spent on each step. */
+export type ProcessingDurations = Partial<Record<ProcessingStep, number>>;
 
 /** Files a browser still has queued for one upload batch. */
 export interface UploadBatchRow {
@@ -108,6 +110,8 @@ export interface AssetRow {
     error: string | null;
     /** Absent or null when the asset was not processed with tracked steps. */
     processingSteps?: ProcessingSteps | null;
+    /** Absent or null when no duration was measured. */
+    processingDurations?: ProcessingDurations | null;
     durationSec: number | null;
     width: number | null;
     height: number | null;
@@ -541,8 +545,17 @@ export interface Store {
 
     /** Assets in `processing`, oldest first; all accounts when `userId` is omitted. */
     listProcessingAssets(userId?: string): Promise<AssetRow[]>;
-    /** Replaces the tracked steps, or merges `steps` into them. */
-    setProcessingSteps(id: string, steps: ProcessingSteps | null, mode: "replace" | "merge"): Promise<void>;
+    /**
+     * Replaces the tracked steps, or merges `steps` into them, and stores
+     * `durations` in the same write. A merged step without a duration loses
+     * its old one. A replace keeps the durations of steps that stay as they are.
+     */
+    setProcessingSteps(
+        id: string,
+        steps: ProcessingSteps | null,
+        mode: "replace" | "merge",
+        durations?: ProcessingDurations,
+    ): Promise<void>;
     /**
      * Moves these assets out of `processing` in one write: to `failed` when an
      * error is set, otherwise to `ready`. Returns the rows this call moved.

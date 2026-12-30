@@ -133,6 +133,7 @@ export type CloudKey =
     | "processingStateRunning"
     | "processingStateRetrying"
     | "processingStateDone"
+    | "processingStateDoneIn"
     | "processingStateSkipped"
     | "processingStateNoGps"
     | "processingStateFailed"
@@ -334,6 +335,7 @@ const en: Record<CloudKey, string> = {
     processingStateRunning: "In progress…",
     processingStateRetrying: "Trying again",
     processingStateDone: "Done",
+    processingStateDoneIn: "Done · {name} ms",
     processingStateSkipped: "Not needed",
     processingStateNoGps: "No GPS data",
     processingStateFailed: "Failed",
@@ -623,6 +625,7 @@ const de: Record<CloudKey, string> = {
     processingStateRunning: "Läuft…",
     processingStateRetrying: "Neuer Versuch",
     processingStateDone: "Fertig",
+    processingStateDoneIn: "Fertig · {name} ms",
     processingStateSkipped: "Nicht nötig",
     processingStateNoGps: "Keine GPS-Daten",
     processingStateFailed: "Fehlgeschlagen",
