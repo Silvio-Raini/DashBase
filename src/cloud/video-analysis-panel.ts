@@ -1,5 +1,5 @@
 // The options of the video analysis: which categories and vehicle types are
-// drawn, and in which colors.
+// drawn, in which colors, and whether the distance line is shown.
 
 import { t } from "../i18n/index.js";
 import type { I18nKey } from "../i18n/keys.js";
@@ -54,12 +54,49 @@ const GAP_PX = 4;
 /** With less room above the button the panel opens below it. */
 const MIN_ROOM_PX = 360;
 
-/** Offers the options while the analysis is shown. */
-export function bindAnalysisPanel(contents: AnalysisContents): () => void {
+/** What one overlay adds to the options. */
+export interface AnalysisOptions {
+    /** Categories of a full analysis. */
+    contents?: AnalysisContents;
+    /** Vehicle boxes of recordings without a full analysis. */
+    hasVehicleBoxes?: boolean;
+    hasDistance?: boolean;
+}
+
+const offered = new Set<AnalysisOptions>();
+let shared: { refill: () => void; unbind: () => void } | null = null;
+
+/** Offers the options while the analysis is shown. Overlays load separately and share one panel. */
+export function offerAnalysisOptions(options: AnalysisOptions): () => void {
+    offered.add(options);
+    if (shared) shared.refill();
+    else shared = bindPanel();
+    return () => {
+        if (!offered.delete(options)) return;
+        if (offered.size > 0) {
+            shared?.refill();
+            return;
+        }
+        shared?.unbind();
+        shared = null;
+    };
+}
+
+function mergedOptions(): AnalysisOptions {
+    const merged: AnalysisOptions = {};
+    for (const { contents, hasVehicleBoxes, hasDistance } of offered) {
+        if (contents) merged.contents = contents;
+        if (hasVehicleBoxes) merged.hasVehicleBoxes = true;
+        if (hasDistance) merged.hasDistance = true;
+    }
+    return merged;
+}
+
+function bindPanel(): { refill: () => void; unbind: () => void } {
     const wrap = document.getElementById("player-video-analysis-options-wrap");
     const button = document.getElementById("player-video-analysis-options");
     const panel = document.getElementById("player-video-analysis-panel");
-    if (!wrap || !button || !panel) return () => {};
+    if (!wrap || !button || !panel) return { refill: () => {}, unbind: () => {} };
 
     const isFolded = (): boolean => wrap.dataset.overflowHidden === "true";
     const opener = (): HTMLElement => (isFolded() ? (document.getElementById("player-overflow") ?? button) : button);
@@ -79,7 +116,7 @@ export function bindAnalysisPanel(contents: AnalysisContents): () => void {
             // A folded wrapper is not displayed, so the panel opens by the overflow button.
             if (wasFolded) opener().parentElement?.append(panel);
             refreshAnalysisPaint();
-            refresh = fill(panel, contents);
+            refresh = fill(panel, mergedOptions());
             panel.hidden = false;
             place();
             resized.observe(panel);
@@ -113,13 +150,20 @@ export function bindAnalysisPanel(contents: AnalysisContents): () => void {
         }),
     ];
     sync();
-    return () => {
-        popover.close();
-        wrap.hidden = true;
-        folding.disconnect();
-        button.removeEventListener("click", onClick);
-        for (const cleanup of cleanups) cleanup();
-        panel.replaceChildren();
+    return {
+        refill: () => {
+            if (!popover.isOpen) return;
+            refresh = fill(panel, mergedOptions());
+            panel.querySelector<HTMLElement>("button")?.focus({ preventScroll: true });
+        },
+        unbind: () => {
+            popover.close();
+            wrap.hidden = true;
+            folding.disconnect();
+            button.removeEventListener("click", onClick);
+            for (const cleanup of cleanups) cleanup();
+            panel.replaceChildren();
+        },
     };
 }
 
@@ -142,7 +186,11 @@ function placePanel(panel: HTMLElement, anchor: HTMLElement): void {
 }
 
 /** Builds the rows and returns what brings them in line with the settings. */
-function fill(panel: HTMLElement, contents: AnalysisContents): Array<() => void> {
+function fill(panel: HTMLElement, options: AnalysisOptions): Array<() => void> {
+    const contents: AnalysisContents = options.contents ?? {
+        categories: new Set(options.hasVehicleBoxes ? ["vehicles"] : []),
+        vehicleTypes: new Set(),
+    };
     const refresh: Array<() => void> = [];
 
     const colorInput = (key: AnalysisColorKey, label: string): HTMLInputElement => {
@@ -204,7 +252,22 @@ function fill(panel: HTMLElement, contents: AnalysisContents): Array<() => void>
     };
 
     const nodes: HTMLElement[] = [el("div", "view-menu-popover__header", t("videoAnalysis.toggle"))];
+    const addDistance = (): void => {
+        if (!options.hasDistance) return;
+        nodes.push(
+            checkRow(
+                "showDistance",
+                t("followingDistance.label"),
+                (settings) => settings.showDistance,
+                (draft, next) => {
+                    draft.showDistance = next;
+                },
+            ),
+        );
+    };
     for (const category of ANALYSIS_CATEGORIES) {
+        // Without a full analysis only what the distance estimate brings is listed.
+        if (!options.contents && !contents.categories.has(category)) continue;
         const toggle = CATEGORY_TOGGLES[category];
         const label = t(CATEGORY_LABELS[category]);
         const isOn = (settings: AnalysisSettings): boolean => settings[toggle];
@@ -245,6 +308,7 @@ function fill(panel: HTMLElement, contents: AnalysisContents): Array<() => void>
                 ),
             );
         }
+        if (category === "vehicles") addDistance();
         if (category === "lanes" && contents.categories.has("lanes")) {
             nodes.push(
                 group(
@@ -261,6 +325,8 @@ function fill(panel: HTMLElement, contents: AnalysisContents): Array<() => void>
         }
     }
 
+    if (!options.contents && !contents.categories.has("vehicles")) addDistance();
+
     const reset = el("button", "view-menu-row analysis-panel__reset");
     reset.type = "button";
     reset.append(el("span", "view-menu-row__label", t("videoAnalysis.resetColors")));
@@ -271,7 +337,7 @@ function fill(panel: HTMLElement, contents: AnalysisContents): Array<() => void>
         panel.querySelector<HTMLElement>("button")?.focus({ preventScroll: true });
     });
     refresh.push(() => {
-        reset.hidden = Object.keys(analysisSettings().colors).length === 0;
+        reset.hidden = !options.contents || Object.keys(analysisSettings().colors).length === 0;
     });
     nodes.push(reset);
     panel.replaceChildren(...nodes);

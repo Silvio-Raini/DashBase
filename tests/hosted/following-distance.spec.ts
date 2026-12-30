@@ -378,6 +378,35 @@ test("an estimate that arrives after the toggle was switched on appears at once"
     await expectLine(page, NEAR);
 });
 
+test("the estimate has its own option, also without a full analysis", async ({ page }) => {
+    const options = page.locator("#player-video-analysis-options");
+    const option = (name: string) => page.locator(`#player-video-analysis-panel [data-option="${name}"]`);
+    await mockAnalysis(page, []);
+    await open(page);
+    await seek(page, 1);
+    await page.locator(TOGGLE).click();
+    await expectLine(page, NEAR);
+    await options.click();
+    await expect(page.locator("#player-video-analysis-panel [data-option]")).toHaveCount(2);
+    await option("showVehicles").click();
+    await expect(page.locator(VEHICLE)).toHaveCount(0);
+    await expectLine(page, NEAR);
+    await option("showVehicles").click();
+    await option("showDistance").click();
+    await expectNoLine(page);
+    await expect(page.locator(VEHICLE)).toHaveCount(VEHICLES.length);
+
+    await mockDistance(page, SEGMENTS);
+    await open(page);
+    await seek(page, 1);
+    await page.locator(TOGGLE).click();
+    await options.click();
+    await expect(option("showDistance"), "the choice survives a reload").toHaveAttribute("aria-checked", "false");
+    await expectNoLine(page);
+    await option("showDistance").click();
+    await expectLine(page, NEAR);
+});
+
 test("vehicles alone offer the video analysis toggle", async ({ page }) => {
     await mockAnalysis(page, []);
     await open(page);
@@ -423,6 +452,17 @@ test.describe("phone", () => {
         await expect(page.locator(VALUE)).toHaveText("ca. 7 m");
         await expectLine(page, NEAR);
         await shot(page, "following-distance-phone");
+        await page.locator("#player-overflow").tap();
+        await page
+            .locator("#player-overflow-menu")
+            .getByRole("button", { name: "Optionen für die Videoanalyse" })
+            .tap();
+        const option = page.getByRole("checkbox", { name: "Abstand nach vorn" });
+        await option.tap();
+        await expectNoLine(page);
+        await option.tap();
+        await page.keyboard.press("Escape");
+        await expectLine(page, NEAR);
         await seek(page, 3);
         await expect(page.locator(BADGE)).toBeHidden();
     });

@@ -19,6 +19,7 @@ const log = createLogger("video-analysis");
 const ANALYSIS_COLORS = {
     scene: "--analysis-vehicles",
     vehicles: "--analysis-vehicles",
+    distance: "--analysis-vehicles",
 } as const;
 
 export type AnalysisKind = keyof typeof ANALYSIS_COLORS;

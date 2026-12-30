@@ -192,6 +192,7 @@ test("a chosen color replaces the default until colors are reset", async ({ page
     expect(await leftEdgeOf(page, CAR)).toBeNull();
     await page.getByRole("button", { name: "Reset colors" }).click();
     await expectCarAt(page, 4);
+    await expect(page.getByRole("button", { name: "Reset colors" })).toBeHidden();
     await expect(input).toHaveValue("#5856d6");
 });
 
@@ -240,10 +241,25 @@ test("plates keep their own toggle above the analysis, which replaces the distan
     expect(await z(".following-distance")).toBeGreaterThan(await z('[data-analysis="scene"]'));
     expect(await z(".plate-outlines")).toBeGreaterThan(await z(".following-distance"));
 
+    const line = page.locator(".following-distance");
+    await expect(line).toBeVisible();
+
     await page.locator(OPTIONS).click();
+    await option(page, "showDistance").click();
+    await expect(line).toBeHidden();
+    await expect(page.locator(CANVAS), "vehicles stay without the line").toHaveAttribute("data-drawn", ALL);
+    await option(page, "showDistance").click();
+    await expect(line).toBeVisible();
+
+    await option(page, "vehicle-car").click();
+    await option(page, "vehicle-van").click();
+    await expect(page.locator(CANVAS)).toHaveAttribute("data-drawn", ALL.replace("vehicles:2 ", ""));
+    await expect(line, "the line ignores the vehicle types").toBeVisible();
     await option(page, "showVehicles").click();
     await expect(page.locator(CANVAS)).toHaveAttribute("data-drawn", ALL.replace("vehicles:2 ", ""));
     await expect(page.locator(".analysis-box"), "no fallback boxes").toHaveCount(0);
+    await expect(line).toBeVisible();
+    await expect(option(page, "showDistance")).toHaveAttribute("aria-checked", "true");
 
     await page.locator(TOGGLE).click();
     await expect(page.locator(CANVAS)).not.toHaveAttribute("data-drawn");

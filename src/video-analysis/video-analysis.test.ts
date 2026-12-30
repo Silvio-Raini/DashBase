@@ -130,11 +130,13 @@ describe("analysis settings", () => {
     it("restores saved settings and ignores malformed ones", () => {
         const read = readAnalysisSettings({
             showLanes: false,
+            showDistance: false,
             showVehicles: "no",
             vehicleTypes: { van: false },
             colors: { pedestrians: "#ABCDEF", cyclists: "red", unknown: "#000000" },
         });
         expect(read.showLanes).toBe(false);
+        expect(read.showDistance).toBe(false);
         expect(read.showVehicles).toBe(true);
         expect(read.vehicleTypes.van).toBe(false);
         expect(read.colors).toEqual({ pedestrians: "#abcdef" });

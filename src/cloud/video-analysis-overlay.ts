@@ -14,7 +14,7 @@ import { el } from "./elements.js";
 import { shownPlateTime } from "./plate-hit.js";
 import type { PlatePlayer } from "./plate-player.js";
 import { addAnalysisOverlay, createAnalysisLayer } from "./video-analysis.js";
-import { bindAnalysisPanel } from "./video-analysis-panel.js";
+import { offerAnalysisOptions } from "./video-analysis-panel.js";
 import { analysisPaint, refreshAnalysisPaint } from "./video-analysis-settings.js";
 import { clearLoadedAnalyses, loadAnalyses, loadedAnalysis } from "./video-analysis-store.js";
 import { contentsOf, describeFrame, framePlacement } from "./video-analysis-view.js";
@@ -48,7 +48,7 @@ export function bindVideoAnalysis(player: PlatePlayer): void {
             if (channel) channels.add(channel);
         }
         cleanups.push(mount(player, channels.size > 0 ? [...channels] : ALL_CHANNELS));
-        cleanups.push(bindAnalysisPanel(contentsOf(analyses)));
+        cleanups.push(offerAnalysisOptions({ contents: contentsOf(analyses) }));
         setAnalysisExportSource({
             analysisOf: (file) => {
                 const id = player.assetOf(file);

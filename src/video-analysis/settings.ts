@@ -47,6 +47,8 @@ export const ANALYSIS_COLOR_KEYS: readonly AnalysisColorKey[] = [
 export type AnalysisColors = Record<AnalysisColorKey, string>;
 
 export interface AnalysisSettings extends Record<CategoryToggle, boolean> {
+    /** The distance line to the vehicle ahead, independent of the vehicle filters. */
+    showDistance: boolean;
     vehicleTypes: Record<VehicleType, boolean>;
     /** Colors the user chose instead of the defaults. */
     colors: Partial<AnalysisColors>;
@@ -60,6 +62,7 @@ export function defaultAnalysisSettings(): AnalysisSettings {
         showTrafficSigns: true,
         showTrafficLights: true,
         showLanes: true,
+        showDistance: true,
         vehicleTypes: Object.fromEntries(VEHICLE_TYPES.map((type) => [type, true])) as Record<VehicleType, boolean>,
         colors: {},
     };
@@ -73,7 +76,7 @@ export function isHexColor(value: unknown): value is string {
 export function readAnalysisSettings(value: unknown): AnalysisSettings {
     const settings = defaultAnalysisSettings();
     const saved = recordOf(value);
-    for (const toggle of Object.values(CATEGORY_TOGGLES)) {
+    for (const toggle of [...Object.values(CATEGORY_TOGGLES), "showDistance"] as const) {
         const isOn = saved[toggle];
         if (typeof isOn === "boolean") settings[toggle] = isOn;
     }

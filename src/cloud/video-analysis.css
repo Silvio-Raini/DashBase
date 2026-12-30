@@ -86,7 +86,8 @@
     padding-left: var(--dc-space-5);
 }
 
-.analysis-panel__group[hidden] {
+.analysis-panel__group[hidden],
+.analysis-panel__reset[hidden] {
     display: none;
 }
 
