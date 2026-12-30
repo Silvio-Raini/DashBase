@@ -149,5 +149,5 @@ function drawLayer(entry: CanvasLayer, player: PlatePlayer, paint: AnalysisPaint
     ctx.setTransform(ratio, 0, 0, ratio, 0, 0);
     const isSmall = tileW < SMALL_TILE_PX;
     drawAnalysisFrame(ctx, frame, place, paint, { line: isSmall ? 1.5 : 2, font: isSmall ? 0 : 11 });
-    canvas.dataset.drawn = describeFrame(visibleFrame(frame, paint.settings));
+    canvas.dataset.drawn = describeFrame(visibleFrame(frame, paint.settings), paint.settings);
 }

@@ -5,6 +5,7 @@ import {
     type AnalysisFrame,
     LANE_DIRECTIONS,
     type LaneDirection,
+    type TurnSignal,
     VEHICLE_TYPES,
     type VehicleType,
 } from "./types.js";
@@ -26,13 +27,27 @@ export const CATEGORY_TOGGLES: Record<AnalysisCategory, CategoryToggle> = {
     lanes: "showLanes",
 };
 
+/** The three kinds of maneuver hints, each with a toggle of its own. */
+export const MANEUVER_TOGGLES = {
+    solidLines: "showSolidLineAlerts",
+    turnSignals: "showTurnSignals",
+    laneChanges: "showLaneChangePaths",
+} as const;
+export type ManeuverKind = keyof typeof MANEUVER_TOGGLES;
+export type ManeuverToggle = (typeof MANEUVER_TOGGLES)[ManeuverKind];
+export const MANEUVER_KINDS = Object.keys(MANEUVER_TOGGLES) as ManeuverKind[];
+
 export type AnalysisColorKey =
     | "pedestrians"
     | "cyclists"
     | `vehicle-${VehicleType}`
     | "trafficSigns"
     | "trafficLights"
-    | `lane-${LaneDirection}`;
+    | `lane-${LaneDirection}`
+    | "solidLines"
+    | "solidLineWarning"
+    | "turnSignals"
+    | "laneChanges";
 
 export const ANALYSIS_COLOR_KEYS: readonly AnalysisColorKey[] = [
     "pedestrians",
@@ -41,12 +56,16 @@ export const ANALYSIS_COLOR_KEYS: readonly AnalysisColorKey[] = [
     "trafficSigns",
     "trafficLights",
     ...LANE_DIRECTIONS.map((direction) => `lane-${direction}` as const),
+    "solidLines",
+    "solidLineWarning",
+    "turnSignals",
+    "laneChanges",
 ];
 
 /** Resolved CSS colors. */
 export type AnalysisColors = Record<AnalysisColorKey, string>;
 
-export interface AnalysisSettings extends Record<CategoryToggle, boolean> {
+export interface AnalysisSettings extends Record<CategoryToggle | ManeuverToggle, boolean> {
     /** The distance line to the vehicle ahead, independent of the vehicle filters. */
     showDistance: boolean;
     vehicleTypes: Record<VehicleType, boolean>;
@@ -63,6 +82,9 @@ export function defaultAnalysisSettings(): AnalysisSettings {
         showTrafficLights: true,
         showLanes: true,
         showDistance: true,
+        showSolidLineAlerts: true,
+        showTurnSignals: true,
+        showLaneChangePaths: true,
         vehicleTypes: Object.fromEntries(VEHICLE_TYPES.map((type) => [type, true])) as Record<VehicleType, boolean>,
         colors: {},
     };
@@ -76,7 +98,11 @@ export function isHexColor(value: unknown): value is string {
 export function readAnalysisSettings(value: unknown): AnalysisSettings {
     const settings = defaultAnalysisSettings();
     const saved = recordOf(value);
-    for (const toggle of [...Object.values(CATEGORY_TOGGLES), "showDistance"] as const) {
+    for (const toggle of [
+        ...Object.values(CATEGORY_TOGGLES),
+        ...Object.values(MANEUVER_TOGGLES),
+        "showDistance",
+    ] as const) {
         const isOn = saved[toggle];
         if (typeof isOn === "boolean") settings[toggle] = isOn;
     }
@@ -93,8 +119,18 @@ export function readAnalysisSettings(value: unknown): AnalysisSettings {
     return settings;
 }
 
-/** The part of a frame the settings let through. */
+/**
+ * The part of a frame the settings let through. Turn signals stay in it while
+ * either their lamps or their lane changes are shown; `shownManeuvers` tells which.
+ */
 export function visibleFrame(frame: AnalysisFrame, settings: AnalysisSettings): AnalysisFrame {
+    const solidLines = settings.showSolidLineAlerts ? (frame.solidLines ?? []) : [];
+    const turnSignals = (frame.turnSignals ?? []).flatMap((signal): TurnSignal[] => {
+        if (!signal.isActive) return [];
+        const { laneChange, ...lamp } = signal;
+        if (laneChange && settings.showLaneChangePaths) return [signal];
+        return settings.showTurnSignals ? [lamp] : [];
+    });
     return {
         t: frame.t,
         pedestrians: settings.showPedestrians ? frame.pedestrians : [],
@@ -104,6 +140,18 @@ export function visibleFrame(frame: AnalysisFrame, settings: AnalysisSettings): 
         trafficLights: settings.showTrafficLights ? frame.trafficLights : [],
         lanes: settings.showLanes ? frame.lanes : [],
         ...(settings.showLanes && frame.drivableArea ? { drivableArea: frame.drivableArea } : {}),
+        ...(solidLines.length > 0 ? { solidLines } : {}),
+        ...(turnSignals.length > 0 ? { turnSignals } : {}),
+    };
+}
+
+/** How many hints of each kind `frame` holds under `settings`. */
+export function shownManeuvers(frame: AnalysisFrame, settings: AnalysisSettings): Record<ManeuverKind, number> {
+    const active = (frame.turnSignals ?? []).filter((signal) => signal.isActive);
+    return {
+        solidLines: settings.showSolidLineAlerts ? (frame.solidLines?.length ?? 0) : 0,
+        turnSignals: settings.showTurnSignals ? active.length : 0,
+        laneChanges: settings.showLaneChangePaths ? active.filter((signal) => signal.laneChange).length : 0,
     };
 }
 

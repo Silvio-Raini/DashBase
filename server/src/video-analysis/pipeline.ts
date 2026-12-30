@@ -10,8 +10,10 @@ import { overlapArea, type Rect, type RgbImage } from "./image.js";
 import { type MovingVehicle, type RoadSample, trackLanes } from "./lane-tracks.js";
 import { readRoadScene, type RoadScene } from "./lanes.js";
 import { localPerception } from "./local-perception.js";
+import { addManeuvers } from "./maneuvers.js";
 import type { CropJudge, Perception } from "./perception.js";
 import { filledSightings, medianScore, offerCrop, type Sighting, type Track, Tracker } from "./track.js";
+import { type DenseSource, SIGNAL_FPS } from "./turn-signals.js";
 import {
     type AnalysisBox,
     type AnalysisFrame,
@@ -72,9 +74,27 @@ export const localVideoAnalyzer: VideoAnalyzer = {
     async analyze(input) {
         const rate = analysisSampleRate(input.durationSec);
         const fps = (await probeFrameRate(input.path)) ?? rate;
-        return { ...(await analyzeFrames(sourceFrames(input, rate), input, rate, localPerception)), fps };
+        const result = await analyzeFrames(sourceFrames(input, rate), input, rate, localPerception, denseFrames(input));
+        return { ...result, fps };
     },
 };
+
+/** The denser pass for turn signals, read from the same file as `sourceFrames`. */
+export function denseFrames(input: Pick<AnalyzerInput, "path" | "fallbackPath">): DenseSource {
+    return async function* (part, width, height, count) {
+        let hasFrames = false;
+        try {
+            for await (const frame of decodeFrames(input.path, width, height, SIGNAL_FPS, count, part)) {
+                hasFrames = true;
+                yield frame;
+            }
+            if (hasFrames || !input.fallbackPath) return;
+        } catch (err) {
+            if (hasFrames || !input.fallbackPath) throw err;
+        }
+        yield* decodeFrames(input.fallbackPath, width, height, SIGNAL_FPS, count, part);
+    };
+}
 
 /** Frames of the original at its full size, or smaller ones of the fallback copy. */
 export async function* sourceFrames(input: AnalyzerInput, rate: number): AsyncGenerator<RgbImage> {
@@ -95,12 +115,16 @@ export async function* sourceFrames(input: AnalyzerInput, rate: number): AsyncGe
     yield* decode(input.fallbackPath, WORK_SIDE);
 }
 
-/** Frames larger than the working size lend their detail to small objects. */
+/**
+ * Frames larger than the working size lend their detail to small objects.
+ * Without `dense` no turn signals are looked for.
+ */
 export async function analyzeFrames(
     source: AsyncIterable<RgbImage> | Iterable<RgbImage>,
     input: Pick<AnalyzerInput, "width" | "height" | "facing">,
     rate: number,
     see: Perception,
+    dense?: DenseSource,
 ): Promise<Omit<VideoAnalysis, "videoId" | "fps">> {
     const signEvery = Math.max(1, Math.round(rate / SIGN_FPS));
     // Ahead, things mostly come closer; behind the car they move away.
@@ -272,6 +296,11 @@ export async function analyzeFrames(
     steadyOutlines(outlines).forEach((outline, index) => {
         if (outline) frames[index]!.drivableArea = areaPoints(outline, input.width, input.height);
     });
+    await addManeuvers(
+        frames,
+        { width: input.width, height: input.height, facing: input.facing, isMoving: (i) => isMoving[i] ?? false },
+        dense ? { size: work, source: dense } : undefined,
+    );
     return { width: input.width, height: input.height, frames };
 }
 

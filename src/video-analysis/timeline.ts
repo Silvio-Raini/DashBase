@@ -6,7 +6,10 @@ import type {
     AnalysisFrame,
     AnalysisPoint,
     DetectedObject,
+    LaneChange,
     RoadGeometry,
+    SolidLine,
+    TurnSignal,
     VideoAnalysis,
 } from "./types.js";
 
@@ -72,15 +75,29 @@ export function frameAt(timeline: AnalysisTimeline, fileSec: number): AnalysisFr
         ...(before.roadMarkings || after.roadMarkings
             ? { roadMarkings: mixGeometry(before.roadMarkings ?? [], after.roadMarkings ?? [], share) }
             : {}),
+        ...(before.solidLines || after.solidLines
+            ? { solidLines: mix(before.solidLines ?? [], after.solidLines ?? [], share, mixSolidLine(share)) }
+            : {}),
+        ...(before.turnSignals || after.turnSignals ? { turnSignals: mixTurnSignals(before, after, share) } : {}),
     };
 }
 
+function mixBox(a: AnalysisBox, b: AnalysisBox, share: number): AnalysisBox {
+    const at = (i: 0 | 1 | 2 | 3) => lerp(a[i], b[i], share);
+    return [at(0), at(1), at(2), at(3)];
+}
+
+function mixPoints(a: readonly AnalysisPoint[], b: readonly AnalysisPoint[], share: number): readonly AnalysisPoint[] {
+    if (a.length !== b.length) return share < 0.5 ? a : b;
+    return a.map(([x, y], i): AnalysisPoint => [lerp(x, b[i]![0], share), lerp(y, b[i]![1], share)]);
+}
+
 function mixObjects<T extends DetectedObject>(before: readonly T[], after: readonly T[], share: number): T[] {
-    return mix(before, after, share, (a, b, near) => {
-        const at = (i: 0 | 1 | 2 | 3) => lerp(a.box[i], b.box[i], share);
-        const box: AnalysisBox = [at(0), at(1), at(2), at(3)];
-        return { ...near, box, confidence: lerp(a.confidence, b.confidence, share) };
-    });
+    return mix(before, after, share, (a, b, near) => ({
+        ...near,
+        box: mixBox(a.box, b.box, share),
+        confidence: lerp(a.confidence, b.confidence, share),
+    }));
 }
 
 function mixArea(
@@ -88,20 +105,74 @@ function mixArea(
     after: readonly AnalysisPoint[] | undefined,
     share: number,
 ): readonly AnalysisPoint[] | undefined {
-    if (before && after && before.length === after.length) {
-        return before.map(([x, y], i): AnalysisPoint => [lerp(x, after[i]![0], share), lerp(y, after[i]![1], share)]);
-    }
+    if (before && after) return mixPoints(before, after, share);
     return share < 0.5 ? before : after;
 }
 
 function mixGeometry<T extends RoadGeometry>(before: readonly T[], after: readonly T[], share: number): T[] {
     return mix(before, after, share, (a, b, near) => {
         if (a.points.length !== b.points.length || a.shape !== b.shape) return near;
-        const points = a.points.map(
-            ([x, y], i): AnalysisPoint => [lerp(x, b.points[i]![0], share), lerp(y, b.points[i]![1], share)],
-        );
-        return { ...near, points };
+        return { ...near, points: mixPoints(a.points, b.points, share) };
     });
+}
+
+function mixSolidLine(share: number) {
+    return (a: SolidLine, b: SolidLine, near: SolidLine): SolidLine => ({
+        ...near,
+        points: mixPoints(a.points, b.points, share),
+        ...(a.crossingBox && b.crossingBox ? { crossingBox: mixBox(a.crossingBox, b.crossingBox, share) } : {}),
+    });
+}
+
+function mixLaneChange(a: LaneChange, b: LaneChange, near: LaneChange, share: number): LaneChange {
+    if (a.targetLaneDirection !== b.targetLaneDirection) return near;
+    return {
+        targetLaneDirection: near.targetLaneDirection,
+        pathPoints: mixPoints(a.pathPoints, b.pathPoints, share),
+        targetZone: mixPoints(a.targetZone, b.targetZone, share),
+    };
+}
+
+function mixTurnSignals(before: AnalysisFrame, after: AnalysisFrame, share: number): TurnSignal[] {
+    const mixed = mix(before.turnSignals ?? [], after.turnSignals ?? [], share, (a, b, near) => ({
+        ...near,
+        vehicleBox: mixBox(a.vehicleBox, b.vehicleBox, share),
+        blinkerBox: mixBox(a.blinkerBox, b.blinkerBox, share),
+        confidence: lerp(a.confidence, b.confidence, share),
+        ...(a.laneChange && b.laneChange && near.laneChange
+            ? { laneChange: mixLaneChange(a.laneChange, b.laneChange, near.laneChange, share) }
+            : {}),
+    }));
+    // A signal that begins or ends between the samples still rides on its vehicle.
+    const [near, other, toward] = share < 0.5 ? [before, after, share] : [after, before, 1 - share];
+    return mixed.map((signal) => {
+        if (other.turnSignals?.some((o) => o.id === signal.id)) return signal;
+        const from = near.vehicles.find((v) => v.id === signal.vehicleId)?.box;
+        const to = other.vehicles.find((v) => v.id === signal.vehicleId)?.box;
+        return from && to ? carried(signal, from, mixBox(from, to, toward)) : signal;
+    });
+}
+
+function carried(signal: TurnSignal, from: AnalysisBox, to: AnalysisBox): TurnSignal {
+    const sx = to[2] / from[2];
+    const sy = to[3] / from[3];
+    const point = ([x, y]: AnalysisPoint): AnalysisPoint => [to[0] + (x - from[0]) * sx, to[1] + (y - from[1]) * sy];
+    const box = ([x, y, w, h]: AnalysisBox): AnalysisBox => [...point([x, y]), w * sx, h * sy];
+    const change = signal.laneChange;
+    return {
+        ...signal,
+        vehicleBox: box(signal.vehicleBox),
+        blinkerBox: box(signal.blinkerBox),
+        ...(change
+            ? {
+                  laneChange: {
+                      ...change,
+                      pathPoints: change.pathPoints.map(point),
+                      targetZone: change.targetZone.map(point),
+                  },
+              }
+            : {}),
+    };
 }
 
 function mix<T extends { id: string }>(

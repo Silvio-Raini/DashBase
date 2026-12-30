@@ -2,6 +2,13 @@
 
 import type { FramePlacement } from "../video-analysis/draw.js";
 import {
+    type AnalysisSettings,
+    defaultAnalysisSettings,
+    MANEUVER_KINDS,
+    type ManeuverKind,
+    shownManeuvers,
+} from "../video-analysis/settings.js";
+import {
     ANALYSIS_CATEGORIES,
     type AnalysisCategory,
     type AnalysisFrame,
@@ -29,11 +36,14 @@ export function framePlacement(geometry: ContainGeometry): FramePlacement | null
 export interface AnalysisContents {
     categories: Set<AnalysisCategory>;
     vehicleTypes: Set<VehicleType>;
+    maneuvers?: Set<ManeuverKind>;
 }
 
 /** What occurs anywhere in these analyses. */
 export function contentsOf(analyses: readonly VideoAnalysis[]): AnalysisContents {
-    const contents: AnalysisContents = { categories: new Set(), vehicleTypes: new Set() };
+    const maneuvers = new Set<ManeuverKind>();
+    const everything = defaultAnalysisSettings();
+    const contents: AnalysisContents = { categories: new Set(), vehicleTypes: new Set(), maneuvers };
     for (const { frames } of analyses) {
         for (const frame of frames) {
             for (const category of ANALYSIS_CATEGORIES) {
@@ -41,14 +51,23 @@ export function contentsOf(analyses: readonly VideoAnalysis[]): AnalysisContents
             }
             if (frame.drivableArea) contents.categories.add("lanes");
             for (const vehicle of frame.vehicles) contents.vehicleTypes.add(vehicle.type);
+            if (!frame.solidLines && !frame.turnSignals) continue;
+            const found = shownManeuvers(frame, everything);
+            for (const kind of MANEUVER_KINDS) if (found[kind] > 0) maneuvers.add(kind);
         }
     }
     return contents;
 }
 
-/** Drawn categories with their counts, such as `vehicles:3 lanes:2`. */
-export function describeFrame(frame: AnalysisFrame): string {
-    return ANALYSIS_CATEGORIES.filter((category) => frame[category].length > 0)
-        .map((category) => `${category}:${frame[category].length}`)
+/** Drawn categories with their counts, such as `vehicles:3 lanes:2`. Maneuver hints count under `settings`. */
+export function describeFrame(frame: AnalysisFrame, settings?: AnalysisSettings): string {
+    const counts: [string, number][] = ANALYSIS_CATEGORIES.map((category) => [category, frame[category].length]);
+    if (settings) {
+        const shown = shownManeuvers(frame, settings);
+        for (const kind of MANEUVER_KINDS) counts.push([kind, shown[kind]]);
+    }
+    return counts
+        .filter(([, count]) => count > 0)
+        .map(([name, count]) => `${name}:${count}`)
         .join(" ");
 }

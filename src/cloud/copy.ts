@@ -273,7 +273,14 @@ export type CloudKey =
     | "clearTrimTitle"
     | "clearTrimBody"
     | "revokeSessionTitle"
-    | "revokeSessionBody";
+    | "revokeSessionBody"
+    | "analysisSolidLines"
+    | "analysisSolidLineWarning"
+    | "analysisTurnSignals"
+    | "analysisLaneChanges"
+    | "analysisSignalLeft"
+    | "analysisSignalRight"
+    | "analysisSignalHazard";
 
 const en: Record<CloudKey, string> = {
     product: "DashBase",
@@ -564,6 +571,13 @@ const en: Record<CloudKey, string> = {
         "The saved cut will be removed. The whole recording will show everywhere again, including on shared links.",
     revokeSessionTitle: "Revoke session?",
     revokeSessionBody: "This device will be signed out. To sign in there again, you need your password or a passkey.",
+    analysisSolidLines: "No overtaking",
+    analysisSolidLineWarning: "No overtaking warning",
+    analysisTurnSignals: "Turn signals",
+    analysisLaneChanges: "Lane change paths",
+    analysisSignalLeft: "LEFT",
+    analysisSignalRight: "RIGHT",
+    analysisSignalHazard: "HAZARD",
 };
 
 const de: Record<CloudKey, string> = {
@@ -857,6 +871,13 @@ const de: Record<CloudKey, string> = {
     revokeSessionTitle: "Sitzung widerrufen?",
     revokeSessionBody:
         "Dieses Gerät wird abgemeldet. Um dich dort wieder anzumelden, brauchst du dein Passwort oder einen Passkey.",
+    analysisSolidLines: "Überholverbot",
+    analysisSolidLineWarning: "Warnung am Überholverbot",
+    analysisTurnSignals: "Blinker",
+    analysisLaneChanges: "Spurwechselpfade",
+    analysisSignalLeft: "LINKS",
+    analysisSignalRight: "RECHTS",
+    analysisSignalHazard: "WARN",
 };
 
 export function cloudLang(): "de" | "en" {

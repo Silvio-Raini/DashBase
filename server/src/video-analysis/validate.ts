@@ -4,11 +4,17 @@ import {
     type AnalysisPoint,
     type DetectedObject,
     LANE_DIRECTIONS,
+    type LaneChange,
     LANE_SHAPES,
     LANE_STYLES,
     LIGHT_STATES,
     type RoadGeometry,
     type RoadMarking,
+    SIGNAL_DIRECTIONS,
+    SIGNAL_SIDES,
+    SOLID_LINE_STATUSES,
+    type SolidLine,
+    type TurnSignal,
     VEHICLE_TYPES,
     type VideoAnalysis,
 } from "./types.js";
@@ -66,7 +72,7 @@ export function checkAnalysis(input: unknown, assetId: string): AnalysisCheck {
 function frameOf(raw: unknown, size: Size, path: string): AnalysisFrame {
     const f = fieldsOf(raw, path);
     const items = <T extends { id: string }>(key: string, read: (item: Fields, at: string) => T): T[] => {
-        if (f[key] === undefined) return [];
+        if (f[key] === undefined || f[key] === null) return [];
         const seen = new Set<string>();
         return listOf(f[key], MAX_ITEMS, `${path}.${key}`).map((entry, i) => {
             const at = `${path}.${key}[${i}]`;
@@ -115,7 +121,47 @@ function frameOf(raw: unknown, size: Size, path: string): AnalysisFrame {
         };
     });
     if (markings.length > 0) frame.roadMarkings = markings;
+    const solidLines = items(
+        "solidLines",
+        (item, at): SolidLine => ({
+            id: idOf(item.id, `${at}.id`),
+            points: pointsOf(item.points, 2, size, `${at}.points`),
+            status: oneOf(SOLID_LINE_STATUSES, item.status, `${at}.status`),
+            ...(isAbsent(item.crossingBox) ? {} : { crossingBox: boxOf(item.crossingBox, size, `${at}.crossingBox`) }),
+        }),
+    );
+    if (solidLines.length > 0) frame.solidLines = solidLines;
+    const turnSignals = items("turnSignals", (item, at): TurnSignal => {
+        if (!isAbsent(item.isActive) && typeof item.isActive !== "boolean") throw new InvalidField(`${at}.isActive`);
+        return {
+            id: idOf(item.id, `${at}.id`),
+            vehicleId: idOf(item.vehicleId, `${at}.vehicleId`),
+            vehicleBox: boxOf(item.vehicleBox, size, `${at}.vehicleBox`),
+            blinkerBox: boxOf(item.blinkerBox, size, `${at}.blinkerBox`),
+            direction: oneOf(SIGNAL_DIRECTIONS, item.direction, `${at}.direction`),
+            isActive: item.isActive !== false,
+            confidence: numberIn(item.confidence, 0, 1, `${at}.confidence`),
+            ...(isAbsent(item.durationSec)
+                ? {}
+                : { durationSec: numberIn(item.durationSec, 0, MAX_SECONDS, `${at}.durationSec`) }),
+            ...(isAbsent(item.laneChange)
+                ? {}
+                : { laneChange: laneChangeOf(item.laneChange, size, `${at}.laneChange`) }),
+        };
+    });
+    if (turnSignals.length > 0) frame.turnSignals = turnSignals;
     return frame;
+}
+
+function laneChangeOf(raw: unknown, size: Size, at: string): LaneChange {
+    const item = fieldsOf(raw, at);
+    const zone = item.targetZone;
+    const hasZone = !isAbsent(zone) && !(Array.isArray(zone) && zone.length === 0);
+    return {
+        targetLaneDirection: oneOf(SIGNAL_SIDES, item.targetLaneDirection, `${at}.targetLaneDirection`),
+        pathPoints: pointsOf(item.pathPoints, 2, size, `${at}.pathPoints`),
+        targetZone: hasZone ? pointsOf(zone, 3, size, `${at}.targetZone`) : [],
+    };
 }
 
 function geometryOf(item: Fields, size: Size, at: string): RoadGeometry {
