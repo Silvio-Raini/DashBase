@@ -73,15 +73,16 @@ size and hashes the bytes again. When `ffprobe` and `ffmpeg`
 are on `PATH`, the job also stores duration, frame size and one JPEG poster.
 It then queues jobs that read the GPS data from the recording or its sidecar
 files with the editor's extractors and store the full track, make the lighter
-playback copy, scan the original for plates and estimate the distance to the
-vehicle ahead. Without GPS data, a further
+playback copy, scan the original for plates, estimate the distance to the
+vehicle ahead and analyze the traffic in the picture. Without GPS data, a further
 job tries to read coordinates burned into the picture. The asset becomes ready
 once all of them have finished. The plate scan uses the local detector
 and OCR files; it does not call a recognition service. The worker loads the
 hashed plate model from `DASHBASE_STATIC_DIR` and refuses to start when that
 file is missing. The OCR models and the region index ship with the server,
 and the worker refuses to start without them too. The same holds for the
-vehicle detector in `server/models/`.
+vehicle detector in `server/models/` and the analysis models in
+`server/models/analysis/`.
 A later re-read keeps owner corrections and leaves out deleted plates. See [request path](dashbase-architecture.md#request-path).
 
 ## Checks

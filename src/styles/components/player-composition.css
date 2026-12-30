@@ -1111,7 +1111,8 @@ body.export-mode .video-grid::after {
    except the crop editor, which always wins the tile when open (blur UI on a
    crop-editing tile is hidden by the module). */
 
-.blur-preview-canvas {
+.blur-preview-canvas,
+.analysis-preview-canvas {
     position: absolute;
     inset: 0;
     width: 100%;

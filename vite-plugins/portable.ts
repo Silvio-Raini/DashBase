@@ -69,7 +69,9 @@ export function portablePlugin(options: PortableOptions): Plugin {
             // These entry points only initialize hosted UI. Their unused
             // module-level loggers and sets must not retain an excluded feature.
             const isHostedEntry =
-                /\/src\/ui\/(?:lang-suggestion-banner|whats-new-modal|lang-switcher|switch-lang-modal)\.ts$/.test(id);
+                /\/src\/(?:ui\/(?:lang-suggestion-banner|whats-new-modal|lang-switcher|switch-lang-modal|export-analysis|player-analysis-preview|export-remote-sources)|transcode\/analysis-overlay|video-analysis\/(?:export-source|draw|timeline|settings|types))\.ts$/.test(
+                    id,
+                );
             return {
                 code: `${imports.join("\n")}\n${code}`,
                 map: null,
@@ -85,7 +87,7 @@ export function portablePlugin(options: PortableOptions): Plugin {
                     .filter(
                         ([id, module]) =>
                             module.renderedLength > 0 &&
-                            /onnxruntime|@sentry\/|tracker-worker|sentry-init|blur-(?:track|detect|assets)\.ts|\/(?:whats-new-modal|lang-switcher|lang-suggestion-banner)\.ts/.test(
+                            /onnxruntime|@sentry\/|tracker-worker|sentry-init|blur-(?:track|detect|assets)\.ts|\/(?:whats-new-modal|lang-switcher|lang-suggestion-banner|export-analysis|player-analysis-preview|export-remote-sources|analysis-overlay)\.ts/.test(
                                 id,
                             ),
                     );

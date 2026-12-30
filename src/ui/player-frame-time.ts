@@ -35,6 +35,8 @@ export interface ChannelPresentedFrame {
     video: HTMLVideoElement;
     file: File;
     contentSec: number;
+    /** The same moment in seconds of `file`. */
+    fileSec: number;
 }
 
 export function subscribePlayerFrames(listener: () => void): () => void {
@@ -116,7 +118,7 @@ export function channelPresentedFrame(
         : candidateContentStart(trip.timeline, candidate) + time;
     if (contentSec === null) return null;
     if (requireSettled && !isEditableContentTime(contentSec, trip.timeline.contentDurationSec)) return null;
-    return { trip, video, file, contentSec };
+    return { trip, video, file, contentSec, fileSec: time };
 }
 
 /** Gestures remain attached to the frame where they began. A seek, source

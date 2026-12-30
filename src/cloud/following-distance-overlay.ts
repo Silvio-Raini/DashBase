@@ -26,6 +26,9 @@ import {
 import { type ContainGeometry, shownPlateTime, tileBoxFromFrame } from "./plate-hit.js";
 import type { PlatePlayer, PlatePlayhead } from "./plate-player.js";
 import { addAnalysisOverlay, bindAnalysisBoxes, createLayerAboveBoxes } from "./video-analysis.js";
+import { offerAnalysisOptions } from "./video-analysis-panel.js";
+import { analysisSettings } from "./video-analysis-settings.js";
+import { hasLoadedAnalysis } from "./video-analysis-store.js";
 import "./following-distance.css";
 
 const log = createLogger("following-distance");
@@ -78,6 +81,9 @@ export function bindFollowingDistance(player: PlatePlayer, assets: readonly Meas
         ];
         for (const channel of channelsOf(segments.keys())) cleanups.push(mount(player, channel, segments));
         if (vehicles.size > 0) cleanups.push(mountVehicles(player, channelsOf(vehicles.keys()), vehicles));
+        if (segments.size + vehicles.size > 0) {
+            cleanups.push(offerAnalysisOptions({ hasDistance: segments.size > 0, hasVehicleBoxes: vehicles.size > 0 }));
+        }
     });
 }
 
@@ -113,7 +119,10 @@ function mountVehicles(
                 boxes: () => {
                     const playhead = isTileShowing(tile) ? player.playheadOf(channel) : null;
                     const tracks = playhead ? byAsset.get(playhead.assetId) : undefined;
-                    return playhead && tracks ? vehiclesAt(tracks, shownSec(playhead)) : [];
+                    if (!playhead || !tracks) return [];
+                    // The full analysis draws these vehicles itself.
+                    if (hasLoadedAnalysis(playhead.assetId) || !analysisSettings().showVehicles) return [];
+                    return vehiclesAt(tracks, shownSec(playhead));
                 },
             };
         }),
@@ -122,7 +131,7 @@ function mountVehicles(
 
 function mount(player: PlatePlayer, channel: Channel, byAsset: ReadonlyMap<string, DistanceSegment[]>): () => void {
     const tile = channelTileFor(channel);
-    const layer = createLayerAboveBoxes(tile, "vehicles", "following-distance");
+    const layer = createLayerAboveBoxes(tile, "distance", "following-distance");
     layer.hidden = true;
     const svg = document.createElementNS(SVG_NS, "svg");
     svg.setAttribute("class", "following-distance__lines");
@@ -186,7 +195,7 @@ function mount(player: PlatePlayer, channel: Channel, byAsset: ReadonlyMap<strin
             log.warn("following distance stopped", { err: err instanceof Error ? err.message : "error" });
         }
     };
-    const remove = addAnalysisOverlay({ kind: "vehicles", hasContent: () => true, draw, hide });
+    const remove = addAnalysisOverlay({ kind: "distance", hasContent: () => true, draw, hide });
     return () => {
         remove();
         layer.remove();
@@ -208,7 +217,7 @@ function currentDistance(
     tile: HTMLElement,
     byAsset: ReadonlyMap<string, DistanceSegment[]>,
 ): DistanceReading | null {
-    if (!isTileShowing(tile) || tile.dataset.role === "thumb") return null;
+    if (!analysisSettings().showDistance || !isTileShowing(tile) || tile.dataset.role === "thumb") return null;
     const playhead = player.playheadOf(channel);
     const segments = playhead ? byAsset.get(playhead.assetId) : undefined;
     return playhead && segments ? distanceAt(segments, shownSec(playhead)) : null;

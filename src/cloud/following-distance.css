@@ -5,6 +5,7 @@
     overflow: hidden;
     pointer-events: none;
     user-select: none;
+    z-index: var(--video-layer-distance);
 }
 
 .following-distance[hidden] {

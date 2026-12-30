@@ -1,0 +1,6 @@
+.video-layers {
+    position: absolute;
+    inset: 0;
+    isolation: isolate;
+    pointer-events: none;
+}

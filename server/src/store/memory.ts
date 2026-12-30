@@ -52,6 +52,7 @@ export function createMemoryStore(): Store {
     const plateReadings: PlateReadingRow[] = [];
     const plateSuppressions: PlateSuppression[] = [];
     const plateVersions = new Map<string, number>();
+    const analyses = new Map<string, NonNullable<Awaited<ReturnType<Store["videoAnalysis"]>>>>();
     const distances = new Map<string, { version: number; analysis: Awaited<ReturnType<Store["followingDistance"]>> }>();
     const settings = new Map<string, Record<string, string>>();
     const instanceSettings = new Map<string, string>();
@@ -710,6 +711,32 @@ export function createMemoryStore(): Store {
                     (distances.get(row.id)?.version ?? 0) < version,
             );
         },
+        async putVideoAnalysis(userId, assetId, stored) {
+            if (!visibleAsset(userId, assetId)) return false;
+            if (stored.origin === "auto" && analyses.get(assetId)?.origin === "import") return false;
+            analyses.set(assetId, structuredClone(stored));
+            return true;
+        },
+        async videoAnalysis(userId, assetId) {
+            const stored = visibleAsset(userId, assetId) ? analyses.get(assetId) : undefined;
+            return stored ? structuredClone(stored) : null;
+        },
+        async deleteVideoAnalysis(userId, assetId) {
+            return visibleAsset(userId, assetId) ? analyses.delete(assetId) : false;
+        },
+        async listVideosNeedingAnalysis(version) {
+            return assets.filter((row) => {
+                const stored = analyses.get(row.id);
+                return (
+                    !row.deletedAt &&
+                    row.status === "ready" &&
+                    row.contentType.startsWith("video/") &&
+                    row.kind === "original" &&
+                    stored?.origin !== "import" &&
+                    (stored?.version ?? 0) < version
+                );
+            });
+        },
         async listVideosNeedingOverlayGps(jobKind, version) {
             const examined = new Set(
                 jobs
@@ -826,6 +853,7 @@ export function createMemoryStore(): Store {
                 tracks.delete(row.id);
                 plateVersions.delete(row.id);
                 distances.delete(row.id);
+                analyses.delete(row.id);
             }
             removeWhere(plateReadings, (row) => ids.has(row.assetId));
             removeWhere(plateSuppressions, (row) => ids.has(row.assetId));
@@ -859,7 +887,7 @@ export function createMemoryStore(): Store {
         },
         async claimJob(workerId, now) {
             const order = (item: JobRow): number =>
-                ({ "overlay-gps": 0, playback: 0, plates: 1, distance: 2 })[item.kind] ?? -1;
+                ({ "overlay-gps": 0, playback: 0, plates: 1, distance: 2, analysis: 3 })[item.kind] ?? -1;
             const rank = (item: JobRow): { tier: number; since: string } => {
                 if (order(item) < 0) return { tier: 0, since: "" };
                 const asset = assets.find((candidate) => candidate.id === item.assetId);

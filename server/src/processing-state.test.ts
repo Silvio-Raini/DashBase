@@ -16,6 +16,9 @@ import { type ProcessingView, queuedJob, settleProcessing, UPLOAD_BATCH_LEASE_MS
 import { createFsStorage } from "./storage/fs.js";
 import { createStoragePathConfig } from "./storage-path.js";
 import { createMemoryStore } from "./store/memory.js";
+import type { VideoAnalyzer } from "./video-analysis/analyzer.js";
+import { ANALYSIS_VERSION, backfillAnalysis } from "./video-analysis/job.js";
+import { emptyFrame, type VideoAnalysis } from "./video-analysis/types.js";
 
 const FIXTURES = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../tests/testdata");
 const CLIP = path.join(FIXTURES, "no-gps-h264/clip-no-gps.mp4");
@@ -75,9 +78,22 @@ function carAhead(): VehicleScan {
     return { view, frames: Array.from({ length: 9 }, (_, i) => ({ t: i / 2, boxes: [box] })) };
 }
 
+const noAnalysis: VideoAnalyzer["analyze"] = async ({ width, height }) => ({ fps: 30, width, height, frames: [] });
+
+function oneCar(width = 640, height = 360): Omit<VideoAnalysis, "videoId"> {
+    const frame = emptyFrame(0.5);
+    frame.vehicles.push({ id: "v1", box: [10, 20, 100, 80], confidence: 0.9, type: "van" });
+    frame.lanes.push({ id: "l1", direction: "same", style: "dashed", points: [[100, 300], [300, 200]] });
+    frame.roadMarkings = [
+        { id: "m1", kind: "stop_line", points: [[100, 300], [500, 300]], attributes: { status: "clear" } },
+    ];
+    return { fps: 30, width, height, frames: [frame] };
+}
+
 async function harness(
     reader: PlateReader["readOriginal"] = async () => [],
     scan: VehicleScanner["scan"] = async () => ({ view: vehicleView(1920, 1080), frames: [] }),
+    analyze: VideoAnalyzer["analyze"] = noAnalysis,
 ): Promise<Harness> {
     const dir = await mkdtemp(path.join(tmpdir(), "dashbase-processing-"));
     dirs.push(dir);
@@ -114,6 +130,7 @@ async function harness(
         now: () => new Date(now),
         plates: { readOriginal: reader },
         vehicles: { scan },
+        analyzer: { analyze },
     };
     const app = createApp(deps);
     let cookie = "";
@@ -204,6 +221,10 @@ describe("processing step durations", () => {
                 h.advance(620);
                 return carAhead();
             },
+            async (input) => {
+                h.advance(2400);
+                return noAnalysis(input);
+            },
         );
         h.deps.overlayGps = {
             readOverlay: async () => {
@@ -237,11 +258,12 @@ describe("processing step durations", () => {
             playback: undefined,
             plates: undefined,
             distance: undefined,
+            analysis: undefined,
         });
 
         h.advance(60_000);
         await h.drain();
-        const expected = { probe: 150, poster: 300, gps: 980, plates: 1840, distance: 620 };
+        const expected = { probe: 150, poster: 300, gps: 980, plates: 1840, distance: 620, analysis: 2400 };
         expect(durations((await h.processing([id]))[0])).toEqual({ ...expected, playback: undefined });
         expect((await h.deps.store.getAssetById(id))?.processingDurations).toEqual(expected);
     });
@@ -317,6 +339,7 @@ describe("processing before review", () => {
             playback: "waiting",
             plates: "waiting",
             distance: "waiting",
+            analysis: "waiting",
         });
 
         await runDueJobs(h.deps, 1);
@@ -327,6 +350,7 @@ describe("processing before review", () => {
             playback: "skipped",
             plates: "waiting",
             distance: "waiting",
+            analysis: "waiting",
         });
         expect(await h.pending()).toEqual([]);
 
@@ -341,6 +365,9 @@ describe("processing before review", () => {
         await runDueJobs(h.deps, 1);
         expect(seenDuringPlates).toBe("running");
         expect(await h.pending(), "the distance estimate is still open").toEqual([]);
+
+        await runDueJobs(h.deps, 1);
+        expect(await h.pending(), "the video analysis is still open").toEqual([]);
 
         await runDueJobs(h.deps, 1);
         expect((await h.pending()).map((asset) => asset.id)).toEqual([id]);
@@ -415,6 +442,76 @@ describe("processing before review", () => {
         expect(await (await h.call("GET", `/api/assets/${id}/following-distance`)).json()).toEqual({ segments: [], vehicles: [] });
     });
 
+    it("holds a recording until its video analysis is stored", async () => {
+        let seenDuringAnalysis: string | undefined;
+        const h = await harness(undefined, undefined, async () => {
+            seenDuringAnalysis = states((await h.processing())[0]).analysis;
+            expect(await h.pending()).toEqual([]);
+            return oneCar();
+        });
+        const id = await h.upload("clip.mp4", await clip());
+        await h.drain();
+        expect(seenDuringAnalysis).toBe("running");
+        expect(states((await h.processing([id]))[0]).analysis).toBe("done");
+        const response = await h.call("GET", `/api/assets/${id}/video-analysis`);
+        expect(response.headers.get("x-analysis-origin")).toBe("auto");
+        expect(await response.json()).toEqual({ videoId: id, ...oneCar() });
+        expect((await h.call("GET", `/api/assets/${randomUUID()}/video-analysis`)).status).toBe(404);
+        expect((await createApp(h.deps).request(`/api/assets/${id}/video-analysis`)).status).toBe(401);
+        expect(await h.deps.store.videoAnalysis(randomUUID(), id), "other accounts see nothing").toBeNull();
+        expect(await h.deps.store.deleteVideoAnalysis(randomUUID(), id)).toBe(false);
+    });
+
+    it("releases a recording when the video analysis keeps failing", async () => {
+        let runs = 0;
+        const h = await harness(
+            async () => [READING],
+            async () => carAhead(),
+            async () => {
+                runs += 1;
+                return { ...oneCar(), fps: -1 };
+            },
+        );
+        const id = await h.upload("clip.mp4", await clip());
+        await h.drain();
+        expect(runs).toBe(2);
+        expect(await h.pending()).toMatchObject([{ id, status: "ready", failedSteps: ["analysis"] }]);
+        expect(await h.deps.store.listPlateReadings(h.owner, id)).toHaveLength(1);
+        expect((await h.deps.store.followingDistance(h.owner, id)).segments).toHaveLength(1);
+        expect(await (await h.call("GET", `/api/assets/${id}/video-analysis`)).json()).toMatchObject({
+            videoId: id,
+            frames: [],
+        });
+    });
+
+    it("keeps an imported analysis until the owner drops it", async () => {
+        let runs = 0;
+        const h = await harness(undefined, undefined, async () => {
+            runs += 1;
+            return oneCar();
+        });
+        const id = await h.upload("clip.mp4", await clip());
+        const route = `/api/assets/${id}/video-analysis`;
+        const bad = await h.call("PUT", route, { ...oneCar(), frames: [{ t: 0, lanes: [{ id: "l1" }] }] });
+        expect(bad.status).toBe(400);
+        expect(await bad.json()).toEqual({ error: "invalid_analysis", path: "frames[0].lanes[0].points" });
+
+        const imported = { ...oneCar(1280, 720), videoId: "elsewhere" };
+        expect((await h.call("PUT", route, imported)).status).toBe(200);
+        await h.drain();
+        expect(runs).toBe(0);
+        const response = await h.call("GET", route);
+        expect(response.headers.get("x-analysis-origin")).toBe("import");
+        expect(await response.json()).toEqual({ ...imported, videoId: id });
+        const auto = { analysis: { videoId: id, ...oneCar() }, origin: "auto" as const, version: ANALYSIS_VERSION };
+        expect(await h.deps.store.putVideoAnalysis(h.owner, id, auto, h.deps.now().toISOString())).toBe(false);
+
+        expect(await (await h.call("DELETE", route)).json()).toEqual({ queued: true });
+        await h.drain();
+        expect(runs).toBe(1);
+        expect((await h.call("GET", route)).headers.get("x-analysis-origin")).toBe("auto");
+    });
+
     it("uses the plates read before it to size a vehicle", async () => {
         const scan = carAhead();
         // A tall vehicle the detector calls a car has no class width.
@@ -483,7 +580,7 @@ describe("processing before review", () => {
         const rear = await h.upload(REAR, await clip(1));
         const front = await h.upload(FRONT, await clip(2));
         const other = await h.upload("other.mp4", await clip(3));
-        await runDueJobs(h.deps, 9);
+        await runDueJobs(h.deps, 10);
         expect(await h.status(rear)).toBe("processing");
         const views = await h.processing();
         expect(views.find((view) => view.id === rear)?.waitingFor).toBe("cameras");
@@ -492,7 +589,7 @@ describe("processing before review", () => {
         const plates = (await (await h.call("GET", "/api/plates")).json()) as { plates: unknown[] };
         expect(plates.plates, "plates of held recordings stay hidden").toEqual([]);
 
-        await runDueJobs(h.deps, 2);
+        await runDueJobs(h.deps, 3);
         expect([await h.status(front), await h.status(rear)]).toEqual(["ready", "ready"]);
         expect(await h.status(other)).toBe("processing");
         expect((await h.pending()).map((asset) => asset.id)).toEqual([front]);
@@ -634,7 +731,7 @@ describe("recordings from before tracked steps", () => {
         expect((await h.processing()).map((view) => view.id)).toEqual([rear]);
 
         // The new upload's plate read goes before the backfill of older recordings.
-        await runDueJobs(h.deps, 3);
+        await runDueJobs(h.deps, 4);
         expect(await h.status(rear)).toBe("ready");
         await h.drain();
         expect(await h.deps.store.getAssetById(approved.id)).toMatchObject({
@@ -671,6 +768,50 @@ describe("recordings from before tracked steps", () => {
         await backfillDistance(h.deps);
         await h.drain();
         expect(scans, "an outdated estimate is measured again").toBe(2);
+    });
+
+    it("backfills the video analysis of front and rear cameras once", async () => {
+        const seen: string[] = [];
+        const h = await harness(undefined, undefined, async ({ facing }) => {
+            seen.push(facing);
+            return oneCar();
+        });
+        const at = h.deps.now().toISOString();
+        const size = { width: 1920, height: 1080, durationSec: 60 };
+        const front = await stored(h, "2025_0314_101500_004201F.MP4", "ready", 1);
+        const rear = await stored(h, "2025_0314_101500_004202R.MP4", "ready", 2);
+        const cabin = await stored(h, "2025_0314_101500_004203I.MP4", "ready", 3);
+        for (const asset of [front, rear, cabin]) await h.deps.store.updateAsset(asset.id, size, at);
+        await backfillAnalysis(h.deps);
+        await backfillAnalysis(h.deps);
+        await h.drain();
+        expect(seen.sort()).toEqual(["front", "rear"]);
+
+        const analysis = { videoId: front.id, ...oneCar() };
+        const old = ANALYSIS_VERSION - 1;
+        await h.deps.store.putVideoAnalysis(h.owner, front.id, { analysis, origin: "auto", version: old }, at);
+        await h.deps.store.putVideoAnalysis(h.owner, rear.id, { analysis, origin: "import", version: old }, at);
+        await backfillAnalysis(h.deps);
+        await h.drain();
+        expect(seen, "only the outdated automatic analysis runs again").toEqual(["front", "rear", "front"]);
+    });
+
+    it("analyzes the original and keeps the playback copy in reserve", async () => {
+        const seen: { path: string; fallbackPath?: string }[] = [];
+        const h = await harness(undefined, undefined, async (input) => {
+            seen.push(input);
+            return oneCar();
+        });
+        const asset = await stored(h, "clip.mp4", "ready", 1);
+        const copy = `${asset.id}.playback.mp4`;
+        await h.deps.storage.put(copy, await clip(2), "video/mp4");
+        const patch = { width: 3840, height: 2160, durationSec: 60, playbackStorageKey: copy };
+        await h.deps.store.updateAsset(asset.id, patch, h.deps.now().toISOString());
+        await backfillAnalysis(h.deps);
+        await h.drain();
+        expect(seen).toHaveLength(1);
+        expect(seen[0]!.path).toBe(await h.deps.storage.localPath!(asset.storageKey));
+        expect(seen[0]!.fallbackPath).toBe(await h.deps.storage.localPath!(copy));
     });
 
     it("finishes recordings stuck in processing", async () => {

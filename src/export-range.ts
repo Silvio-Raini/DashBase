@@ -11,6 +11,7 @@ import type { AudioCodec } from "./mediabunny.js";
 import { isValidGpsFix } from "./parser.js";
 import type { Channel, GpsRecord } from "./parsers/types.js";
 import { serializeGpx } from "./parsers/sidecars/gpx.js";
+import { sourceByteSize } from "./remote-source.js";
 import type { ContentSpan, Trip, TripTimeline, VideoCandidate } from "./trips.js";
 import {
     contentToWallUtc,
@@ -242,7 +243,7 @@ export function rangeSourceBitrateBps(segments: readonly FileSegment[]): number 
     for (const seg of segments) {
         const sliceSec = seg.endInFile - seg.startInFile;
         if (sliceSec <= 0 || seg.fileDurationSec < 0.001) continue;
-        const fileBitrate = (seg.file.size * 8) / seg.fileDurationSec;
+        const fileBitrate = (sourceByteSize(seg.file) * 8) / seg.fileDurationSec;
         weightedBits += fileBitrate * sliceSec;
         usedSec += sliceSec;
     }

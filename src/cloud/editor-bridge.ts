@@ -54,6 +54,7 @@ import {
 } from "./library-detail-rail.js";
 import { bindEditorPlatePlayer, hideEditorPlateReadings, showEditorPlateReadings } from "./plate-editor.js";
 import { createPlatePlayer } from "./plate-player.js";
+import { bindVideoAnalysis, unbindVideoAnalysis } from "./video-analysis-overlay.js";
 import { bindEditorPlateHover, unbindEditorPlateHover } from "./plate-hover-editor.js";
 import { hidePendingRail as dropPendingRail, showPendingRail as paintPendingRail } from "./pending-rail.js";
 import { ensureProductNav, productNavStatus, removeProductNav } from "./product-nav.js";
@@ -112,6 +113,7 @@ export function hideCloudEditorChrome(): void {
     setCloudPosterSaver(null);
     unbindEditorPlateHover();
     unbindFollowingDistance();
+    unbindVideoAnalysis();
     syncTopbarDrawerLabel("topbar.trips");
     notifyExportStateChanged();
 }
@@ -152,6 +154,7 @@ export function resetCloudEditor(): void {
     clearCloudMarkerSync();
     unbindEditorPlateHover();
     unbindFollowingDistance();
+    unbindVideoAnalysis();
     hideEditorPlateReadings();
     applyRegroup([]);
     void import("../ui/export-state.js").then(({ closeExportMode }) => closeExportMode());
@@ -296,6 +299,7 @@ function bindOpenedPlayer(): void {
     const player = createPlatePlayer(openedAssets);
     bindEditorPlatePlayer(player);
     bindFollowingDistance(player, openedAssets);
+    bindVideoAnalysis(player);
 }
 
 /** Pulls front/rear/interior siblings so one open shows the full multichannel trip. */

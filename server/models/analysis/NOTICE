@@ -1,0 +1,174 @@
+Models of the video analysis. The DashBase server loads these files from
+disk. The analysis does not download models or call a third-party service.
+
+------------------------------------------------------------------------
+
+rtmdet-tiny-road.onnx
+
+Road user detector derived from RTMDet-tiny of OpenMMLab MMDetection,
+Apache License 2.0 (see LICENSE-apache). Copyright 2018-2023 OpenMMLab.
+All rights reserved.
+
+The MMDetection maintainers name Apache 2.0 for RTMDet:
+https://github.com/open-mmlab/mmdetection/issues/10557#issuecomment-1612364307
+An author of RTMDet says the same about deploying the model:
+https://github.com/open-mmlab/mmdetection/discussions/10006
+Asked whether a pretrained RTMDet checkpoint from the same model zoo is under
+Apache 2.0, including ONNX export, a maintainer agreed:
+https://github.com/open-mmlab/mmdetection/issues/11484#issuecomment-6407704720
+
+Source: https://github.com/open-mmlab/mmdetection/tree/v3.3.0/configs/rtmdet
+Checkpoint: rtmdet_tiny_8xb32-300e_coco_20220902_112414-78e30dcc.pth
+https://download.openmmlab.com/mmdetection/v3.0/rtmdet/rtmdet_tiny_8xb32-300e_coco/rtmdet_tiny_8xb32-300e_coco_20220902_112414-78e30dcc.pth
+SHA-256 of the checkpoint:
+78e30dcce0c6f594eaff0d6977b84b4103688b4aff0ad1aa16008a8cc854a7fb
+
+Changes: scripts/export-road-user-model.py converts the checkpoint to ONNX
+with a fixed input size, adds input normalization and box decoding, keeps
+eight classes and stores the weights in half precision.
+
+11,251,014 bytes. SHA-256:
+8392330850703cad0529ff9a5cf87f3c31be21ae5311e45a6212d9b0f33411d1
+
+Input `image` uint8 [1, 384, 640, 3], BGR.
+Output `detections` float32 [5040, 12]: x1, y1, x2, y2 in input pixels, then
+the scores for car, motorcycle, bus, truck, person, bicycle, traffic light
+and stop sign.
+
+------------------------------------------------------------------------
+
+vehicle-type.onnx
+
+Vehicle type classifier built on the MobileNetV3-large weights
+mobilenetv3_large_100.miil_in21k_ft_in1k from timm, Apache License 2.0 (see
+LICENSE-apache), Copyright 2019 Ross Wightman. Alibaba-MIIL trained these
+weights and released them under the
+MIT License (see LICENSE-alibaba-miil). Copyright (c) 2021 Alibaba-MIIL.
+
+The timm model card names Apache 2.0:
+https://huggingface.co/timm/mobilenetv3_large_100.miil_in21k_ft_in1k/blob/91e39c3e2281e5d72963d2d3fc29029040c4644f/README.md
+Original release: https://github.com/Alibaba-MIIL/ImageNet21K
+The weights were trained on ImageNet-21k-P and ImageNet-1k.
+
+Source: https://huggingface.co/timm/mobilenetv3_large_100.miil_in21k_ft_in1k
+Revision: 91e39c3e2281e5d72963d2d3fc29029040c4644f
+Checkpoint: model.safetensors
+https://huggingface.co/timm/mobilenetv3_large_100.miil_in21k_ft_in1k/resolve/91e39c3e2281e5d72963d2d3fc29029040c4644f/model.safetensors
+SHA-256 of the checkpoint:
+436a40242a4b102d92dd5f0d6fc9e15c23aafc45dfa3a8cf00a0353c4f854eb0
+
+The six-class output layer was trained for DashBase on about 9,700 vehicle
+crops from the Open Images V7 training split. Annotations by Google LLC are
+licensed under CC BY 4.0; the images are listed as CC BY 2.0 by their Flickr
+authors. https://storage.googleapis.com/openimages/web/factsfigures_v7.html
+No images are included. The labels were cleaned with zero-shot predictions of
+SigLIP 2 (timm/ViT-B-32-SigLIP2-256, Apache 2.0), which is not part of this
+file.
+
+Changes: scripts/export-vehicle-type-model.py replaces the ImageNet output
+layer with the six-class layer, converts the network to ONNX with a fixed
+input size, adds input conversion and softmax, and stores the weights in half
+precision.
+
+8,499,329 bytes. SHA-256:
+5a617b2f0cc9beabfd676c18950d91a92be7bce26cb9c77a1c895760ba260278
+
+Input `image` uint8 [1, 160, 160, 3], BGR.
+Output `probabilities` float32 [1, 6]: car, van, truck, bus, tractor, other.
+
+------------------------------------------------------------------------
+
+traffic-signs.onnx
+
+Traffic sign and traffic light detector derived from
+tinylens/traffic-sign-light-detector-small, Apache License 2.0 (see
+LICENSE-apache). It builds on D-FINE nano (Peng et al., 2024;
+ustc-community/dfine-nano-coco, Apache License 2.0).
+
+The model card names Apache 2.0 for the weights and the code:
+https://huggingface.co/tinylens/traffic-sign-light-detector-small/blob/9b97ca091ee62b5c0b28d5377a4569477aac633e/README.md
+The weights were trained on Open Images V7. Annotations by Google LLC are
+licensed under CC BY 4.0; the images are listed as CC BY 2.0 by their Flickr
+authors. https://storage.googleapis.com/openimages/web/factsfigures_v7.html
+
+Source: https://huggingface.co/tinylens/traffic-sign-light-detector-small
+Revision: 9b97ca091ee62b5c0b28d5377a4569477aac633e
+Checkpoint: onnx/model.onnx
+https://huggingface.co/tinylens/traffic-sign-light-detector-small/resolve/9b97ca091ee62b5c0b28d5377a4569477aac633e/onnx/model.onnx
+SHA-256 of the checkpoint:
+47624161233b880431d1de108f89f254c6aac6bedfd06fdca60c2d3ebedc4fa5
+
+Changes: scripts/pack-sign-model.py stores the weights in half precision.
+
+10,582,676 bytes. SHA-256:
+33bdd03ada696fb9238429fb0a277589e90a7eac241d02adb691f18e73ac7612
+
+Input `pixel_values` float32 [1, 3, 640, 640], RGB in [0, 1].
+Output `scores` float32 [1, 300, 2]: probabilities of traffic sign and
+traffic light.
+Output `boxes` float32 [1, 300, 4]: center x, center y, width and height in
+shares of the input.
+
+------------------------------------------------------------------------
+
+traffic-light-state.onnx
+
+Traffic light state classifier derived from the traffic light classifier of
+the Autoware Foundation, Apache License 2.0 (see LICENSE-apache).
+Copyright 2023 TIER IV, Inc.
+
+The model card names Apache 2.0 for the weights:
+https://huggingface.co/AutowareFoundation/traffic_light_classifier/blob/527c4905afd8f1bfcc03253529a105f7fa5a6d36/README.md
+The license text comes from autoware_universe, which holds the node that
+runs this model:
+https://github.com/autowarefoundation/autoware_universe/tree/main/perception/autoware_traffic_light_classifier
+
+Source: https://huggingface.co/AutowareFoundation/traffic_light_classifier (v4.0)
+Revision: 527c4905afd8f1bfcc03253529a105f7fa5a6d36
+Checkpoint: traffic_light_classifier_mobilenetv2_batch_1.onnx
+https://huggingface.co/AutowareFoundation/traffic_light_classifier/resolve/527c4905afd8f1bfcc03253529a105f7fa5a6d36/traffic_light_classifier_mobilenetv2_batch_1.onnx
+SHA-256 of the checkpoint:
+455b71b3b20d3a96aa0e49f32714ba50421f668a2f9b9907c30b1346ac8a3703
+
+Changes: scripts/export-traffic-light-model.py converts the model to ONNX
+opset 13, adds input conversion and normalization, groups the eleven source
+classes into four (arrow combinations count as red), moves the probability of
+a color without matching pixels to unknown, and stores the weights in half
+precision.
+
+4,528,191 bytes. SHA-256:
+4e5d2a0614cef99bb83e9d875fc246310b0287245c215f4570accfb79bef0265
+
+Input `image` uint8 [1, 224, 224, 3], BGR.
+Output `probabilities` float32 [1, 4]: red, yellow, green, unknown.
+
+------------------------------------------------------------------------
+
+lanes.onnx
+
+Lane line and drivable area segmentation derived from TwinLiteNet+ (small),
+MIT License (see LICENSE-twinlitenetplus). Copyright (c) 2025 Chế Quang Huy.
+
+The README of the project states that TwinLiteNetPlus is released under the
+MIT License and links the pretrained weights:
+https://github.com/chequanghuy/TwinLiteNetPlus/blob/90f1b8695ae311d5123b05f8534b2e11e42499d2/README.md
+The weights carry no separate license. They were trained on BDD100K.
+
+Source: https://github.com/chequanghuy/TwinLiteNetPlus/tree/90f1b8695ae311d5123b05f8534b2e11e42499d2
+Checkpoint: small.pth
+https://drive.google.com/uc?export=download&id=1N7jNsa8P1dM-UevqPRsx6heUpN4L00FJ
+(folder https://drive.google.com/drive/folders/1EqBzUw0b17aEumZmWYrGZmbx_XJqU-vz)
+SHA-256 of the checkpoint:
+0dd3bd7356a5b70e1d21ae60cd09b55641b48bde738393177f94daff17ab6360
+
+Changes: scripts/export-lane-model.py loads the checkpoint into a reduced copy
+of the network definition, converts it to ONNX with a fixed input size, adds
+input conversion, the 12-pixel letterbox rows and softmax, and stores the
+weights in half precision.
+
+362,783 bytes. SHA-256:
+4a3bf5b94f5026e21073aa418d78a2fc3b8f69846d127d634d87e5c197856733
+
+Input `image` uint8 [1, 360, 640, 3], BGR.
+Output `masks` float32 [1, 2, 360, 640]: probabilities of lane line and
+drivable area.

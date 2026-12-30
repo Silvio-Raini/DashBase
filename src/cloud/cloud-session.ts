@@ -122,6 +122,7 @@ function remoteCandidate(asset: CloudSessionAsset, channel: Channel | null, fing
     const file = createRemoteSourceFile({
         filename: asset.filename,
         url: cloudStreamUrl(asset),
+        originalUrl: cloudStreamUrl({ id: asset.id }),
         byteSize: asset.byteSize,
         contentType: asset.contentType,
         lastModified: startMs,

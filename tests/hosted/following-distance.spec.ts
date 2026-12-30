@@ -26,7 +26,8 @@ const SEGMENTS = [stretch(0, 2, 7), stretch(4, 5.5, 18, FAR)];
 const TOGGLE = "#player-video-analysis";
 const VEHICLE = '.analysis-layer[data-analysis="vehicles"] .analysis-box';
 const PLATE = ".plate-outline";
-const VEHICLE_COLOR = "rgb(34, 211, 238)";
+const PLATE_TOGGLE = "#player-plate-outlines";
+const VEHICLE_COLOR = "rgb(88, 86, 214)";
 const PLATE_COLOR = "rgb(245, 197, 24)";
 
 /** Boxes the detector finds in the fixture, the pickup ahead first, held for the whole clip. */
@@ -233,13 +234,14 @@ for (const [surface, reviewStatus] of [
     ["pending", "pending"],
     ["library", "approved"],
 ] as const) {
-    test(`${surface}: the toggle serves plates alone and vehicles alone`, async ({ page }) => {
+    test(`${surface}: plates alone and vehicles alone each have their toggle`, async ({ page }) => {
         await mockAnalysis(page, [PLATE_READING], { reviewStatus }, [], []);
         await open(page, `en/${surface}`);
         await seek(page, 1);
-        await page.locator(TOGGLE).click();
+        await expect(page.locator(TOGGLE)).toBeHidden();
+        await page.locator(PLATE_TOGGLE).click();
         await expect(page.locator(PLATE)).toHaveCount(1);
-        await page.locator(TOGGLE).click();
+        await page.locator(PLATE_TOGGLE).click();
 
         await mockAnalysis(page, [], { reviewStatus }, []);
         await open(page, `en/${surface}`);
@@ -310,12 +312,12 @@ test("a recording without an estimate shows nothing", async ({ page }) => {
     await expect(page.locator(TOGGLE)).toBeHidden();
 });
 
-test("the video analysis toggle shows vehicles, plates and the estimate together", async ({ page }) => {
+test("the video analysis shows vehicles and the estimate beside the plate outlines", async ({ page }) => {
     await page.setViewportSize({ width: 1440, height: 900 });
     await mockAnalysis(page);
     await open(page, "de/library");
     await seek(page, 1);
-    const toggle = page.getByRole("button", { name: "Videoanalyse" });
+    const toggle = page.getByRole("button", { name: "Videoanalyse", exact: true });
     await expect(toggle).toHaveText("Videoanalyse");
     await expect(toggle.locator("span")).toBeVisible();
     await expect(toggle).toHaveAttribute("aria-pressed", "false");
@@ -324,6 +326,7 @@ test("the video analysis toggle shows vehicles, plates and the estimate together
     await shot(page, "video-analysis-desktop-off");
 
     await toggle.click();
+    await page.locator(PLATE_TOGGLE).click();
     await expectBothKinds(page);
     await expectLine(page, NEAR);
     await page.mouse.move(700, 100);
@@ -352,19 +355,62 @@ test("an estimate that arrives after the toggle was switched on appears at once"
         await held;
         await route.fulfill({ json: { segments: SEGMENTS, vehicles: VEHICLES } });
     });
+    await page.route(`**/api/assets/${ASSET_ID}/video-analysis`, (route) =>
+        route.fulfill({
+            json: {
+                videoId: ASSET_ID,
+                fps: 30,
+                width: 960,
+                height: 540,
+                frames: [0, 1, 2].map((t) => ({
+                    t,
+                    pedestrians: [{ id: "p1", box: [100, 300, 30, 80], confidence: 0.9 }],
+                })),
+            },
+        }),
+    );
     await open(page);
     await seek(page, 1);
     await page.locator(TOGGLE).click();
-    await expect(page.locator(PLATE)).toHaveCount(1);
+    await expect(page.locator(".analysis-canvas")).toHaveAttribute("data-drawn", "pedestrians:1");
     await expect(page.locator(BADGE)).toHaveCount(0);
     release();
+    await expectLine(page, NEAR);
+});
+
+test("the estimate has its own option, also without a full analysis", async ({ page }) => {
+    const options = page.locator("#player-video-analysis-options");
+    const option = (name: string) => page.locator(`#player-video-analysis-panel [data-option="${name}"]`);
+    await mockAnalysis(page, []);
+    await open(page);
+    await seek(page, 1);
+    await page.locator(TOGGLE).click();
+    await expectLine(page, NEAR);
+    await options.click();
+    await expect(page.locator("#player-video-analysis-panel [data-option]")).toHaveCount(2);
+    await option("showVehicles").click();
+    await expect(page.locator(VEHICLE)).toHaveCount(0);
+    await expectLine(page, NEAR);
+    await option("showVehicles").click();
+    await option("showDistance").click();
+    await expectNoLine(page);
+    await expect(page.locator(VEHICLE)).toHaveCount(VEHICLES.length);
+
+    await mockDistance(page, SEGMENTS);
+    await open(page);
+    await seek(page, 1);
+    await page.locator(TOGGLE).click();
+    await options.click();
+    await expect(option("showDistance"), "the choice survives a reload").toHaveAttribute("aria-checked", "false");
+    await expectNoLine(page);
+    await option("showDistance").click();
     await expectLine(page, NEAR);
 });
 
 test("vehicles alone offer the video analysis toggle", async ({ page }) => {
     await mockAnalysis(page, []);
     await open(page);
-    const toggle = page.getByRole("button", { name: "Video analysis" });
+    const toggle = page.getByRole("button", { name: "Video analysis", exact: true });
     await expect(toggle).toHaveAttribute("title", "Video analysis");
     await toggle.click();
     await expect(page.locator(VEHICLE)).toHaveCount(VEHICLES.length);
@@ -393,7 +439,7 @@ test.describe("phone", () => {
 
     async function switchAnalysis(page: Page): Promise<void> {
         await page.locator("#player-overflow").tap();
-        await page.locator("#player-overflow-menu").getByRole("button", { name: "Videoanalyse" }).tap();
+        await page.locator("#player-overflow-menu").getByRole("button", { name: "Videoanalyse", exact: true }).tap();
         await expect(page.locator("#player-overflow-menu")).toBeHidden();
     }
 
@@ -406,6 +452,17 @@ test.describe("phone", () => {
         await expect(page.locator(VALUE)).toHaveText("ca. 7 m");
         await expectLine(page, NEAR);
         await shot(page, "following-distance-phone");
+        await page.locator("#player-overflow").tap();
+        await page
+            .locator("#player-overflow-menu")
+            .getByRole("button", { name: "Optionen für die Videoanalyse" })
+            .tap();
+        const option = page.getByRole("checkbox", { name: "Abstand nach vorn" });
+        await option.tap();
+        await expectNoLine(page);
+        await option.tap();
+        await page.keyboard.press("Escape");
+        await expectLine(page, NEAR);
         await seek(page, 3);
         await expect(page.locator(BADGE)).toBeHidden();
     });
@@ -419,6 +476,8 @@ test.describe("phone", () => {
         await expect(page.locator(TOGGLE)).toHaveAttribute("aria-pressed", "false");
         await expectNoLine(page);
         await switchAnalysis(page);
+        await page.locator("#player-overflow").tap();
+        await page.locator("#player-overflow-menu").getByRole("button", { name: "Kennzeichen hervorheben" }).tap();
         await expectBothKinds(page);
         await expectLine(page, NEAR);
         await shot(page, "video-analysis-phone");

@@ -19,6 +19,8 @@ import { assertPlateReaderFiles } from "./plates/read.js";
 import { createPostgresStore } from "./store/postgres.js";
 import { createFsStorage } from "./storage/fs.js";
 import { mountStaticSite } from "./static-site.js";
+import { backfillAnalysis } from "./video-analysis/job.js";
+import { assertAnalysisModels } from "./video-analysis/models.js";
 import { createStoragePathConfig, defaultStoragePath, OBJECT_STORAGE_PATH_KEY } from "./storage-path.js";
 
 async function main(): Promise<void> {
@@ -109,6 +111,19 @@ async function main(): Promise<void> {
                 ].join("\n"),
             );
         }
+        try {
+            assertAnalysisModels();
+        } catch {
+            throw new ConfigError(
+                [
+                    "DashBase cannot start — a video analysis model is missing.",
+                    "DashBase kann nicht starten — ein Modell der Videoanalyse fehlt.",
+                    "",
+                    "The worker needs server/models/analysis/*.onnx.",
+                    "Der Worker braucht server/models/analysis/*.onnx.",
+                ].join("\n"),
+            );
+        }
         void backfillRecordedAt(deps).catch((err: unknown) => {
             console.error("recorded-at backfill failed", err instanceof Error ? err.message : "error");
         });
@@ -133,6 +148,9 @@ async function main(): Promise<void> {
             .catch((err: unknown) => {
                 console.error("distance backfill failed", err instanceof Error ? err.message : "error");
             });
+        void backfillAnalysis(deps).catch((err: unknown) => {
+            console.error("video analysis backfill failed", err instanceof Error ? err.message : "error");
+        });
         // One tick at a time: overlapping ticks would stack ffmpeg encodes on the host.
         let working = false;
         setInterval(() => {

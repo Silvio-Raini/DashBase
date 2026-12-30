@@ -99,6 +99,7 @@ import { initExportMode } from "./ui/export-mode.js";
 import { initExportPanel } from "./ui/export-panel.js";
 import { initExportTrimBar } from "./ui/export-trim-bar.js";
 import { initPlayerBlur } from "./ui/player-blur.js";
+import { initPlayerAnalysisPreview } from "./ui/player-analysis-preview.js";
 import { cancelTrackPass } from "./ui/blur-track.js";
 import { setDroppedRegionPassCanceller, subscribeBlurTripRegroup } from "./ui/blur-regions-state.js";
 import { initPlayerCrop } from "./ui/player-crop.js";
@@ -244,6 +245,7 @@ initPlayerCrop();
 initPlayerCameraFlip();
 initCamerasMenu();
 initPlayerBlur();
+if (!__PORTABLE__) initPlayerAnalysisPreview();
 // A regroup that drops a blur zone (merge/split changed its file set) must also
 // abort that zone's in-flight Follow pass, or the orphaned pass keeps holding
 // the tracker worker's single-pass gate. Wired here (not a direct import in

@@ -5,7 +5,7 @@ import { ASSET_ID, CLIP, fulfillVideo, mockApi, waitForCloudPlayback } from "./_
 import { closePlateDialog, editPlate, openPlateDialog, pointOnPlate, waitForVideo } from "./_plates.js";
 
 const REAR_ID = "7c9e6679-7425-40de-944b-e07fc1f90ae7";
-const TOGGLE = "#player-video-analysis";
+const TOGGLE = "#player-plate-outlines";
 const MENU = ".plate-menu";
 const OUTLINE = ".plate-outline";
 const CALLOUT = ".plate-callout:not([hidden])";
@@ -416,7 +416,7 @@ test.describe("phone", () => {
 
     async function showOutlines(page: Page): Promise<void> {
         await page.locator("#player-overflow").tap();
-        await page.locator("#player-overflow-menu").getByRole("button", { name: "Videoanalyse" }).tap();
+        await page.locator("#player-overflow-menu").getByRole("button", { name: "Kennzeichen hervorheben" }).tap();
         await expect(page.locator(OUTLINE)).toHaveCount(2);
     }
 

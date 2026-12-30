@@ -30,6 +30,7 @@ const JOB_STEPS: Record<string, ProcessingStep> = {
     playback: "playback",
     plates: "plates",
     distance: "distance",
+    analysis: "analysis",
 };
 
 export function stepOfJob(kind: string): ProcessingStep | null {
@@ -46,7 +47,7 @@ export function isHeldForProcessing(asset: AssetRow): boolean {
     return asset.status === "processing" && asset.processingSteps != null;
 }
 
-/** GPS, playback, plate and distance jobs run on ready assets and on held ones past their check. */
+/** GPS, playback, plate, distance and analysis jobs run on ready assets and on held ones past their check. */
 export function canRunFollowUp(asset: AssetRow): boolean {
     return asset.status === "ready" || (isHeldForProcessing(asset) && asset.error == null);
 }

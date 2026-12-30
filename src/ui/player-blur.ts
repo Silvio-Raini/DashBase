@@ -279,7 +279,7 @@ function destroyTileUi(ui: TileUi): void {
  *  Mirrors the export mapping: view = crop window, dest = keep-aspect fit of
  *  the view in the tile (see player-crop's resultContentRect). Null when the
  *  video has no dimensions yet. */
-interface TileMapping {
+export interface TileMapping {
     flip: Readonly<CameraFlip>;
     vw: number;
     vh: number;
@@ -287,7 +287,7 @@ interface TileMapping {
     dest: Rect;
 }
 
-function tileMapping(ch: Channel, width?: number, height?: number): TileMapping | null {
+export function tileMapping(ch: Channel, width?: number, height?: number): TileMapping | null {
     const v = channelPlayers[ch];
     const tile = channelTileFor(ch);
     const tileWidth = width ?? tile.clientWidth;

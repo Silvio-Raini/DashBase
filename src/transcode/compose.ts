@@ -345,6 +345,37 @@ export interface PxRect {
     h: number;
 }
 
+/** Where a composition put one camera's picture. */
+export interface PictureView {
+    /** The shown part of the source, in normalized source coordinates. */
+    source: CropRect;
+    /** Canvas rect that part fills, after reflection. */
+    dest: PxRect;
+    flip?: Readonly<CameraFlip>;
+}
+
+/**
+ * Paints over one camera's picture after its privacy patches and before any
+ * camera window above it. The context carries no camera transform.
+ */
+export type PictureOverlay = (
+    ctx: CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D,
+    view: PictureView,
+) => void;
+
+function pictureView(
+    sourceW: number,
+    sourceH: number,
+    sx: number,
+    sy: number,
+    sw: number,
+    sh: number,
+    dest: PxRect,
+    flip: Readonly<CameraFlip> | undefined,
+): PictureView {
+    return { source: { xPct: sx / sourceW, yPct: sy / sourceH, wPct: sw / sourceW, hPct: sh / sourceH }, dest, flip };
+}
+
 /**
  * Maps a region rect (normalized source coords) into destination pixels, given
  * the visible source view (sx/sy/sw/sh, source px - the crop window drawMain /
@@ -625,6 +656,7 @@ export function drawMain(
     opts?: RenderFillOpts,
     regionBlurs?: readonly ResolvedRegionBlur[] | null,
     flip?: Readonly<CameraFlip>,
+    overlay?: PictureOverlay | null,
 ): void {
     if (crop) crop = flipCropRect(crop, flip);
     const sourceW = sample.displayWidth;
@@ -679,6 +711,14 @@ export function drawMain(
             flip,
         );
     }
+    if (overlay) {
+        const dest = flipPixelRect(
+            { x: fit.dx, y: fit.dy, w: fit.dw, h: fit.dh },
+            { x: 0, y: 0, w: outputW, h: outputH },
+            flip,
+        );
+        overlay(ctx, pictureView(sourceW, sourceH, sx, sy, sw, sh, dest, flip));
+    }
 }
 
 /**
@@ -704,6 +744,7 @@ export interface CompositionCamera {
     crop: CropRect | null;
     flip?: Readonly<CameraFlip>;
     regionBlurs: readonly ResolvedRegionBlur[] | null;
+    overlay?: PictureOverlay | null;
 }
 
 /** Pixel rectangle of a layout tile, snapped so neighbours share edges. */
@@ -823,6 +864,14 @@ export function drawCameraComposition(
                 opts?.regionBlurHelper ?? null,
                 camera.flip,
             );
+        }
+        if (camera.overlay) {
+            const dest = flipPixelRect(
+                { x: drawX, y: drawY, w: fit.dw, h: fit.dh },
+                { x: dx, y: dy, w: dw, h: dh },
+                camera.flip,
+            );
+            camera.overlay(ctx, pictureView(sourceW, sourceH, sx, sy, sw, sh, dest, camera.flip));
         }
         ctx.restore();
     }

@@ -9,6 +9,7 @@ import type { BlurRegion } from "../blur-regions.js";
 import type { Channel, GpsRecord } from "../parsers/types.js";
 import type { Trip } from "../trips.js";
 
+import type { AnalysisBurnIn } from "./analysis-overlay.js";
 import type { CropRect } from "./compose.js";
 import type { MapSnapshotter } from "./map-snapshotter-types.js";
 
@@ -77,6 +78,8 @@ interface TranscodeOutput {
      * gate in export-flow owns that).
      */
     blurRegions: BlurRegion[] | null;
+    /** Video analysis painted over the picture and under the overlays. */
+    analysis?: AnalysisBurnIn | null;
 }
 
 /**

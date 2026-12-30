@@ -101,9 +101,10 @@ export function initPlayerBarOverflow() {
     const help = document.getElementById("player-help") as HTMLButtonElement | null;
     const addMarker = document.getElementById("player-add-marker") as HTMLButtonElement | null;
     const markerList = document.getElementById("player-marker-list") as HTMLButtonElement | null;
-    const videoAnalysis = __PORTABLE__
-        ? null
-        : (document.getElementById("player-video-analysis") as HTMLButtonElement | null);
+    const hostedControl = (id: string): HTMLElement | null => (__PORTABLE__ ? null : document.getElementById(id));
+    const hostedToggles = [hostedControl("player-plate-outlines"), hostedControl("player-video-analysis")];
+    const analysisOptions = hostedControl("player-video-analysis-options-wrap");
+    const analysisOptionsButton = hostedControl("player-video-analysis-options");
     const map = document.getElementById("player-map") as HTMLButtonElement | null;
     const gpsSync = document.getElementById("gps-sync-pill-mobile") as HTMLButtonElement | null;
     const downloadBtn = document.getElementById("player-download") as HTMLButtonElement | null;
@@ -181,14 +182,24 @@ export function initPlayerBarOverflow() {
             isAvailable: () => !markerList.hidden,
         });
     }
-    // Hosted-only toggle; its owner in src/cloud sets the visibility.
-    if (videoAnalysis) {
+    // Hosted-only controls; their owners in src/cloud set the visibility.
+    for (const toggle of hostedToggles) {
+        if (!toggle) continue;
         items.push({
-            el: videoAnalysis,
+            el: toggle,
             priority: 9,
-            label: () => videoAnalysis.getAttribute("aria-label") ?? "",
-            isAvailable: () => !videoAnalysis.hidden,
-            isActive: () => videoAnalysis.getAttribute("aria-pressed") === "true",
+            label: () => toggle.getAttribute("aria-label") ?? "",
+            isAvailable: () => !toggle.hidden,
+            isActive: () => toggle.getAttribute("aria-pressed") === "true",
+        });
+    }
+    if (analysisOptions && analysisOptionsButton) {
+        items.push({
+            el: analysisOptions,
+            priority: 9,
+            label: () => analysisOptionsButton.getAttribute("aria-label") ?? "",
+            isAvailable: () => !analysisOptions.hidden,
+            onActivate: () => analysisOptionsButton.click(),
         });
     }
     if (loop) {
