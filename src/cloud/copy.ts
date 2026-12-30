@@ -210,7 +210,13 @@ export type CloudKey =
     | "addPlate"
     | "restorePlate"
     | "plateCorrected"
-    | "plateNumberRequired";
+    | "plateNumberRequired"
+    | "routePlaces"
+    | "platePlaces"
+    | "placeCities"
+    | "placeCountries"
+    | "emptyRoutePlaces"
+    | "emptyPlatePlaces";
 
 const en: Record<CloudKey, string> = {
     product: "DashBase",
@@ -435,6 +441,12 @@ const en: Record<CloudKey, string> = {
     restorePlate: "Use automatic reading",
     plateCorrected: "Corrected",
     plateNumberRequired: "Enter a plate number.",
+    routePlaces: "From the driven route",
+    platePlaces: "From recognized plates",
+    placeCities: "Cities",
+    placeCountries: "Countries",
+    emptyRoutePlaces: "No cities or countries from the driven route yet.",
+    emptyPlatePlaces: "No cities or countries from recognized plates yet.",
 };
 
 const de: Record<CloudKey, string> = {
@@ -660,6 +672,12 @@ const de: Record<CloudKey, string> = {
     restorePlate: "Automatische Lesung verwenden",
     plateCorrected: "Korrigiert",
     plateNumberRequired: "Trage eine Kennzeichennummer ein.",
+    routePlaces: "Aus der gefahrenen Route",
+    platePlaces: "Aus erkannten Kennzeichen",
+    placeCities: "Städte",
+    placeCountries: "Länder",
+    emptyRoutePlaces: "Noch keine Städte oder Länder aus der gefahrenen Route.",
+    emptyPlatePlaces: "Noch keine Städte oder Länder aus erkannten Kennzeichen.",
 };
 
 export function cloudLang(): "de" | "en" {

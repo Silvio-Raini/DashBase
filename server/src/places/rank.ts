@@ -1,0 +1,138 @@
+import { collapseCaptureGroups } from "../capture-groups.js";
+import { isLibraryAsset } from "../library-entry.js";
+import { groupPlates } from "../plates/catalog.js";
+import type { PlateReadingRow } from "../plates/types.js";
+import type { AssetRow, GpsPoint } from "../store/types.js";
+import { cutOverlay, pointsForVisibleCut, storedCut } from "../visible-cut.js";
+import { lookupPlace } from "./lookup.js";
+
+/** How many cities or countries each ranking keeps. */
+export const PLACE_RANK_LIMIT = 8;
+
+export interface RankedCity {
+    name: string;
+    nameDe: string;
+    country: string | null;
+    count: number;
+}
+
+export interface RankedCountry {
+    code: string;
+    count: number;
+}
+
+export interface PlaceRanking {
+    cities: RankedCity[];
+    countries: RankedCountry[];
+}
+
+export interface RoutePlaceInput {
+    assets: AssetRow[];
+    tracks: ReadonlyMap<string, GpsPoint[]>;
+}
+
+/**
+ * Rankings of the places a library route visited. Each approved capture group
+ * counts once per city or country, using the visible GPS cut.
+ */
+export function rankRoutePlaces(input: RoutePlaceInput): PlaceRanking {
+    const own = input.assets.filter((row) => !row.deletedAt);
+    const library = collapseCaptureGroups(own.filter((row) => isLibraryAsset(row, own)));
+    const cities = new Map<string, RankedCity>();
+    const countries = new Map<string, RankedCountry>();
+    for (const asset of library) {
+        const points = visiblePoints(asset, input.tracks.get(asset.id) ?? []);
+        const seenCities = new Set<string>();
+        const seenCountries = new Set<string>();
+        for (const cell of uniqueCells(points)) {
+            const hit = lookupPlace(cell.lat, cell.lon);
+            if (hit.country && !seenCountries.has(hit.country)) {
+                seenCountries.add(hit.country);
+                bumpCountry(countries, hit.country);
+            }
+            if (hit.city) {
+                const key = cityKey(hit.city, hit.country);
+                if (!seenCities.has(key)) {
+                    seenCities.add(key);
+                    bumpCity(cities, {
+                        name: hit.city,
+                        nameDe: hit.cityDe ?? hit.city,
+                        country: hit.country,
+                    });
+                }
+            }
+        }
+    }
+    return { cities: topCities(cities), countries: topCountries(countries) };
+}
+
+/**
+ * Rankings of recognized plate origins. Each distinct plate counts once.
+ * The ranking stores cities and countries only, never a plate number.
+ */
+export function rankPlatePlaces(readings: readonly PlateReadingRow[]): PlaceRanking {
+    const cities = new Map<string, RankedCity>();
+    const countries = new Map<string, RankedCountry>();
+    for (const plate of groupPlates(readings)) {
+        if (plate.country) bumpCountry(countries, plate.country);
+        const city = plate.city?.trim();
+        if (!city) continue;
+        bumpCity(cities, { name: city, nameDe: city, country: plate.country });
+    }
+    return { cities: topCities(cities), countries: topCountries(countries) };
+}
+
+export function emptyPlaceRanking(): PlaceRanking {
+    return { cities: [], countries: [] };
+}
+
+function visiblePoints(asset: AssetRow, points: GpsPoint[]): GpsPoint[] {
+    return pointsForVisibleCut(points, storedCut(asset.durationSec, cutOverlay(asset.overlay)));
+}
+
+function uniqueCells(points: readonly GpsPoint[]): { lat: number; lon: number }[] {
+    const seen = new Set<string>();
+    const cells: { lat: number; lon: number }[] = [];
+    for (const point of points) {
+        if (!Number.isFinite(point.lat) || !Number.isFinite(point.lon)) continue;
+        const lat = Math.round(point.lat * 100) / 100;
+        const lon = Math.round(point.lon * 100) / 100;
+        const key = `${lat}:${lon}`;
+        if (seen.has(key)) continue;
+        seen.add(key);
+        cells.push({ lat, lon });
+    }
+    return cells;
+}
+
+function cityKey(name: string, country: string | null): string {
+    return `${country ?? ""}\n${name}`;
+}
+
+function bumpCity(map: Map<string, RankedCity>, city: Omit<RankedCity, "count">): void {
+    const key = cityKey(city.name, city.country);
+    const current = map.get(key);
+    if (current) current.count += 1;
+    else map.set(key, { ...city, count: 1 });
+}
+
+function bumpCountry(map: Map<string, RankedCountry>, code: string): void {
+    const current = map.get(code);
+    if (current) current.count += 1;
+    else map.set(code, { code, count: 1 });
+}
+
+function topCities(map: Map<string, RankedCity>): RankedCity[] {
+    return [...map.values()]
+        .sort(
+            (a, b) =>
+                b.count - a.count || a.name.localeCompare(b.name) || (a.country ?? "").localeCompare(b.country ?? ""),
+        )
+        .slice(0, PLACE_RANK_LIMIT);
+}
+
+function topCountries(map: Map<string, RankedCountry>): RankedCountry[] {
+    return [...map.values()]
+        .sort((a, b) => b.count - a.count || a.code.localeCompare(b.code))
+        .slice(0, PLACE_RANK_LIMIT);
+}

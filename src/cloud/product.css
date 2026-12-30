@@ -16,6 +16,13 @@ body.dashbase-editor:not(.dashbase-local).no-trips .viewer {
     }
 }
 
+@media (max-width: 800px) {
+    /* Keep the header on the visible width when German labels widen the layout viewport. */
+    html[data-product] .topbar {
+        max-width: 100vw;
+    }
+}
+
 /* One row keeps the topbar at its tokenized height, which the surfaces below anchor to. */
 .dashbase-topnav {
     display: flex;

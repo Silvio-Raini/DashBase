@@ -556,8 +556,12 @@ describe("cloud API", () => {
             playlists: number;
             bytes: number;
             recent: { id: string }[];
+            routePlaces: { cities: { name: string }[]; countries: { code: string }[] };
+            platePlaces: { cities: unknown[]; countries: unknown[] };
         };
         expect(body.videos).toBe(1);
+        expect(body.routePlaces.countries.map((row) => row.code)).toEqual(["DE"]);
+        expect(body.platePlaces).toEqual({ cities: [], countries: [] });
         expect(body.uploaded).toBe(1);
         expect(body.pending).toBe(0);
         expect(body.durationSec).toBe(6);

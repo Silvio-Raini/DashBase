@@ -265,6 +265,10 @@ export interface Summary {
     distanceM: number | null;
     withGps: number;
     playlists: number;
+    /** Cities and countries visited on approved library routes. */
+    routePlaces: import("../places/rank.js").PlaceRanking;
+    /** Cities and countries from recognized plates. Never includes a plate number. */
+    platePlaces: import("../places/rank.js").PlaceRanking;
 }
 
 export interface NewAsset {

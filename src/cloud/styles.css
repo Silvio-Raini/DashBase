@@ -147,6 +147,94 @@ a.stat-tile--link:focus-visible {
     }
 }
 
+.place-rankings {
+    display: grid;
+    gap: var(--dc-space-3);
+}
+
+.place-ranking {
+    display: grid;
+    gap: 10px;
+    min-width: 0;
+    padding: var(--dc-space-4);
+    border: 1px solid var(--border);
+    border-radius: var(--dc-radius-md);
+    background: var(--bg-elev-2);
+}
+
+.place-ranking h3 {
+    margin: 0;
+    color: var(--fg-mute);
+    font-size: var(--dc-text-xs);
+    font-weight: 800;
+    letter-spacing: var(--dc-tracking-caps);
+    text-transform: uppercase;
+}
+
+.place-ranking-columns {
+    display: grid;
+    gap: var(--dc-space-3);
+}
+
+.place-ranking-list {
+    display: grid;
+    gap: 8px;
+    min-width: 0;
+    align-content: start;
+}
+
+.place-ranking-rows {
+    display: grid;
+    gap: 6px;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+    counter-reset: place-rank;
+}
+
+.place-ranking-row {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr) minmax(2ch, auto);
+    gap: 8px;
+    align-items: center;
+    min-width: 0;
+    min-height: 32px;
+    counter-increment: place-rank;
+}
+
+.place-ranking-row::before {
+    content: counter(place-rank);
+    color: var(--fg-mute);
+    font-variant-numeric: tabular-nums;
+}
+
+.place-ranking-name {
+    display: flex;
+    gap: 6px;
+    align-items: center;
+    min-width: 0;
+    overflow-wrap: anywhere;
+}
+
+.place-ranking-count {
+    justify-self: end;
+    min-width: 2ch;
+    color: var(--fg-mute);
+    font-variant-numeric: tabular-nums;
+    text-align: right;
+    white-space: nowrap;
+}
+
+@media (min-width: 720px) {
+    .place-rankings {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+
+    .place-ranking-columns {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+}
+
 .auth p {
     margin: 0;
 }
@@ -1028,6 +1116,11 @@ a.stat-tile--link:focus-visible {
 
 @media (max-width: 800px) {
     #dashbase-platform {
+        /* A widened mobile layout viewport must not stretch the overview past
+           the visible width. Ranking counts sit on the row's right edge. */
+        right: auto;
+        width: 100vw;
+        max-width: 100vw;
         overflow: auto;
     }
     .main {

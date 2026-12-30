@@ -73,6 +73,7 @@ describe("buildSummary", () => {
                 ["f", track(12)],
                 ["r", track(40)],
             ]),
+            plateReadings: [],
             trips: 0,
             favorites: 0,
             playlists: 0,
@@ -105,6 +106,7 @@ describe("buildSummary", () => {
         const summary = buildSummary({
             assets: [timed, unknown],
             tracks: new Map(),
+            plateReadings: [],
             trips: 0,
             favorites: 0,
             playlists: 0,
@@ -126,6 +128,7 @@ describe("buildSummary", () => {
                 }),
             ],
             tracks: new Map(),
+            plateReadings: [],
             trips: 0,
             favorites: 0,
             playlists: 0,
@@ -147,6 +150,7 @@ describe("buildSummary", () => {
                 }),
             ],
             tracks: new Map([["a", points]]),
+            plateReadings: [],
             trips: 0,
             favorites: 0,
             playlists: 0,
@@ -172,6 +176,7 @@ describe("buildSummary", () => {
                 }),
             ],
             tracks: new Map(),
+            plateReadings: [],
             trips: 0,
             favorites: 0,
             playlists: 0,
@@ -216,6 +221,7 @@ describe("buildSummary", () => {
                 }),
             ],
             tracks: new Map(),
+            plateReadings: [],
             trips: 2,
             favorites: 3,
             playlists: 4,
@@ -311,5 +317,7 @@ describe("memory store summary", () => {
         expect(summary.distanceM).toBeCloseTo(trackDistanceM(points.filter((point) => point.t >= 1 && point.t <= 3)));
         expect(summary.bytes).toBe(16);
         expect(summary.recent).toHaveLength(2);
+        expect(summary.routePlaces.countries).toEqual([{ code: "DE", count: 1 }]);
+        expect(summary.platePlaces).toEqual({ cities: [], countries: [] });
     });
 });

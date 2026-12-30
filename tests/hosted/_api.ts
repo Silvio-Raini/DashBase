@@ -140,6 +140,8 @@ export function mockSummary(
             distanceM: null,
             withGps: 0,
             playlists: 0,
+            routePlaces: { cities: [], countries: [] },
+            platePlaces: { cities: [], countries: [] },
         };
     }
     const approved = asset.reviewStatus === "approved";
@@ -159,6 +161,8 @@ export function mockSummary(
         distanceM: asset.hasGps ? 12_400 : null,
         withGps: asset.hasGps ? 1 : 0,
         playlists: 0,
+        routePlaces: { cities: [], countries: [] },
+        platePlaces: { cities: [], countries: [] },
     };
 }
 
