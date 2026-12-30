@@ -83,8 +83,10 @@ body.dashbase-editor:not(.dashbase-local).no-trips .viewer {
     }
 
     .dashbase-topnav {
-        /* Leaves room for the links, so the theme toggle moves into the overflow menu. */
-        min-width: clamp(80px, calc(100vw - 240px), 160px);
+        /* Keep the current label readable and leave the theme switch in the
+           header. A wider floor fitted two German labels and pushed the
+           switch past the phone edge. Extra links stay reachable by scrolling. */
+        min-width: 80px;
         margin-left: 0;
     }
 }

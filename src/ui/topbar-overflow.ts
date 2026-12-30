@@ -92,8 +92,22 @@ export function initTopbarOverflow() {
     });
     browseObserver.observe(document.body, { attributes: true, attributeFilter: ["class"] });
     // The DashBase router adds and removes its navigation after startup.
+    // The nav can also change width without resizing the capped topbar, which
+    // would leave overflow measurement stale and clip the theme switch.
     if (!__PORTABLE__) {
-        new MutationObserver(() => handle.remeasure({ immediate: true })).observe(topbar, { childList: true });
+        let navObserver: ResizeObserver | null = null;
+        const watchProductNav = (): void => {
+            navObserver?.disconnect();
+            const nav = topbar.querySelector(".dashbase-topnav");
+            if (!nav) return;
+            navObserver = new ResizeObserver(() => handle.remeasure({ immediate: true }));
+            navObserver.observe(nav);
+        };
+        watchProductNav();
+        new MutationObserver(() => {
+            watchProductNav();
+            handle.remeasure({ immediate: true });
+        }).observe(topbar, { childList: true });
     }
 
     return handle;
