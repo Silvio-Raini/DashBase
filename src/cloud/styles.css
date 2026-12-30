@@ -447,6 +447,12 @@ a.stat-tile--link:focus-visible {
     border-bottom: 0;
 }
 
+/* Keeps the player controls above the collapsed tray: its height, its
+   distance from the bottom edge and a small gap. */
+body.dashbase-editor:has(> #dashbase-upload-tray:not([hidden])) > main.layout {
+    margin-bottom: 74px;
+}
+
 .dashbase-upload-tray-head strong {
     flex: 1;
     min-width: 0;
@@ -567,10 +573,61 @@ a.stat-tile--link:focus-visible {
     background: var(--danger, #e35);
 }
 
-.dashbase-upload-tray-row small {
+.dashbase-upload-tray-line {
+    display: flex;
+    flex-wrap: wrap;
     grid-column: 1 / -1;
+    gap: 0 8px;
+    align-items: center;
+    justify-content: space-between;
+}
+
+.dashbase-upload-tray-row small {
     color: var(--fg-mute);
     font-size: var(--dc-text-xs);
+}
+
+.dashbase-processing-toggle {
+    display: inline-flex;
+    gap: 4px;
+    align-items: center;
+    min-height: 24px;
+    margin-right: -4px;
+    margin-left: auto;
+    padding: 0 4px;
+    border: 0;
+    border-radius: var(--dc-radius-sm);
+    background: transparent;
+    color: var(--fg-dim);
+    font: inherit;
+    font-size: var(--dc-text-sm);
+    cursor: pointer;
+}
+
+.dashbase-processing-toggle:hover {
+    background: var(--bg-hover);
+    color: var(--fg);
+}
+
+.dashbase-processing-toggle:focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: -2px;
+}
+
+.dashbase-processing-toggle svg {
+    width: 14px;
+    height: 14px;
+}
+
+.dashbase-processing-toggle[aria-expanded="true"] svg {
+    transform: rotate(180deg);
+}
+
+@media (pointer: coarse) {
+    .dashbase-processing-toggle {
+        min-height: 40px;
+        font-size: var(--dc-text-md);
+    }
 }
 
 .dashbase-upload-tray-foot {
@@ -593,7 +650,8 @@ a.stat-tile--link:focus-visible {
     margin-top: 4px;
 }
 
-.dashbase-upload-tray-row[data-status="processing"] + .dashbase-upload-tray-row {
+.dashbase-upload-tray-row[data-status="processing"] + .dashbase-upload-tray-row,
+.dashbase-upload-tray-row:has(.dashbase-processing-toggle) + .dashbase-upload-tray-row {
     padding-top: 10px;
     border-top: 1px solid var(--border);
 }
@@ -677,6 +735,10 @@ a.stat-tile--link:focus-visible {
         left: 8px;
         width: auto;
         max-height: min(60vh, calc(100vh - 80px));
+    }
+
+    body.dashbase-editor:has(> #dashbase-upload-tray:not([hidden])) > main.layout {
+        margin-bottom: calc(70px + max(8px, env(safe-area-inset-bottom)));
     }
 
     .dashbase-upload-tray-icon {

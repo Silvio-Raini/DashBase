@@ -223,6 +223,111 @@ for (const { locale, done, viewport } of [
     });
 }
 
+for (const { locale, done, expand, stepsLabel, viewport } of [
+    {
+        locale: "de",
+        done: "Fertig",
+        expand: "Uploads ausklappen",
+        stepsLabel: "Verarbeitungsschritte für 2026_0601_120000_F.MP4",
+        viewport: { width: 1280, height: 800 },
+    },
+    {
+        locale: "en",
+        done: "Done",
+        expand: "Expand uploads",
+        stepsLabel: "Processing steps for 2026_0601_120000_F.MP4",
+        viewport: { width: 360, height: 740 },
+    },
+]) {
+    test(`a finished recording folds its steps and keeps them across reloads (${locale})`, async ({ page }) => {
+        await page.setViewportSize(viewport);
+        const server = await mockProcessing(page, [recording()]);
+        await page.goto(`/${locale}/library`);
+        await waitForView(page);
+        const tray = page.locator("#dashbase-upload-tray");
+        const row = tray.locator(".dashbase-upload-tray-row");
+        const list = row.locator(".dashbase-processing-steps");
+        const toggle = row.getByRole("button", { name: stepsLabel });
+        await expect(list).toBeVisible();
+        await expect(toggle).toHaveCount(0);
+
+        server.assets = [
+            recording({
+                status: "ready",
+                steps: steps("done", "done", "skipped", "skipped", "done").map((step) => ({
+                    ...step,
+                    durationMs: 1840,
+                })),
+            }),
+        ];
+        await expect(row).toHaveAttribute("data-status", "done");
+        await expect(list).toHaveCount(0);
+        await expect(toggle).toHaveAttribute("aria-expanded", "false");
+
+        await toggle.click();
+        await expect(toggle).toHaveAttribute("aria-expanded", "true");
+        await expect(toggle).toBeFocused();
+        await expect(row.locator('[data-step="plates"] .dashbase-processing-step-state')).toHaveText(
+            `${done} · 1840 ms`,
+        );
+        const body = tray.locator(".dashbase-upload-tray-body");
+        expect(await body.evaluate((node) => node.scrollWidth <= node.clientWidth)).toBe(true);
+
+        await page.reload();
+        await waitForView(page);
+        await expect(toggle).toHaveAttribute("aria-expanded", "true");
+        await expect(list).toBeVisible();
+
+        await toggle.press("Enter");
+        await expect(list).toHaveCount(0);
+        await tray.locator('[data-focus="pending"]').click();
+        await expect(page).toHaveURL(new RegExp(`/${locale}/pending`));
+        await expect(body).toBeHidden();
+        await expect(page.locator("body")).toHaveClass(/dashbase-editor/);
+        const layout = (await page.locator("main.layout").boundingBox())!;
+        const box = (await tray.boundingBox())!;
+        expect(layout.y + layout.height, "the editor ends above the collapsed tray").toBeLessThanOrEqual(box.y);
+
+        await page.reload();
+        await waitForView(page);
+        await tray.getByRole("button", { name: expand }).click();
+        await expect(toggle).toHaveAttribute("aria-expanded", "false");
+        await toggle.click();
+        await expect(row.locator('[data-step="probe"]')).toContainText(`${done} · 1840 ms`);
+
+        await tray.locator('[data-focus="dismiss"]').click();
+        await expect(tray).toBeHidden();
+        const polled = page.waitForResponse("**/api/processing**");
+        await page.reload();
+        await polled;
+        await waitForView(page);
+        await expect(tray).toBeHidden();
+    });
+}
+
+test("a recording that finished during a reload comes back, and a retried one is followed again", async ({ page }) => {
+    const server = await mockProcessing(page, [recording()]);
+    await page.goto("/en/library");
+    await waitForView(page);
+    const tray = page.locator("#dashbase-upload-tray");
+    const row = tray.locator(".dashbase-upload-tray-row");
+    await expect(row).toHaveAttribute("data-status", "processing");
+    server.assets = [recording({ status: "failed", steps: steps("failed", "skipped", "skipped", "skipped") })];
+    await page.reload();
+    await waitForView(page);
+    await expect(row).toHaveAttribute("data-status", "unprocessed");
+    await row.locator(".dashbase-processing-toggle").click();
+    await expect(row.locator('[data-step="probe"]')).toHaveText("Video detailsFailed");
+
+    server.assets = [recording()];
+    await page.evaluate(
+        (id) => window.dispatchEvent(new CustomEvent("dashbase:processing-started", { detail: id })),
+        ASSET_ID,
+    );
+    await expect(row).toHaveAttribute("data-status", "processing");
+    await expect(row.locator('[data-step="plates"]')).toContainText("In progress…");
+});
+
 test("processing survives a reload, fits a phone and stays closed once dismissed", async ({ page }) => {
     await page.setViewportSize({ width: 360, height: 740 });
     await mockProcessing(page, [
