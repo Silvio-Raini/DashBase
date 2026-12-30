@@ -17,6 +17,7 @@ import {
 import { ensureStoragePathForUpload, storagePathMessage } from "./storage-path.js";
 import { ApiError } from "./api.js";
 import { announceQueuedFiles, uploadFile } from "./upload.js";
+import { loadUploadLimit, runUploadQueue, type UploadQueue } from "./upload-queue.js";
 
 /** `processing` and `unprocessed` follow a finished upload on the server. */
 type ItemStatus = "queued" | "uploading" | "processing" | "done" | "duplicate" | "failed" | "unprocessed";
@@ -74,9 +75,11 @@ const log = createLogger("upload-tray");
 let items: UploadItem[] = [];
 let batchId: string | null = null;
 let pumping = false;
+let queue: UploadQueue | null = null;
 let collapsed = false;
 let tray: TrayView | null = null;
 let paintFrame = 0;
+const progressed = new Set<UploadItem>();
 let unloadArmed = false;
 let pollTimer = 0;
 let isPolling = false;
@@ -171,8 +174,9 @@ function isRetryableUploadError(err: unknown): boolean {
     return err instanceof Error && err.message.startsWith("part upload failed");
 }
 
-function queuedNames(): string[] {
-    return items.filter((row) => row.status === "queued").map((row) => row.name);
+/** Files the server should still expect. It does not count uploads in flight by itself. */
+function expectedNames(except?: UploadItem): string[] {
+    return items.filter((row) => row !== except && isUploading(row)).map((row) => row.name);
 }
 
 async function announce(id: string, names: readonly string[]): Promise<void> {
@@ -185,65 +189,100 @@ async function announce(id: string, names: readonly string[]): Promise<void> {
 }
 
 async function pump(): Promise<void> {
-    if (pumping) return;
+    if (pumping) {
+        queue?.fill();
+        return;
+    }
     pumping = true;
     batchId ??= crypto.randomUUID();
     const batch = batchId;
     let announced = false;
     let heartbeat: Promise<void> = Promise.resolve();
-    const timer = window.setInterval(() => {
-        const names = items.filter(isUploading).map((row) => row.name);
-        if (announced && names.length > 0) heartbeat = heartbeat.then(() => announce(batch, names));
-    }, ANNOUNCE_MS);
+    const refresh = (): void => {
+        if (!announced) return;
+        heartbeat = heartbeat.then(() => {
+            const names = expectedNames();
+            return names.length > 0 ? announce(batch, names) : undefined;
+        });
+    };
+    const timer = window.setInterval(refresh, ANNOUNCE_MS);
     try {
-        while (true) {
-            const queued = items.filter((row) => row.status === "queued");
-            // GPS files go first, so each recording finds its track right away.
-            const item = queued.find((row) => row.kind === "sidecar") ?? queued[0];
-            if (!item?.file) break;
-            item.status = "uploading";
-            item.ratio = 0;
-            paintNow();
-            try {
-                item.assetId = await uploadFile(
-                    item.file,
-                    item.kind,
-                    (ratio) => {
-                        item.ratio = ratio;
-                        schedulePaint(item);
+        const limit = await loadUploadLimit();
+        // Files added just as the queue drained start another round.
+        while (items.some((row) => row.status === "queued")) {
+            queue = runUploadQueue(
+                {
+                    waiting: () => items.filter((row) => row.status === "queued" && row.file != null),
+                    run: async (item) => {
+                        let sent: ReadonlySet<string> = new Set();
+                        await uploadItem(item, batch, () => {
+                            const names = expectedNames(item);
+                            if (names.length > 0) announced = true;
+                            sent = new Set(names);
+                            return names;
+                        });
+                        // Completions overlap, so the server may hold an outdated list.
+                        if (item.status === "failed" || item.status === "duplicate") refresh();
+                        else if (expectedNames().some((name) => !sent.has(name))) {
+                            announced = true;
+                            refresh();
+                        }
                     },
-                    batch,
-                    () => {
-                        const names = queuedNames();
-                        if (names.length > 0) announced = true;
-                        return names;
-                    },
-                );
+                },
+                limit,
+            );
+            await queue.drained;
+            queue = null;
+        }
+    } finally {
+        window.clearInterval(timer);
+        queue = null;
+        pumping = false;
+        batchId = items.some(isUploading) ? batchId : null;
+        paintNow();
+        if (announced) void heartbeat.then(() => announce(batch, []));
+    }
+}
+
+async function uploadItem(item: UploadItem, batch: string, queuedFiles: () => readonly string[]): Promise<void> {
+    if (!item.file) return;
+    while (true) {
+        item.status = "uploading";
+        item.ratio = 0;
+        paintNow();
+        try {
+            item.assetId = await uploadFile(
+                item.file,
+                item.kind,
+                (ratio) => {
+                    item.ratio = ratio;
+                    schedulePaint(item);
+                },
+                batch,
+                queuedFiles,
+            );
+            item.ratio = 1;
+            item.error = null;
+            if (item.kind === "original") {
+                item.status = "processing";
+                isWatching = true;
+                void poll();
+            } else {
+                item.status = "done";
+            }
+        } catch (err) {
+            if (err instanceof ApiError && err.code === "duplicate_asset") {
+                item.status = "duplicate";
                 item.ratio = 1;
+                item.error = ct("uploadDuplicate");
+            } else if (isRetryableUploadError(err) && item.attempts + 1 < FILE_ATTEMPTS) {
+                item.attempts += 1;
+                item.status = "queued";
                 item.error = null;
-                if (item.kind === "original") {
-                    item.status = "processing";
-                    isWatching = true;
-                    void poll();
-                } else {
-                    item.status = "done";
-                }
-            } catch (err) {
-                if (err instanceof ApiError && err.code === "duplicate_asset") {
-                    item.status = "duplicate";
-                    item.ratio = 1;
-                    item.error = ct("uploadDuplicate");
-                    paintNow();
-                    continue;
-                }
-                if (isRetryableUploadError(err) && item.attempts + 1 < FILE_ATTEMPTS) {
-                    item.attempts += 1;
-                    item.status = "queued";
-                    item.error = null;
-                    paintNow();
-                    await sleep(400 * 2 ** (item.attempts - 1));
-                    continue;
-                }
+                paintNow();
+                await sleep(400 * 2 ** (item.attempts - 1));
+                continue;
+            } else {
                 item.status = "failed";
                 item.error =
                     err instanceof ApiError && err.code.startsWith("storage_path")
@@ -256,14 +295,9 @@ async function pump(): Promise<void> {
                               ? err.message
                               : ct("error");
             }
-            paintNow();
         }
-    } finally {
-        window.clearInterval(timer);
-        pumping = false;
-        batchId = items.some(isUploading) ? batchId : null;
         paintNow();
-        if (announced) void heartbeat.then(() => announce(batch, []));
+        return;
     }
 }
 
@@ -417,12 +451,20 @@ function armUnloadGuard(): void {
 }
 
 function schedulePaint(item: UploadItem): void {
+    progressed.add(item);
     if (paintFrame) return;
     paintFrame = requestAnimationFrame(() => {
         paintFrame = 0;
-        const view = tray?.rows.get(item);
-        if (view) paintProgress(view, item);
-        else paintNow();
+        const changed = [...progressed];
+        progressed.clear();
+        for (const row of changed) {
+            const view = tray?.rows.get(row);
+            if (!view) {
+                paintNow();
+                return;
+            }
+            paintProgress(view, row);
+        }
     });
 }
 
@@ -519,8 +561,10 @@ function orderedItems(): UploadItem[] {
 
 function trayTitle(active: number, processing: number): string {
     if (active > 0) {
-        const current = Math.min(items.length, items.length - active + 1);
-        return ct("uploadTrayProgress").replace("{done}", String(current)).replace("{total}", String(items.length));
+        // Several files run at once, so the count names the finished ones.
+        return ct("uploadTrayProgress")
+            .replace("{done}", String(items.length - active))
+            .replace("{total}", String(items.length));
     }
     if (processing > 0) return ctName("processingTrayActive", String(processing));
     if (items.some((row) => (row.processing?.steps.length ?? 0) > 0)) {

@@ -60,13 +60,18 @@ export async function saveStoragePathWithMigrateUi(
     }
 }
 
+let pendingCheck: Promise<boolean> | null = null;
+
 /**
  * Blocks until a storage path is configured. Opens a required dialog when missing.
- * Returns false if the user cancels.
+ * Returns false if the user cancels. Uploads that start together share one
+ * check and one dialog.
  */
-export async function ensureStoragePathForUpload(): Promise<boolean> {
-    if (await storagePathConfigured()) return true;
-    return promptStoragePath();
+export function ensureStoragePathForUpload(): Promise<boolean> {
+    pendingCheck ??= (async () => (await storagePathConfigured()) || promptStoragePath())().finally(() => {
+        pendingCheck = null;
+    });
+    return pendingCheck;
 }
 
 function promptStoragePath(initial = ""): Promise<boolean> {

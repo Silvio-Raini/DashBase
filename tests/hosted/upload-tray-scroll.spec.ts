@@ -59,12 +59,15 @@ function fileName(index: number): string {
     return `clip-${String(index).padStart(2, "0")}.mp4`;
 }
 
+function fileId(index: number): string {
+    return fileName(index).replace(".mp4", "");
+}
+
 /** Lets the first uploads through and holds every later one until released. */
 async function mockQueue(page: Page, passing: number) {
     const assets: { id: string; filename: string; steps: { step: string; state: string }[] }[] = [];
-    let allowed = passing;
-    let created = 0;
-    let release: (() => void) | null = null;
+    const allowed = new Set(Array.from({ length: passing }, (_, index) => fileId(index)));
+    const held = new Map<string, () => void>();
     await mockApi(page, true);
     await page.route("**/api/processing**", (route) =>
         route.fulfill({
@@ -87,7 +90,6 @@ async function mockQueue(page: Page, passing: number) {
         if (path === "/api/uploads") {
             const { filename } = request.postDataJSON() as { filename: string };
             const id = filename.replace(".mp4", "");
-            created += 1;
             return route.fulfill({
                 json: { uploadId: id, assetId: id, partSize: 8 * 1024 * 1024, partCount: 1, filename },
             });
@@ -95,12 +97,8 @@ async function mockQueue(page: Page, passing: number) {
         const id = path.split("/")[3]!;
         if (path.endsWith("/part-url")) return route.fulfill({ json: { url: `/api/uploads/${id}/bytes` } });
         if (request.method() === "PUT") {
-            while (created > allowed) {
-                await new Promise<void>((resolve) => {
-                    release = resolve;
-                });
-                release = null;
-            }
+            if (!allowed.has(id)) await new Promise<void>((resolve) => held.set(id, resolve));
+            held.delete(id);
             return route.fulfill({ json: { etag: "etag-1" } });
         }
         if (path.endsWith("/complete")) {
@@ -110,11 +108,8 @@ async function mockQueue(page: Page, passing: number) {
     });
     return {
         assets,
-        isHolding: () => release !== null,
-        finishNext: () => {
-            allowed += 1;
-            release?.();
-        },
+        isHolding: (index: number) => held.has(fileId(index)),
+        finish: (index: number) => held.get(fileId(index))?.(),
     };
 }
 
@@ -137,7 +132,8 @@ function rowOf(tray: Locator, index: number): Locator {
 
 async function reportProgress(page: Page, tray: Locator, percent: number): Promise<void> {
     await page.evaluate((ratio) => window.trayProbe.report(ratio), percent / 100);
-    await expect(tray.locator('[data-status="uploading"] .dashbase-upload-tray-meta')).toHaveText(`${percent}%`);
+    // Only the upload that started last reports this progress.
+    await expect(tray.locator(".dashbase-upload-tray-meta", { hasText: new RegExp(`^${percent}%$`) })).toHaveCount(1);
 }
 
 async function startQueue(page: Page) {
@@ -149,7 +145,7 @@ async function startQueue(page: Page) {
     await expect(tray.locator(".dashbase-upload-tray-row")).toHaveCount(30);
     await expect(rowOf(tray, 2)).toHaveAttribute("data-status", "uploading");
     await expect(tray.locator('[data-state="running"]')).toHaveCount(4);
-    await expect.poll(queue.isHolding).toBe(true);
+    await expect.poll(() => [2, 3, 4, 5, 6].every(queue.isHolding)).toBe(true);
     return { queue, tray, body: tray.locator(".dashbase-upload-tray-body") };
 }
 
@@ -224,12 +220,12 @@ async function expectStableWhileGrowing(
     await reportProgress(page, tray, 90);
     await expectSameNodes(page, "progress update");
 
-    queue.assets[0]!.steps = steps("done", "done", "waiting", "running");
+    queue.assets.find((asset) => asset.id === fileId(0))!.steps = steps("done", "done", "waiting", "running");
     await expect(rowOf(tray, 0).locator('[data-step="poster"]')).toHaveAttribute("data-state", "done");
     await expectSameNodes(page, "processing update");
 
     // The next recording opens its steps above the visible rows.
-    queue.finishNext();
+    queue.finish(2);
     await expect(rowOf(tray, 2).locator(".dashbase-processing-steps")).toHaveCount(1);
     await expectSameNodes(page, "finished upload");
     expect(Math.abs((await offsetIn(watched)) - before), "row stays put after an upload").toBeLessThanOrEqual(1);
