@@ -21,6 +21,8 @@ export function framePlacement(geometry: ContainGeometry): FramePlacement | null
         y: geometry.flipVertical ? whole.y + whole.h : whole.y,
         scaleX: geometry.flipHorizontal ? -scaleX : scaleX,
         scaleY: geometry.flipVertical ? -scaleY : scaleY,
+        width: geometry.frameW,
+        height: geometry.frameH,
     };
 }
 
@@ -37,6 +39,7 @@ export function contentsOf(analyses: readonly VideoAnalysis[]): AnalysisContents
             for (const category of ANALYSIS_CATEGORIES) {
                 if (frame[category].length > 0) contents.categories.add(category);
             }
+            if (frame.drivableArea) contents.categories.add("lanes");
             for (const vehicle of frame.vehicles) contents.vehicleTypes.add(vehicle.type);
         }
     }

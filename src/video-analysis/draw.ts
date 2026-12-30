@@ -3,7 +3,16 @@
 
 import { circlePath, measureTextWidth, roundRectPath } from "../transcode/canvas-draw.js";
 import { type AnalysisColors, type AnalysisSettings, isHexColor, visibleFrame } from "./settings.js";
-import type { AnalysisBox, AnalysisFrame, AnalysisPoint, DetectedLane, LightState, RoadGeometry } from "./types.js";
+import {
+    type AnalysisBox,
+    type AnalysisFrame,
+    type AnalysisPoint,
+    type DetectedLane,
+    type DetectedObject,
+    type LightState,
+    type RoadGeometry,
+    VEHICLE_TYPES,
+} from "./types.js";
 
 export type AnalysisContext = CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D;
 
@@ -16,6 +25,9 @@ export interface FramePlacement {
     y: number;
     scaleX: number;
     scaleY: number;
+    /** Size of the analysis frame. Without it, cuboids recede only toward known lanes. */
+    width?: number;
+    height?: number;
 }
 
 /** Everything needed to paint, as plain data that also reaches a worker. */
@@ -32,8 +44,15 @@ export interface AnalysisPaint {
     signLabels: Record<string, string>;
     /** Display text for `speed_<n>` labels; `{speed}` stands for the number. */
     speedLabel: string;
+    /** Names on the small tags above road users. Without them no tags are drawn. */
+    objectTags?: Record<ObjectTag, string>;
+    /** Display text for a confidence; `{percent}` stands for the number. */
+    percentLabel?: string;
     fontFamily: string;
 }
+
+export const OBJECT_TAGS = ["pedestrian", "cyclist", ...VEHICLE_TYPES] as const;
+export type ObjectTag = (typeof OBJECT_TAGS)[number];
 
 export interface AnalysisScale {
     /** Width of a box line in canvas pixels. */
@@ -52,6 +71,20 @@ interface Rect {
     h: number;
 }
 
+interface View {
+    vanish: Point;
+    isUpsideDown: boolean;
+    hasVanish: boolean;
+}
+
+const CORNERS: readonly Point[] = [
+    [0, 0],
+    [1, 0],
+    [1, 1],
+    [0, 1],
+];
+/** Only the largest road users carry a tag, so busy scenes stay readable. */
+const MAX_TAGS = 6;
 const LAMPS = ["red", "yellow", "green"] as const;
 /** Width of a lane ribbon at its far end, as a share of its near end. */
 const FAR_TAPER = 0.3;
@@ -73,6 +106,10 @@ export function drawAnalysisFrame(
     ctx.lineJoin = "round";
     ctx.lineCap = "round";
 
+    if (frame.drivableArea) {
+        drawDrivableArea(ctx, frame.drivableArea, place, colors["lane-same"]);
+        drawn += 1;
+    }
     const own = ownLane(frame.lanes);
     if (own) drawLaneArea(ctx, own, place, colors["lane-same"]);
     for (const lane of frame.lanes) {
@@ -81,14 +118,34 @@ export function drawAnalysisFrame(
     }
 
     // Nearer road users stand lower in the frame and cover those behind them.
+    const user = (item: DetectedObject, tag: ObjectTag, color: string) => ({
+        item,
+        tag,
+        color,
+        rect: placeBox(item.box, place),
+    });
     const roadUsers = [
-        ...frame.vehicles.map((item) => ({ box: item.box, color: colors[`vehicle-${item.type}`] })),
-        ...frame.cyclists.map((item) => ({ box: item.box, color: colors.cyclists })),
-        ...frame.pedestrians.map((item) => ({ box: item.box, color: colors.pedestrians })),
-    ].sort((a, b) => a.box[1] + a.box[3] - (b.box[1] + b.box[3]));
-    for (const { box, color } of roadUsers) {
-        drawRoadUser(ctx, placeBox(box, place), color, paint.halo, scale.line, place.scaleY < 0);
+        ...frame.vehicles.map((item) => user(item, item.type, colors[`vehicle-${item.type}`])),
+        ...frame.cyclists.map((item) => user(item, "cyclist", colors.cyclists)),
+        ...frame.pedestrians.map((item) => user(item, "pedestrian", colors.pedestrians)),
+    ].sort((a, b) => a.item.box[1] + a.item.box[3] - (b.item.box[1] + b.item.box[3]));
+    const view = viewOf(place, source);
+    for (const { rect, color } of roadUsers) {
+        const toward = view.hasVanish ? view : { ...view, vanish: [rect.x + rect.w / 2, rect.y - rect.h] as Point };
+        drawCuboid(ctx, rect, color, paint.halo, scale.line, toward);
         drawn += 1;
+    }
+    const { objectTags, percentLabel } = paint;
+    if (objectTags && scale.font > 0) {
+        const taken: Rect[] = [];
+        const largest = roadUsers
+            .filter(({ rect }) => Math.max(rect.w, rect.h) >= scale.font * 3.5)
+            .sort((a, b) => b.rect.w * b.rect.h - a.rect.w * a.rect.h)
+            .slice(0, MAX_TAGS);
+        for (const { item, tag, color, rect } of largest) {
+            const percent = percentLabel?.replace("{percent}", String(Math.round(item.confidence * 100)));
+            drawTag(ctx, rect, percent ? `${objectTags[tag]} ${percent}` : objectTags[tag], color, paint, scale, taken);
+        }
     }
 
     for (const sign of frame.trafficSigns) {
@@ -169,52 +226,179 @@ function lineFor(rect: Rect, line: number): number {
     return line * Math.min(1.25, Math.max(0.75, Math.min(rect.w, rect.h) / (line * 25)));
 }
 
-/** A translucent body that rises from the ground, held by brackets at its corners. */
-function drawRoadUser(
-    ctx: AnalysisContext,
-    rect: Rect,
-    color: string,
-    halo: string,
-    base: number,
-    isUpsideDown: boolean,
-): void {
-    const { x, y, w, h } = rect;
+/**
+ * A wireframe cuboid inside the box. The analysis holds no depth, so the far
+ * face only recedes toward the vanishing point of the road, which suggests
+ * the shape of a vehicle driving along it.
+ */
+function drawCuboid(ctx: AnalysisContext, rect: Rect, color: string, halo: string, base: number, view: View): void {
     const line = lineFor(rect, base);
-    const side = Math.min(w, h);
-    const radius = Math.min(side * 0.14, line * 5);
-    const ground = isUpsideDown ? y : y + h;
-    const roof = isUpsideDown ? y + h : y;
+    const { near, far } = cuboidFaces(rect, view);
+    const up = view.isUpsideDown ? -1 : 1;
+    const ground = (r: Rect) => (up > 0 ? r.y + r.h : r.y);
+    const roof = (r: Rect) => (up > 0 ? r.y : r.y + r.h);
+    const isRight = far.x + far.w > near.x + near.w + 0.5;
+    const isLeft = far.x < near.x - 0.5;
+    const sideX = (r: Rect) => (isRight ? r.x + r.w : r.x);
 
-    roundRectPath(ctx, x, y, w, h, radius);
-    const body = gradient(ctx, [x, ground], [x, roof], color, [
-        [0, 0.45],
-        [0.5, 0.16],
+    const face = (points: Point[], alpha: number): void => {
+        trace(ctx, points);
+        ctx.closePath();
+        fillPath(ctx, color, alpha);
+    };
+    if (isRight || isLeft) {
+        face(
+            [
+                [sideX(near), ground(near)],
+                [sideX(far), ground(far)],
+                [sideX(far), roof(far)],
+                [sideX(near), roof(near)],
+            ],
+            0.22,
+        );
+    }
+    if ((ground(near) - ground(far)) * up > 0.5) {
+        face(
+            [
+                [near.x, ground(near)],
+                [near.x + near.w, ground(near)],
+                [far.x + far.w, ground(far)],
+                [far.x, ground(far)],
+            ],
+            0.3,
+        );
+    }
+
+    ctx.beginPath();
+    ctx.rect(far.x, far.y, far.w, far.h);
+    for (const [kx, ky] of CORNERS) {
+        ctx.moveTo(near.x + kx * near.w, near.y + ky * near.h);
+        ctx.lineTo(far.x + kx * far.w, far.y + ky * far.h);
+    }
+    strokePath(ctx, halo, line * 1.4, 0.3);
+    strokePath(ctx, color, line * 0.7, 0.7);
+
+    ctx.beginPath();
+    ctx.rect(near.x, near.y, near.w, near.h);
+    const body = gradient(ctx, [near.x, ground(near)], [near.x, roof(near)], color, [
+        [0, 0.4],
+        [0.6, 0.12],
         [1, 0.06],
     ]);
     fillPath(ctx, body, body === color ? 0.15 : 1);
-    strokePath(ctx, color, line * 0.75, 0.65);
+    glowStroke(ctx, color, halo, line * 1.15);
+}
 
-    const arm = Math.max(radius, Math.min(side * 0.3, line * 12));
-    ctx.beginPath();
-    for (const [cx, dx] of [
-        [x, 1],
-        [x + w, -1],
-    ] as const) {
-        for (const [cy, dy] of [
-            [y, 1],
-            [y + h, -1],
-        ] as const) {
-            ctx.moveTo(cx, cy + dy * arm);
-            ctx.arcTo(cx, cy, cx + dx * arm, cy, radius);
-            ctx.lineTo(cx + dx * arm, cy);
-        }
+/**
+ * Near and far face of a cuboid. The near face keeps most of `rect`; the far
+ * face may reach a little past it, so the cuboid still encloses the object.
+ */
+function cuboidFaces(rect: Rect, view: View): { near: Rect; far: Rect } {
+    const { x, y, w, h } = rect;
+    const up = view.isUpsideDown ? -1 : 1;
+    const [vx, vy] = view.vanish;
+    const ground = up > 0 ? y + h : y;
+    // Share of the way to the vanishing point the cuboid reaches.
+    const depth = 0.3;
+    // Wide boxes show a vehicle from the side, where less depth is visible.
+    const reach = Math.min(1, (h / w) * 1.2);
+    const limit = w * 0.35;
+    const shift = Math.min(limit, Math.max(-limit, (vx - (x + w / 2)) * depth * reach));
+    const rise = Math.min(h * 0.25, Math.max(0, (ground - vy) * up * depth));
+    const keep = 0.8;
+    const inset = Math.max(0, Math.abs(shift) - (w * (1 - keep)) / 2) * 0.7;
+    const nearW = w - inset;
+    const nearX = shift < 0 ? x + inset : x;
+    const farW = nearW * keep;
+    const farH = h * keep;
+    return {
+        near: { x: nearX, y, w: nearW, h },
+        far: {
+            x: nearX + (nearW - farW) / 2 + shift,
+            y: up > 0 ? ground - rise - farH : ground + rise,
+            w: farW,
+            h: farH,
+        },
+    };
+}
+
+/** Where the road vanishes on the canvas. */
+function viewOf(place: FramePlacement, source: AnalysisFrame): View {
+    const width = place.width ?? 0;
+    const height = place.height ?? 0;
+    let at: AnalysisPoint = [width / 2, height / 2];
+    const own = ownLane(source.lanes);
+    if (own) {
+        const [l, r] = own;
+        const meet = meeting(l[0]!, l[l.length - 1]!, r[0]!, r[r.length - 1]!);
+        if (meet && meet[1] <= Math.max(l[l.length - 1]![1], r[r.length - 1]![1])) at = meet;
     }
-    glowStroke(ctx, color, halo, line * 1.35);
+    return { vanish: placePoint(at, place), isUpsideDown: place.scaleY < 0, hasVanish: width > 0 || own !== null };
+}
 
+function meeting(a: AnalysisPoint, b: AnalysisPoint, c: AnalysisPoint, d: AnalysisPoint): AnalysisPoint | null {
+    const rx = b[0] - a[0];
+    const ry = b[1] - a[1];
+    const sx = d[0] - c[0];
+    const sy = d[1] - c[1];
+    const cross = rx * sy - ry * sx;
+    if (Math.abs(cross) < 1e-9) return null;
+    const k = ((c[0] - a[0]) * sy - (c[1] - a[1]) * sx) / cross;
+    return [a[0] + rx * k, a[1] + ry * k];
+}
+
+/** A small tag on top of a box. Tags that would cover another one are left out. */
+function drawTag(
+    ctx: AnalysisContext,
+    rect: Rect,
+    text: string,
+    color: string,
+    paint: AnalysisPaint,
+    scale: AnalysisScale,
+    taken: Rect[],
+): void {
+    const font = scale.font * 0.9;
+    ctx.font = `600 ${font}px ${paint.fontFamily}`;
+    ctx.textBaseline = "middle";
+    ctx.textAlign = "left";
+    const pad = font * 0.4;
+    const height = font * 1.45;
+    const width = measureTextWidth(ctx, text) + pad * 2;
+    const above = rect.y - height - scale.line;
+    const tag = { x: Math.max(0, rect.x), y: above >= 0 ? above : rect.y + scale.line, w: width, h: height };
+    if (taken.some((o) => tag.x < o.x + o.w && o.x < tag.x + tag.w && tag.y < o.y + o.h && o.y < tag.y + tag.h)) {
+        return;
+    }
+    taken.push(tag);
+    roundRectPath(ctx, tag.x, tag.y, tag.w, tag.h, font * 0.25);
+    fillPath(ctx, paint.labelBackground);
     ctx.beginPath();
-    ctx.moveTo(x + radius, ground);
-    ctx.lineTo(x + w - radius, ground);
-    strokePath(ctx, color, line * 1.5);
+    ctx.rect(tag.x, tag.y + tag.h - scale.line, tag.w, scale.line);
+    fillPath(ctx, color);
+    ctx.fillStyle = paint.labelText;
+    ctx.fillText(text, tag.x + pad, tag.y + height / 2);
+}
+
+function drawDrivableArea(
+    ctx: AnalysisContext,
+    area: readonly AnalysisPoint[],
+    place: FramePlacement,
+    color: string,
+): void {
+    const points = area.map((point) => placePoint(point, place));
+    const ys = points.map((p) => p[1]);
+    const low = Math.max(...ys);
+    const high = Math.min(...ys);
+    const [near, far] = place.scaleY < 0 ? [high, low] : [low, high];
+    trace(ctx, points);
+    ctx.closePath();
+    const fill = gradient(ctx, [0, near], [0, far], color, [
+        [0, 0.24],
+        [0.7, 0.18],
+        [1, 0.06],
+    ]);
+    fillPath(ctx, fill, fill === color ? 0.2 : 1);
+    strokePath(ctx, color, 1, 0.35);
 }
 
 function drawSignal(ctx: AnalysisContext, rect: Rect, color: string, halo: string, base: number): void {

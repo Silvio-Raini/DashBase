@@ -1,5 +1,12 @@
 import { describe, expect, it } from "vitest";
-import { type AnalysisContext, type AnalysisPaint, drawAnalysisFrame, signText } from "./draw.js";
+import {
+    type AnalysisContext,
+    type AnalysisPaint,
+    drawAnalysisFrame,
+    OBJECT_TAGS,
+    type ObjectTag,
+    signText,
+} from "./draw.js";
 import { readVideoAnalysis } from "./read.js";
 import {
     ANALYSIS_COLOR_KEYS,
@@ -149,7 +156,7 @@ describe("reading an analysis", () => {
             ] as const,
             attributes: { type: "shark_teeth" },
         };
-        const source = analysis([{ ...FULL, roadMarkings: [marking] }]);
+        const source = analysis([{ ...FULL, drivableArea: marking.points, roadMarkings: [marking] }]);
         expect(readVideoAnalysis(JSON.parse(JSON.stringify(source)))).toEqual(source);
     });
 
@@ -224,6 +231,10 @@ describe("drawing an analysis", () => {
             },
             lineTo: mark,
             arcTo: mark,
+            rect: (x: number, y: number, w: number, h: number) => {
+                mark(x, y);
+                mark(x + w, y + h);
+            },
             closePath() {},
             arc: (x: number, y: number) => mark(x, y),
             setLineDash() {},
@@ -287,7 +298,7 @@ describe("drawing an analysis", () => {
             paint,
             scale,
         );
-        expect(r.paths[0]).toEqual([425, 60, 450, 80]);
+        expect(r.paths.at(-1)).toEqual([425, 60, 450, 80]);
     });
 
     it("breaks dashed lanes into dashes and tints the lane between two lines", () => {
@@ -311,6 +322,24 @@ describe("drawing an analysis", () => {
         expect(drawAnalysisFrame(both.ctx, frame(0, { lanes: [solid, right] }), place, paint, scale)).toBe(2);
         expect(both.paths).toHaveLength(plain.paths.length * 2 + 1);
         expect(both.paths[0]).toEqual([100, 250, 900, 500]);
+    });
+
+    it("tags the largest road users and fills the drivable area with the lanes", () => {
+        const objectTags = Object.fromEntries(OBJECT_TAGS.map((tag) => [tag, tag])) as Record<ObjectTag, string>;
+        const drivableArea = [
+            [0, 500],
+            [500, 250],
+            [1000, 500],
+        ] as const;
+        const scene = frame(0, { vehicles: [car(100), { ...car(600, "v2"), box: [600, 100, 10, 10] }], drivableArea });
+        const tagged = { ...paint, objectTags, percentLabel: "{percent} %" };
+        const r = recorder();
+        expect(drawAnalysisFrame(r.ctx, scene, { ...place, width: 1000, height: 500 }, tagged, scale)).toBe(3);
+        expect(r.texts).toEqual(["car 80 %"]);
+        expect(r.painted[0]).toBe(colors["lane-same"]);
+        const settings = { ...paint.settings, showLanes: false };
+        expect(visibleFrame(scene, settings).drivableArea).toBeUndefined();
+        expect(hasAnalysisContent(analysis([frame(0, { drivableArea })]))).toBe(true);
     });
 
     it("names known and unknown signs", () => {

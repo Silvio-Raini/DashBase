@@ -76,6 +76,8 @@ export interface AnalysisFrame {
     trafficSigns: readonly DetectedSign[];
     trafficLights: readonly DetectedLight[];
     lanes: readonly DetectedLane[];
+    /** Outline of the road surface ahead, shown together with the lanes. */
+    drivableArea?: readonly AnalysisPoint[];
     roadMarkings?: readonly RoadMarking[];
 }
 
@@ -100,5 +102,8 @@ export const ANALYSIS_CATEGORIES = [
 export type AnalysisCategory = (typeof ANALYSIS_CATEGORIES)[number];
 
 export function hasAnalysisContent(analysis: VideoAnalysis): boolean {
-    return analysis.frames.some((frame) => ANALYSIS_CATEGORIES.some((category) => frame[category].length > 0));
+    return analysis.frames.some(
+        (frame) =>
+            frame.drivableArea !== undefined || ANALYSIS_CATEGORIES.some((category) => frame[category].length > 0),
+    );
 }

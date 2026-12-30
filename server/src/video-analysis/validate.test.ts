@@ -37,11 +37,12 @@ describe("checkAnalysis", () => {
             confidence: 0.8,
             attributes: { status: "warning", hasConflict: true, count: 3 },
         };
-        const result = check({ roadMarkings: [marking] });
+        const result = check({ drivableArea: marking.points, roadMarkings: [marking] });
         if (!result.isValid) throw new Error(result.path);
         expect(result.analysis.frames[0]!.roadMarkings).toEqual([marking]);
         const stored = compactFrames(result.analysis.frames);
-        expect(stored).toEqual([{ t: 1, roadMarkings: [marking] }]);
+        expect(stored).toEqual([{ t: 1, drivableArea: marking.points, roadMarkings: [marking] }]);
+        expect(pathOf({ drivableArea: [[0, 0]] })).toBe("frames[0].drivableArea");
         expect(checkAnalysis({ ...base, frames: stored }, "asset")).toEqual(result);
     });
 

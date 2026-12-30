@@ -59,6 +59,7 @@ export function frameAt(timeline: AnalysisTimeline, fileSec: number): AnalysisFr
     }
     const share = (fileSec - before.t) / gap;
     if (share === 0) return before;
+    const drivableArea = mixArea(before.drivableArea, after.drivableArea, share);
     return {
         t: fileSec,
         pedestrians: mixObjects(before.pedestrians, after.pedestrians, share),
@@ -67,6 +68,7 @@ export function frameAt(timeline: AnalysisTimeline, fileSec: number): AnalysisFr
         trafficSigns: mixObjects(before.trafficSigns, after.trafficSigns, share),
         trafficLights: mixObjects(before.trafficLights, after.trafficLights, share),
         lanes: mixGeometry(before.lanes, after.lanes, share),
+        ...(drivableArea ? { drivableArea } : {}),
         ...(before.roadMarkings || after.roadMarkings
             ? { roadMarkings: mixGeometry(before.roadMarkings ?? [], after.roadMarkings ?? [], share) }
             : {}),
@@ -79,6 +81,17 @@ function mixObjects<T extends DetectedObject>(before: readonly T[], after: reado
         const box: AnalysisBox = [at(0), at(1), at(2), at(3)];
         return { ...near, box, confidence: lerp(a.confidence, b.confidence, share) };
     });
+}
+
+function mixArea(
+    before: readonly AnalysisPoint[] | undefined,
+    after: readonly AnalysisPoint[] | undefined,
+    share: number,
+): readonly AnalysisPoint[] | undefined {
+    if (before && after && before.length === after.length) {
+        return before.map(([x, y], i): AnalysisPoint => [lerp(x, after[i]![0], share), lerp(y, after[i]![1], share)]);
+    }
+    return share < 0.5 ? before : after;
 }
 
 function mixGeometry<T extends RoadGeometry>(before: readonly T[], after: readonly T[], share: number): T[] {

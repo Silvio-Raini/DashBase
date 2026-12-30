@@ -28,6 +28,7 @@ export function readVideoAnalysis(body: unknown): VideoAnalysis | null {
         const f = fieldsOf(raw);
         if (!isNumber(f.t) || (out.length > 0 && f.t <= out[out.length - 1]!.t)) continue;
         const roadMarkings = listOf(f.roadMarkings, markingOf);
+        const drivableArea = pointsOf(f.drivableArea);
         out.push({
             t: f.t,
             pedestrians: listOf(f.pedestrians, objectOf),
@@ -42,6 +43,7 @@ export function readVideoAnalysis(body: unknown): VideoAnalysis | null {
                 withObject(item, { state: oneOf(LIGHT_STATES, item.state) ?? "unknown" }),
             ),
             lanes: listOf(f.lanes, laneOf),
+            ...(drivableArea.length >= 3 ? { drivableArea } : {}),
             ...(roadMarkings.length > 0 ? { roadMarkings } : {}),
         });
     }
@@ -70,7 +72,7 @@ function geometryOf({ id, points, shape, style, confidence }: Fields): RoadGeome
     if (typeof id !== "string" || !Array.isArray(points)) return null;
     const kind = oneOf(LANE_SHAPES, shape);
     const line = oneOf(LANE_STYLES, style);
-    const kept = (points as unknown[]).filter((point): point is AnalysisPoint => isTuple(point, 2));
+    const kept = pointsOf(points);
     if (kept.length < (kind === "polygon" ? 3 : 2)) return null;
     return {
         id,
@@ -79,6 +81,10 @@ function geometryOf({ id, points, shape, style, confidence }: Fields): RoadGeome
         ...(line ? { style: line } : {}),
         ...(isNumber(confidence) ? { confidence } : {}),
     };
+}
+
+function pointsOf(raw: unknown): AnalysisPoint[] {
+    return Array.isArray(raw) ? (raw as unknown[]).filter((point): point is AnalysisPoint => isTuple(point, 2)) : [];
 }
 
 function laneOf(item: Fields): DetectedLane | null {

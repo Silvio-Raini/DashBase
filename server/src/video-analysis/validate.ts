@@ -102,6 +102,9 @@ function frameOf(raw: unknown, size: Size, path: string): AnalysisFrame {
             direction: oneOf(LANE_DIRECTIONS, item.direction, `${at}.direction`),
         })),
     };
+    if (f.drivableArea !== undefined && f.drivableArea !== null) {
+        frame.drivableArea = pointsOf(f.drivableArea, 3, size, `${path}.drivableArea`);
+    }
     const markings = items("roadMarkings", (item, at): RoadMarking => {
         const kind = textOf(item.kind, `${at}.kind`);
         if (!/^[a-z][a-z0-9_]*$/.test(kind)) throw new InvalidField(`${at}.kind`);
@@ -117,13 +120,7 @@ function frameOf(raw: unknown, size: Size, path: string): AnalysisFrame {
 
 function geometryOf(item: Fields, size: Size, at: string): RoadGeometry {
     const shape = isAbsent(item.shape) ? undefined : oneOf(LANE_SHAPES, item.shape, `${at}.shape`);
-    const raw = listOf(item.points, MAX_POINTS, `${at}.points`);
-    if (raw.length < (shape === "polygon" ? 3 : 2)) throw new InvalidField(`${at}.points`);
-    const points = raw.map((point, i): AnalysisPoint => {
-        const where = `${at}.points[${i}]`;
-        const [x, y] = tuple(point, 2, where);
-        return [coordinate(x!, size.width, where), coordinate(y!, size.height, where)];
-    });
+    const points = pointsOf(item.points, shape === "polygon" ? 3 : 2, size, `${at}.points`);
     return {
         id: idOf(item.id, `${at}.id`),
         points,
@@ -131,6 +128,16 @@ function geometryOf(item: Fields, size: Size, at: string): RoadGeometry {
         ...(isAbsent(item.style) ? {} : { style: oneOf(LANE_STYLES, item.style, `${at}.style`) }),
         ...(isAbsent(item.confidence) ? {} : { confidence: numberIn(item.confidence, 0, 1, `${at}.confidence`) }),
     };
+}
+
+function pointsOf(input: unknown, min: number, size: Size, at: string): AnalysisPoint[] {
+    const raw = listOf(input, MAX_POINTS, at);
+    if (raw.length < min) throw new InvalidField(at);
+    return raw.map((point, i): AnalysisPoint => {
+        const where = `${at}[${i}]`;
+        const [x, y] = tuple(point, 2, where);
+        return [coordinate(x!, size.width, where), coordinate(y!, size.height, where)];
+    });
 }
 
 function attributesOf(raw: unknown, at: string): Record<string, string | number | boolean> {

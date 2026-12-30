@@ -100,6 +100,7 @@ export function visibleFrame(frame: AnalysisFrame, settings: AnalysisSettings): 
         trafficSigns: settings.showTrafficSigns ? frame.trafficSigns : [],
         trafficLights: settings.showTrafficLights ? frame.trafficLights : [],
         lanes: settings.showLanes ? frame.lanes : [],
+        ...(settings.showLanes && frame.drivableArea ? { drivableArea: frame.drivableArea } : {}),
     };
 }
 

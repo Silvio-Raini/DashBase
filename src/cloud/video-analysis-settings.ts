@@ -1,11 +1,11 @@
 // The user's choice of categories and colors for the video analysis, kept in
 // the account settings.
 
-import { t } from "../i18n/index.js";
+import { getDateLocale, t } from "../i18n/index.js";
 import type { I18nKey } from "../i18n/keys.js";
 import { readLocalStorageJson, writeLocalStorageJson } from "../local-storage.js";
 import { getCssVar, subscribeThemeChange, withAlpha } from "../ui/theme.js";
-import type { AnalysisPaint } from "../video-analysis/draw.js";
+import { type AnalysisPaint, OBJECT_TAGS, type ObjectTag } from "../video-analysis/draw.js";
 import {
     ANALYSIS_COLOR_KEYS,
     type AnalysisColorKey,
@@ -72,6 +72,14 @@ export function analysisPaint(): AnalysisPaint {
         },
         signLabels: Object.fromEntries(Object.entries(SIGN_LABELS).map(([label, key]) => [label, t(key)])),
         speedLabel: t("videoAnalysis.sign.speed", { speed: "{speed}" }),
+        objectTags: Object.fromEntries(OBJECT_TAGS.map((tag) => [tag, t(`videoAnalysis.tag.${tag}`)])) as Record<
+            ObjectTag,
+            string
+        >,
+        percentLabel: new Intl.NumberFormat(getDateLocale(), { style: "percent" })
+            .formatToParts(0.5)
+            .map((part) => (part.type === "integer" ? "{percent}" : part.value))
+            .join(""),
         fontFamily: getCssVar("--dc-font-ui") || "sans-serif",
     };
     return paint;
