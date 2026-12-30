@@ -1,11 +1,13 @@
 import { isLibraryAsset, isPendingAsset } from "../library-entry.js";
 import { assignCorrectionMatches } from "../plates/merge.js";
+import { OWNER_PLATE_CONFIDENCE } from "../plates/types.js";
 import { buildSummary } from "../summary.js";
 import type {
     AssetListQuery,
     AssetRow,
     AutomaticPlateReading,
     GpsPoint,
+    ManualPlateReading,
     PlateCorrection,
     PlateReadingRow,
     CollectionRow,
@@ -870,7 +872,7 @@ function applyCorrection(row: PlateReadingRow, patch: PlateCorrection, at: strin
     if (patch.number !== undefined) row.number = patch.number;
     if (patch.country !== undefined) row.country = patch.country;
     if (patch.city !== undefined) row.city = patch.city;
-    if (patch.confidence !== undefined) row.confidence = patch.confidence;
+    row.confidence = OWNER_PLATE_CONFIDENCE;
     row.corrected = true;
     row.updatedAt = at;
 }
@@ -903,8 +905,11 @@ function mergeAutomaticReadings(
     }
 }
 
-function manualRow(userId: string, assetId: string, reading: AutomaticPlateReading, at: string): PlateReadingRow {
-    return { ...automaticRow(userId, assetId, reading, at), corrected: true };
+function manualRow(userId: string, assetId: string, reading: ManualPlateReading, at: string): PlateReadingRow {
+    return {
+        ...automaticRow(userId, assetId, { ...reading, confidence: OWNER_PLATE_CONFIDENCE }, at),
+        corrected: true,
+    };
 }
 
 function automaticRow(userId: string, assetId: string, reading: AutomaticPlateReading, at: string): PlateReadingRow {

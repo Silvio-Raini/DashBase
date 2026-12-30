@@ -225,6 +225,7 @@ export interface NotificationRow {
 
 export type {
     AutomaticPlateReading,
+    ManualPlateReading,
     PlateCorrection,
     PlateReader,
     PlateReadingRow,
@@ -445,7 +446,7 @@ export interface Store {
     insertManualPlateReading(
         userId: string,
         assetId: string,
-        reading: import("../plates/types.js").AutomaticPlateReading,
+        reading: import("../plates/types.js").ManualPlateReading,
         at: string,
     ): Promise<import("../plates/types.js").PlateReadingRow | null>;
     listVideosNeedingPlates(platesVersion: number): Promise<AssetRow[]>;
