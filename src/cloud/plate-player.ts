@@ -35,6 +35,8 @@ export interface PlatePlayer {
     locate: (assetId: string, span: PlateSpan) => PlateLocation;
     cameraOf: (assetId: string) => Channel | null;
     playhead: () => PlatePlayhead | null;
+    /** The moment one camera shows, or null when it shows none. */
+    playheadOf: (channel: Channel) => PlatePlayhead | null;
     show: (moment: PlateMoment) => Promise<void>;
 }
 
@@ -47,6 +49,30 @@ export function createPlatePlayer(assets: readonly PlatePlayerAsset[]): PlatePla
         if (url !== null)
             return url === cloudStreamUrl({ id: asset.id }) || url.startsWith(`${cloudStreamUrl({ id: asset.id })}?`);
         return only || file.name === asset.filename;
+    };
+
+    const playheadOf = (channel: Channel): PlatePlayhead | null => {
+        const trip = activeTrip();
+        const frame = trip && state.active ? trip.frames[state.active.frame] : undefined;
+        const segment = trip && state.active ? trip.timeline.segments[state.active.frame] : undefined;
+        if (!frame || !segment) return null;
+        const master = effectiveMasterChannel();
+        const video = channelPlayers[channel];
+        const file = videoAttachedFile.get(video) ?? frame.channels[channel]?.file;
+        const asset = file ? assets.find((row) => belongsTo(row, file)) : undefined;
+        if (!asset) return null;
+        const contentSec = segment.contentStart + (activePlayer().currentTime || 0) - frameMediaOffset(frame, master);
+        // A streaming backend counts in timeline seconds, so derive the file time from the frame.
+        const fileSec = state.channelBackends[channel]
+            ? contentSec - segment.contentStart + frameMediaOffset(frame, channel)
+            : video.currentTime || 0;
+        return {
+            assetId: asset.id,
+            fileSec: Math.max(0, fileSec),
+            contentSec: Math.max(0, contentSec),
+            durationSec: asset.durationSec ?? (Number.isFinite(video.duration) ? video.duration : null),
+            video,
+        };
     };
 
     return {
@@ -75,31 +101,14 @@ export function createPlatePlayer(assets: readonly PlatePlayerAsset[]): PlatePla
             return null;
         },
         playhead: () => {
-            const trip = activeTrip();
-            const frame = trip && state.active ? trip.frames[state.active.frame] : undefined;
-            const segment = trip && state.active ? trip.timeline.segments[state.active.frame] : undefined;
-            if (!frame || !segment) return null;
-            const master = effectiveMasterChannel();
+            const frame = state.active ? activeTrip()?.frames[state.active.frame] : undefined;
+            if (!frame) return null;
             const shown = mainChannel();
-            const channel = frame.channels[shown] && isAttached(channelPlayers[shown]) ? shown : master;
-            const video = channelPlayers[channel];
-            const file = videoAttachedFile.get(video) ?? frame.channels[channel]?.file;
-            const asset = file ? assets.find((row) => belongsTo(row, file)) : undefined;
-            if (!asset) return null;
-            const contentSec =
-                segment.contentStart + (activePlayer().currentTime || 0) - frameMediaOffset(frame, master);
-            // A streaming backend counts in timeline seconds, so derive the file time from the frame.
-            const fileSec = state.channelBackends[channel]
-                ? contentSec - segment.contentStart + frameMediaOffset(frame, channel)
-                : video.currentTime || 0;
-            return {
-                assetId: asset.id,
-                fileSec: Math.max(0, fileSec),
-                contentSec: Math.max(0, contentSec),
-                durationSec: asset.durationSec ?? (Number.isFinite(video.duration) ? video.duration : null),
-                video,
-            };
+            return playheadOf(
+                frame.channels[shown] && isAttached(channelPlayers[shown]) ? shown : effectiveMasterChannel(),
+            );
         },
+        playheadOf: (channel) => (isAttached(channelPlayers[channel]) ? playheadOf(channel) : null),
         show: showMoment,
     };
 }

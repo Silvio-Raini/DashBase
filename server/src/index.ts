@@ -3,6 +3,8 @@ import path from "node:path";
 import { createApp } from "./app.js";
 import { ConfigError } from "./config-error.js";
 import { loadEnv } from "./env.js";
+import { assertVehicleModel } from "./following-distance/detect.js";
+import { backfillDistance } from "./following-distance/job.js";
 import {
     backfillChannel,
     backfillGps,
@@ -94,6 +96,19 @@ async function main(): Promise<void> {
                 ].join("\n"),
             );
         }
+        try {
+            assertVehicleModel();
+        } catch {
+            throw new ConfigError(
+                [
+                    "DashBase cannot start — the vehicle model is missing.",
+                    "DashBase kann nicht starten — das Fahrzeugmodell fehlt.",
+                    "",
+                    "The worker needs server/models/*.onnx.",
+                    "Der Worker braucht server/models/*.onnx.",
+                ].join("\n"),
+            );
+        }
         void backfillRecordedAt(deps).catch((err: unknown) => {
             console.error("recorded-at backfill failed", err instanceof Error ? err.message : "error");
         });
@@ -109,9 +124,15 @@ async function main(): Promise<void> {
         void backfillPlayback(deps).catch((err: unknown) => {
             console.error("playback backfill failed", err instanceof Error ? err.message : "error");
         });
-        void backfillPlates(deps).catch((err: unknown) => {
-            console.error("plate backfill failed", err instanceof Error ? err.message : "error");
-        });
+        // The distance estimate uses stored plates, so their backfill is queued first.
+        void backfillPlates(deps)
+            .catch((err: unknown) => {
+                console.error("plate backfill failed", err instanceof Error ? err.message : "error");
+            })
+            .then(() => backfillDistance(deps))
+            .catch((err: unknown) => {
+                console.error("distance backfill failed", err instanceof Error ? err.message : "error");
+            });
         // One tick at a time: overlapping ticks would stack ffmpeg encodes on the host.
         let working = false;
         setInterval(() => {

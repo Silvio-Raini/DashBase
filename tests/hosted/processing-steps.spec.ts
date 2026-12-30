@@ -169,6 +169,20 @@ test("a step that failed for good stays visible in the list and on the pending r
     await expect(page.locator(".dashbase-pending-warning")).toHaveText("Failed: Plates");
 });
 
+test("the distance estimate is listed as a processing step", async ({ page }) => {
+    const withDistance = (state: string) => [
+        ...steps("done", "done", "done", "skipped", "done"),
+        { step: "distance", state },
+    ];
+    const server = await mockProcessing(page, [recording({ steps: withDistance("running") })]);
+    await page.goto("/en/pending");
+    await waitForView(page);
+    const tray = page.locator("#dashbase-upload-tray");
+    await expect(tray.locator('[data-step="distance"]')).toHaveText("Distance aheadIn progress…");
+    server.assets = [recording({ status: "ready", steps: withDistance("failed") })];
+    await expect(page.locator(".dashbase-pending-warning")).toHaveText("Failed: Distance ahead");
+});
+
 test("processing survives a reload, fits a phone and stays closed once dismissed", async ({ page }) => {
     await page.setViewportSize({ width: 360, height: 740 });
     await mockProcessing(page, [

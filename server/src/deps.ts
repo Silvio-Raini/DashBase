@@ -4,6 +4,7 @@ import type { ObjectStorage } from "./storage/s3.js";
 import type { StoragePathConfig } from "./storage-path.js";
 import type { OverlayGpsReader } from "./overlay-gps/read.js";
 import type { PlateReader } from "./plates/types.js";
+import type { VehicleScanner } from "./following-distance/detect.js";
 
 export interface Deps {
     env: Env;
@@ -15,4 +16,6 @@ export interface Deps {
     plates?: PlateReader;
     /** Tests inject a reader; production reads the stored recording. */
     overlayGps?: OverlayGpsReader;
+    /** Tests inject a scanner; production runs the local vehicle detector. */
+    vehicles?: VehicleScanner;
 }

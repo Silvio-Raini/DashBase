@@ -47,6 +47,7 @@ import { parseLibraryRouteTime } from "./route-hit.js";
 import { readRoute } from "./routes.js";
 import { listPlaylists, type Playlist } from "./playlists.js";
 import { setDashbaseExportSink } from "./export-sink.js";
+import { bindFollowingDistance, unbindFollowingDistance } from "./following-distance-overlay.js";
 import {
     hideLibraryDetailRail as dropLibraryDetailRail,
     showLibraryDetailRail as paintLibraryDetailRail,
@@ -110,6 +111,7 @@ export function hideCloudEditorChrome(): void {
     hideLibraryDetailRail();
     setCloudPosterSaver(null);
     unbindEditorPlateHover();
+    unbindFollowingDistance();
     syncTopbarDrawerLabel("topbar.trips");
     notifyExportStateChanged();
 }
@@ -149,6 +151,7 @@ export function resetCloudEditor(): void {
     hideTripPreparation();
     clearCloudMarkerSync();
     unbindEditorPlateHover();
+    unbindFollowingDistance();
     hideEditorPlateReadings();
     applyRegroup([]);
     void import("../ui/export-state.js").then(({ closeExportMode }) => closeExportMode());
@@ -230,7 +233,7 @@ export async function activateCloudEditor(assetIds: string[]): Promise<void> {
             return;
         }
         bindEditorPlateHover();
-        bindEditorPlatePlayer(createPlatePlayer(openedAssets));
+        bindOpenedPlayer();
         seekRequestedMapTime();
         return;
     }
@@ -273,7 +276,7 @@ export async function activateCloudEditor(assetIds: string[]): Promise<void> {
             refreshMap(liveTrip);
         }
         openedKey = key;
-        bindEditorPlatePlayer(createPlatePlayer(openedAssets));
+        bindOpenedPlayer();
         notifyExportStateChanged();
         seekRequestedMapTime();
     } catch (err: unknown) {
@@ -287,6 +290,12 @@ export async function activateCloudEditor(assetIds: string[]): Promise<void> {
     } finally {
         hideTripPreparation(prepToken);
     }
+}
+
+function bindOpenedPlayer(): void {
+    const player = createPlatePlayer(openedAssets);
+    bindEditorPlatePlayer(player);
+    bindFollowingDistance(player, openedAssets);
 }
 
 /** Pulls front/rear/interior siblings so one open shows the full multichannel trip. */

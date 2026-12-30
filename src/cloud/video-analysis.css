@@ -1,0 +1,24 @@
+.analysis-layer {
+    position: absolute;
+    inset: 0;
+    overflow: hidden;
+    pointer-events: none;
+}
+
+/* The line sits just outside the box and leaves its content uncovered.
+   --analysis-color comes from the layer's kind. */
+.analysis-box {
+    position: absolute;
+    outline: 2px solid var(--analysis-color);
+    box-shadow:
+        0 0 0 3px var(--analysis-halo),
+        inset 0 0 0 1px var(--analysis-halo);
+}
+
+/* Forced colors keep the shared pressed fill of .player-btn. */
+@media (forced-colors: none) {
+    #player-video-analysis[aria-pressed="true"] {
+        background: color-mix(in srgb, var(--accent) 18%, transparent);
+        box-shadow: inset 0 0 0 1px var(--accent);
+    }
+}

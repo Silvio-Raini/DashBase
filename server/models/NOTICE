@@ -1,0 +1,33 @@
+rtmdet-tiny-vehicles.onnx
+
+Vehicle detector derived from RTMDet-tiny of OpenMMLab MMDetection,
+Apache License 2.0 (see LICENSE). Copyright 2018-2023 OpenMMLab.
+All rights reserved.
+
+The MMDetection maintainers name Apache 2.0 for RTMDet:
+https://github.com/open-mmlab/mmdetection/issues/10557#issuecomment-1612364307
+An author of RTMDet says the same about deploying the model:
+https://github.com/open-mmlab/mmdetection/discussions/10006
+Asked whether a pretrained RTMDet checkpoint from the same model zoo is under
+Apache 2.0, including ONNX export, a maintainer agreed:
+https://github.com/open-mmlab/mmdetection/issues/11484#issuecomment-6407704720
+
+Source: https://github.com/open-mmlab/mmdetection/tree/v3.3.0/configs/rtmdet
+Checkpoint: rtmdet_tiny_8xb32-300e_coco_20220902_112414-78e30dcc.pth
+https://download.openmmlab.com/mmdetection/v3.0/rtmdet/rtmdet_tiny_8xb32-300e_coco/rtmdet_tiny_8xb32-300e_coco_20220902_112414-78e30dcc.pth
+SHA-256 of the checkpoint:
+78e30dcce0c6f594eaff0d6977b84b4103688b4aff0ad1aa16008a8cc854a7fb
+
+Changes: scripts/export-vehicle-model.py converts the checkpoint to ONNX with
+a fixed input size, adds input normalization and box decoding, keeps only the
+four vehicle classes and stores the weights in half precision.
+
+11,251,797 bytes. SHA-256:
+7918d0a140c493ee220314cf6bd06bac3ec6aa06c44ecf07f13fa8728fd99d27
+
+Input `image` uint8 [1, 320, 800, 3], BGR.
+Output `detections` float32 [5250, 8]: x1, y1, x2, y2 in input pixels, then
+the scores for car, motorcycle, bus and truck.
+
+The DashBase server loads this file from disk. Detection does not download
+models or call a third-party service.

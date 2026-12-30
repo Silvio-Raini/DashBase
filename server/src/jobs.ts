@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import type { Deps } from "./deps.js";
 import { discardDuplicateAsset, storedOriginalForHash } from "./duplicate-upload.js";
+import { DISTANCE_JOB, distanceJob, enqueueDistance } from "./following-distance/job.js";
 import { extractStoredTelemetry, recheckStoredTelemetry, type StoredEvent } from "./gps-file.js";
 import { clipTrackFromParent, maxMeasuredSpeedMps, parseGpsText, trackDistanceM } from "./gps-text.js";
 import {
@@ -71,6 +72,7 @@ export async function runDueJobs(deps: Deps, limit = 2): Promise<number> {
             if (job.kind === "render") await renderJob(deps, job);
             else if (job.kind === PLAYBACK_JOB) await playbackJob(deps, job);
             else if (job.kind === PLATES_JOB) await platesJob(deps, job);
+            else if (job.kind === DISTANCE_JOB) outcome = await distanceJob(deps, job);
             else if (job.kind === GPS_JOB) outcome = await gpsJob(deps, job);
             else if (job.kind === OVERLAY_GPS_JOB) outcome = await overlayGpsJob(deps, job, fileGps(deps));
             else await processJob(deps, job.assetId);
@@ -84,11 +86,14 @@ export async function runDueJobs(deps: Deps, limit = 2): Promise<number> {
             const isFinal = job.attempts >= job.maxAttempts;
             const target = await deps.store.getAssetById(job.assetId);
             if (step) {
-                // GPS, playback and plate reads leave the original in place.
+                // GPS, playback, plate and distance reads leave the original in place.
                 if (target && isHeldForProcessing(target)) {
                     await markStep(deps, job.assetId, step, isFinal ? failedState(job.kind) : "retrying");
                 }
                 if (job.kind === GPS_JOB && isFinal) console.error("gps extraction failed", job.assetId, message);
+                if (job.kind === DISTANCE_JOB && isFinal) {
+                    console.error("distance estimate failed", job.assetId, message);
+                }
             } else if (isFinal && target && isHeldCheck(job, target)) {
                 await markCheckFailed(deps, job.assetId, message.slice(0, 500));
             }
@@ -166,6 +171,9 @@ async function queueFollowUps(deps: Deps, asset: AssetRow, hasTools: boolean): P
     if (!isSettled(steps.plates)) {
         if (!hasTools) skipped.plates = "skipped";
         else await enqueuePlates(deps, asset);
+    }
+    if (!isSettled(steps.distance)) {
+        if (!hasTools || !(await enqueueDistance(deps, asset))) skipped.distance = "skipped";
     }
     if (Object.keys(skipped).length > 0) await deps.store.setProcessingSteps(asset.id, skipped, "merge");
 }
@@ -255,6 +263,7 @@ async function processJob(deps: Deps, assetId: string): Promise<void> {
     if (ready) {
         await enqueuePlates(deps, ready);
         await enqueuePlayback(deps, ready);
+        await enqueueDistance(deps, ready);
     }
 }
 

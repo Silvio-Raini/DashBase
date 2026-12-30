@@ -1,4 +1,6 @@
 import postgres from "postgres";
+import type { VehicleAnalysis } from "../following-distance/estimate.js";
+import { readSegments, readVehicles } from "../following-distance/segments.js";
 import { pickRegion, storedDetails } from "../plates/details.js";
 import { correctVehicle, manualRow, planReread, vehicleSightings } from "../plates/rows.js";
 import { suppressionOf } from "../plates/suppress.js";
@@ -1032,9 +1034,9 @@ class PostgresStore implements Store {
                 LEFT JOIN media_assets a ON a.id = j.asset_id AND a.status = 'processing'
                 WHERE j.status = 'queued' AND j.run_after <= ${now}
                 ORDER BY
-                    CASE WHEN j.kind NOT IN ('plates', 'playback', 'overlay-gps') THEN 0 WHEN a.id IS NOT NULL THEN 1 ELSE 2 END,
-                    CASE WHEN j.kind IN ('plates', 'playback', 'overlay-gps') THEN a.created_at END,
-                    (j.kind = 'plates'),
+                    CASE WHEN j.kind NOT IN ('plates', 'playback', 'distance', 'overlay-gps') THEN 0 WHEN a.id IS NOT NULL THEN 1 ELSE 2 END,
+                    CASE WHEN j.kind IN ('plates', 'playback', 'distance', 'overlay-gps') THEN a.created_at END,
+                    CASE j.kind WHEN 'distance' THEN 2 WHEN 'plates' THEN 1 ELSE 0 END,
                     j.run_after
                 FOR UPDATE OF j SKIP LOCKED
                 LIMIT 1
@@ -1355,6 +1357,40 @@ class PostgresStore implements Store {
             SELECT ${this.sql.unsafe(ASSET)} FROM media_assets a
             WHERE a.deleted_at IS NULL AND a.status = 'ready' AND a.content_type LIKE 'video/%'
               AND a.kind IN ('original', 'export') AND a.plates_version < ${platesVersion}
+            ORDER BY a.created_at`;
+        return rows.map(assetOf);
+    }
+
+    async putFollowingDistance(
+        userId: string,
+        assetId: string,
+        { segments, vehicles }: VehicleAnalysis,
+        version: number,
+        at: string,
+    ) {
+        await this.sql`
+            INSERT INTO following_distances (asset_id, user_id, version, segments, vehicles, updated_at)
+            SELECT a.id, a.user_id, ${version}::smallint, ${this.sql.json(asJson(segments))}::jsonb,
+                ${this.sql.json(asJson(vehicles))}::jsonb, ${at}::timestamptz
+            FROM media_assets a WHERE a.id = ${assetId} AND a.user_id = ${userId} AND a.deleted_at IS NULL
+            ON CONFLICT (asset_id) DO UPDATE SET version = EXCLUDED.version, segments = EXCLUDED.segments,
+                vehicles = EXCLUDED.vehicles, updated_at = EXCLUDED.updated_at`;
+    }
+
+    async followingDistance(userId: string, assetId: string) {
+        const rows = await this.sql<{ segments: unknown; vehicles: unknown }[]>`
+            SELECT d.segments, d.vehicles FROM following_distances d
+            JOIN media_assets a ON a.id = d.asset_id
+            WHERE d.user_id = ${userId} AND d.asset_id = ${assetId} AND a.deleted_at IS NULL`;
+        return { segments: readSegments(rows[0]?.segments), vehicles: readVehicles(rows[0]?.vehicles) };
+    }
+
+    async listVideosNeedingDistance(version: number) {
+        const rows = await this.sql<Record<string, unknown>[]>`
+            SELECT ${this.sql.unsafe(ASSET)} FROM media_assets a
+            WHERE a.deleted_at IS NULL AND a.status = 'ready' AND a.content_type LIKE 'video/%'
+              AND a.kind = 'original'
+              AND NOT EXISTS (SELECT 1 FROM following_distances d WHERE d.asset_id = a.id AND d.version >= ${version})
             ORDER BY a.created_at`;
         return rows.map(assetOf);
     }

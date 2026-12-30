@@ -37,6 +37,7 @@ COPY --from=server-deps /app/server/node_modules ./server/node_modules
 COPY server/package.json server/package-lock.json ./server/
 COPY server/src ./server/src
 COPY server/ocr ./server/ocr
+COPY server/models ./server/models
 COPY server/migrations ./server/migrations
 COPY server/tsconfig.json ./server/tsconfig.json
 COPY --from=frontend /app/dist ./web
