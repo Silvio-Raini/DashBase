@@ -1,6 +1,6 @@
 import type { Page } from "@playwright/test";
 
-import { expect, presetLocalStorage, test } from "../e2e/_fixtures.js";
+import { DESKTOP, expect, MOBILE, presetLocalStorage, test } from "../e2e/_fixtures.js";
 import { ASSET_ID, CLIP, mockApi, waitForView } from "./_api.js";
 
 test.use({ tolerateConsole: [/Failed to load resource: the server responded with a status of (?:401|503)/] });
@@ -94,3 +94,38 @@ test("a library download link opens the Original/Custom switch", async ({ page }
     await expect(page.locator("#export-panel-download-mode")).toBeVisible();
     await expect(page.locator("#player-export")).toHaveAccessibleName("Re-cut");
 });
+
+for (const [label, viewport] of [
+    ["desktop", DESKTOP],
+    ["phone", MOBILE],
+] as const) {
+    test(`the download panel stays clickable after leaving settings by history on ${label}`, async ({ page }) => {
+        await page.setViewportSize(viewport);
+        await mockApi(page, true, true, CLIP, CUT);
+        await page.goto(`/en/library?assets=${ASSET_ID}&download=1&mode=custom`);
+        await waitForView(page);
+        await expect(page.locator("#export-panel")).toBeVisible();
+
+        await page.evaluate(() => {
+            history.pushState(null, "", "/en/library");
+            dispatchEvent(new Event("dashbase:navigate"));
+        });
+        await expect(page.locator("#dashbase-platform .media-thumb")).toBeVisible();
+        await expect(page.locator("main.layout")).toHaveAttribute("inert", "");
+        await page.locator("#settings-btn").click();
+        await expect(page.locator("#settings-modal")).toBeVisible();
+
+        await page.goBack();
+        await expect(page.locator("#export-panel")).toBeVisible();
+        await expect(page.locator("#trip-preparation")).toBeHidden();
+        await page.locator("#settings-modal-header-close").click();
+        await expect(page.locator("#settings-modal")).toBeHidden();
+        await expect(page.locator("main.layout")).not.toHaveAttribute("inert");
+
+        const faster = page.locator("#export-panel").getByRole("button", { name: "2x", exact: true });
+        await faster.click();
+        await expect(faster).toHaveAttribute("aria-pressed", "true");
+        await page.locator("#export-panel-close").click();
+        await expect(page.locator("#export-panel")).toBeHidden();
+    });
+}

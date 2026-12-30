@@ -29,6 +29,14 @@ export function acquireInert(element: HTMLElement): () => void {
     };
 }
 
+/** Sets whether `element` is inert on its own. While a dialog or another owner
+ *  holds it, the value waits and applies once the last owner releases it. */
+export function setBaseInert(element: HTMLElement, isInert: boolean): void {
+    const owner = owners.get(element);
+    if (owner) owner.original = isInert;
+    else element.inert = isInert;
+}
+
 // Selectors for nodes DashBase itself puts on the page. Anything else that
 // floats above the document is treated as a foreign overlay (extension UI,
 // browser chrome injected into the page) and must stay interactive.
