@@ -1,13 +1,20 @@
 import { randomUUID } from "node:crypto";
 import type { Context, Hono } from "hono";
 import type { Deps } from "../deps.js";
-import { collapseCaptureGroups, compareChannels } from "../capture-groups.js";
+import {
+    captureGroups,
+    channelOf,
+    collapseCaptureGroups,
+    compareChannels,
+    isGroupedOriginal,
+    leadOf,
+    recordedAtOf,
+} from "../capture-groups.js";
 import { discardDuplicateUpload } from "../duplicate-upload.js";
 import { acceptUpload, contentDisposition, planParts, safeFilename } from "../files.js";
 import { jsonError, parseRange, peerAddress, readBody, stringField } from "../http.js";
 import { isJpeg, MAX_POSTER_BYTES, posterStorageKeyFor } from "../poster.js";
 import { announceUploadBatch, failedSteps, listProcessing } from "../processing-state.js";
-import { captureStemFromFilename } from "../recorded-at.js";
 import { isFsStorage } from "../storage/fs.js";
 import type { AssetRow } from "../store/types.js";
 import { streamStored } from "../stream-response.js";
@@ -417,7 +424,7 @@ export function registerLibrary(app: Hono, deps: Deps): void {
         const asset = await deps.store.getAsset(owner, c.req.param("id"));
         if (!asset) return jsonError(c, 404, "not_found");
         // One list card represents the whole capture — remove every angle with it.
-        const group = await channelGroup(deps, asset);
+        const group = await channelGroup(deps, asset, true);
         const doomed: AssetRow[] = [];
         const seen = new Set<string>();
         for (const member of group) {
@@ -441,7 +448,7 @@ export function registerLibrary(app: Hono, deps: Deps): void {
 
     app.get("/api/tracks", async (c) => {
         const tracks = await deps.store.listApprovedTracks(userId(c));
-        return c.json({ tracks });
+        return c.json({ tracks: await oneTrackPerCapture(deps, userId(c), tracks) });
     });
 
     app.get("/api/assets/:id/gps", async (c) => {
@@ -759,57 +766,41 @@ async function streamAsset(c: Context, deps: Deps): Promise<Response> {
     });
 }
 
-/** Ready original videos that belong to the same multi-camera capture. */
-async function channelGroup(deps: Deps, asset: AssetRow): Promise<AssetRow[]> {
+/**
+ * Original videos of the same multi-camera capture. Siblings that are not
+ * ready stay out, except failed ones when `withFailed` asks for them.
+ */
+async function channelGroup(deps: Deps, asset: AssetRow, withFailed = false): Promise<AssetRow[]> {
     if (asset.kind === "export" && asset.batchId) return approvedClips(deps, asset, asset.batchId);
-    const byId = new Map<string, AssetRow>();
-    byId.set(asset.id, asset);
-    const stem = captureStemFromFilename(asset.filename);
+    if (!isGroupedOriginal(asset)) return [asset];
+    const others = (await deps.store.listOriginalVideos(asset.userId)).filter((row) => row.id !== asset.id);
+    const group = captureGroups([asset, ...others]).find((capture) => capture.slots.has(asset.id));
+    return (group?.members ?? [asset]).filter(
+        (row) => row.id === asset.id || row.status === "ready" || (withFailed && row.status === "failed"),
+    );
+}
 
-    const take = (row: AssetRow): void => {
-        if (row.kind !== "original" || !row.contentType.startsWith("video/")) return;
-        if (row.id !== asset.id && row.status !== "ready") return;
-        if (row.id === asset.id) {
-            byId.set(row.id, row);
-            return;
-        }
-        if (stem) {
-            if (captureStemFromFilename(row.filename) === stem) byId.set(row.id, row);
-            return;
-        }
-        if (
-            asset.batchId &&
-            row.batchId === asset.batchId &&
-            asset.recordedAt &&
-            row.recordedAt &&
-            asset.recordedAt === row.recordedAt
-        ) {
-            byId.set(row.id, row);
-        }
-    };
-
-    if (asset.batchId) {
-        for (const row of await deps.store.assetsInBatch(asset.userId, asset.batchId)) take(row);
+/**
+ * Sibling cameras carry the same route. The map gets one track per capture,
+ * under the id of the row the library lists for it.
+ */
+async function oneTrackPerCapture<T extends { assetId: string; filename: string }>(
+    deps: Deps,
+    owner: string,
+    tracks: T[],
+): Promise<T[]> {
+    if (tracks.length === 0) return tracks;
+    const byAsset = new Map(tracks.map((track) => [track.assetId, track]));
+    const shown = new Map<string, T>();
+    const dropped = new Set<string>();
+    for (const group of captureGroups(await deps.store.listAssets(owner, { surface: "library" }))) {
+        const track = group.members.map((member) => byAsset.get(member.id)).find((found) => found !== undefined);
+        if (!track) continue;
+        const lead = leadOf(group);
+        shown.set(track.assetId, { ...track, assetId: lead.id, filename: lead.filename });
+        for (const member of group.members) if (member.id !== track.assetId) dropped.add(member.id);
     }
-    if (stem) {
-        for (const row of await deps.store.listVideosWithFilenamePrefix(asset.userId, stem)) take(row);
-    }
-
-    // One recording per camera: a library export replaces its own original's channel.
-    const byChannel = new Map<string, AssetRow>();
-    if (asset.channel) byChannel.set(asset.channel, asset);
-    const members: AssetRow[] = [];
-    for (const row of byId.values()) {
-        if (!row.channel) {
-            members.push(row);
-            continue;
-        }
-        const owner = byChannel.get(row.channel);
-        if (owner && owner.id !== row.id) continue;
-        byChannel.set(row.channel, row);
-        members.push(row);
-    }
-    return sortByChannel(members);
+    return tracks.filter((track) => !dropped.has(track.assetId)).map((track) => shown.get(track.assetId) ?? track);
 }
 
 /** Camera angles cut by one approval, including clips the worker still renders. */
@@ -839,9 +830,9 @@ export function presentAsset(asset: AssetRow) {
         durationSec: asset.durationSec,
         width: asset.width,
         height: asset.height,
-        recordedAt: asset.recordedAt,
+        recordedAt: recordedAtOf(asset),
         cameraLabel: asset.cameraLabel,
-        channel: asset.channel,
+        channel: channelOf(asset),
         hasGps: asset.hasGps,
         distanceM: asset.distanceM,
         maxSpeedMps: asset.maxSpeedMps,

@@ -1379,12 +1379,11 @@ class PostgresStore implements Store {
         return rows.map(assetOf);
     }
 
-    async listVideosWithFilenamePrefix(userId: string, prefix: string) {
+    async listOriginalVideos(userId: string) {
         const rows = await this.sql<Record<string, unknown>[]>`
             SELECT ${this.sql.unsafe(ASSET)} FROM media_assets a
             WHERE a.user_id = ${userId} AND a.deleted_at IS NULL AND a.kind = 'original'
-            AND a.content_type LIKE 'video/%'
-            AND lower(a.filename) LIKE ${`${escapeLike(prefix.toLowerCase())}%`} ESCAPE '\\'`;
+            AND a.status <> 'uploading' AND a.content_type LIKE 'video/%'`;
         return rows.map(assetOf);
     }
 

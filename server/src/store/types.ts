@@ -482,7 +482,8 @@ export interface Store {
     listVideosMissingRecordedAt(): Promise<AssetRow[]>;
     listVideosMissingChannel(): Promise<AssetRow[]>;
     listVideosMissingPoster(): Promise<AssetRow[]>;
-    listVideosWithFilenamePrefix(userId: string, prefix: string): Promise<AssetRow[]>;
+    /** Every uploaded original video of the user, without the limit of `listAssets`. */
+    listOriginalVideos(userId: string): Promise<AssetRow[]>;
     assetsInBatch(userId: string, batchId: string): Promise<AssetRow[]>;
     takeAssetTree(userId: string, id: string): Promise<AssetRow[]>;
     getSettings(userId: string): Promise<Record<string, string>>;

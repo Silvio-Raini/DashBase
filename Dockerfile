@@ -41,6 +41,7 @@ COPY server/migrations ./server/migrations
 COPY server/tsconfig.json ./server/tsconfig.json
 COPY --from=frontend /app/dist ./web
 COPY --from=frontend /app/dist-server/node-gps.mjs ./server/gps/node-gps.mjs
+COPY --from=frontend /app/dist-server/capture-frames.mjs ./server/gps/capture-frames.mjs
 COPY docker/entrypoint.sh /app/entrypoint.sh
 
 RUN chmod +x /app/entrypoint.sh \

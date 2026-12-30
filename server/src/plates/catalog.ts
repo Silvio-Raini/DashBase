@@ -45,7 +45,11 @@ export function parsePlateKey(key: string): { country: string | null; compact: s
     }
 }
 
-export function groupPlates(readings: readonly PlateReadingRow[]): PlateGroup[] {
+/** `captureOf` names the capture an asset belongs to, so its cameras count once. */
+export function groupPlates(
+    readings: readonly PlateReadingRow[],
+    captureOf: (assetId: string) => string = (assetId) => assetId,
+): PlateGroup[] {
     const groups = new Map<string, PlateReadingRow[]>();
     for (const reading of readings) {
         const key = plateKey(reading.country, reading.number);
@@ -66,7 +70,7 @@ export function groupPlates(readings: readonly PlateReadingRow[]): PlateGroup[] 
                 country: best.country,
                 city,
                 confidence: best.confidence,
-                assetCount: new Set(rows.map((row) => row.assetId)).size,
+                assetCount: new Set(rows.map((row) => captureOf(row.assetId))).size,
                 readingCount: rows.length,
             };
         })

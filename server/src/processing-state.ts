@@ -1,8 +1,7 @@
 import { randomUUID } from "node:crypto";
-import { captureGroupKey, compareChannels } from "./capture-groups.js";
+import { type CaptureGroup, captureGroups, channelOf } from "./capture-groups.js";
 import type { Deps } from "./deps.js";
 import { acceptUpload, safeFilename } from "./files.js";
-import { channelFromFilename, parseRecordingTimeFromName } from "./recorded-at.js";
 import {
     type AssetRow,
     type JobRow,
@@ -111,15 +110,6 @@ export async function announceUploadBatch(
     });
 }
 
-function clockOf(filename: string): string | null {
-    return parseRecordingTimeFromName(filename)?.toISOString() ?? null;
-}
-
-/** The capture group, also for a camera whose recording time is not stored yet. */
-function groupKey(asset: AssetRow): string {
-    return captureGroupKey(asset.recordedAt ? asset : { ...asset, recordedAt: clockOf(asset.filename) });
-}
-
 function isActive(job: JobRow): boolean {
     return job.status === "queued" || job.status === "running";
 }
@@ -129,14 +119,14 @@ function isVideoName(filename: string): boolean {
 }
 
 interface BatchHold {
-    /** Capture groups with a camera still to be uploaded. */
-    groups: Set<string>;
+    /** Stand-ins for the videos of the batch still to be uploaded. */
+    expected: AssetRow[];
     /** A GPS file of the batch is still to come or being read. */
     hasOpenSidecar: boolean;
 }
 
 async function batchHold(deps: Deps, sample: AssetRow, batchId: string): Promise<BatchHold> {
-    const hold: BatchHold = { groups: new Set(), hasOpenSidecar: false };
+    const hold: BatchHold = { expected: [], hasOpenSidecar: false };
     const rows = await deps.store.assetsInBatch(sample.userId, batchId);
     const arrived = new Set<string>();
     for (const row of rows) {
@@ -151,7 +141,15 @@ async function batchHold(deps: Deps, sample: AssetRow, batchId: string): Promise
             hold.hasOpenSidecar = true;
             continue;
         }
-        hold.groups.add(groupKey({ ...sample, id: `expected:${filename}`, filename, recordedAt: null, batchId }));
+        hold.expected.push({
+            ...sample,
+            id: `expected:${sample.userId}:${batchId}:${filename}`,
+            filename,
+            recordedAt: null,
+            channel: null,
+            durationSec: null,
+            batchId,
+        });
     }
     return hold;
 }
@@ -163,24 +161,27 @@ interface HeldGroup {
 }
 
 async function heldGroups(deps: Deps, assets: AssetRow[]): Promise<HeldGroup[]> {
-    const groups = new Map<string, HeldGroup>();
     const holds = new Map<string, BatchHold>();
+    const holdKey = (asset: AssetRow): string => `${asset.userId}:${asset.batchId}`;
     for (const asset of assets) {
-        const key = groupKey(asset);
-        const scoped = `${asset.userId}:${key}`;
-        const group = groups.get(scoped) ?? { key, members: [], isWaitingForUpload: false };
-        group.members.push(asset);
-        groups.set(scoped, group);
-        if (!asset.batchId) continue;
-        const batchKey = `${asset.userId}:${asset.batchId}`;
-        let hold = holds.get(batchKey);
-        if (!hold) {
-            hold = await batchHold(deps, asset, asset.batchId);
-            holds.set(batchKey, hold);
-        }
-        if (hold.hasOpenSidecar || hold.groups.has(key)) group.isWaitingForUpload = true;
+        if (!asset.batchId || holds.has(holdKey(asset))) continue;
+        holds.set(holdKey(asset), await batchHold(deps, asset, asset.batchId));
     }
-    return [...groups.values()];
+    const expected = [...holds.values()].flatMap((hold) => hold.expected);
+    const expectedIds = new Set(expected.map((asset) => asset.id));
+    const groups: HeldGroup[] = [];
+    for (const group of captureGroups([...assets, ...expected])) {
+        const members = group.members.filter((asset) => !expectedIds.has(asset.id));
+        if (members.length === 0) continue;
+        groups.push({
+            key: `capture:${members[0]!.id}`,
+            members,
+            isWaitingForUpload:
+                members.length < group.members.length ||
+                members.some((asset) => holds.get(holdKey(asset))?.hasOpenSidecar),
+        });
+    }
+    return groups;
 }
 
 function jobsByAsset(jobs: JobRow[]): Map<string, JobRow[]> {
@@ -288,15 +289,15 @@ export interface ProcessingView {
     steps: { step: ProcessingStep; state: ProcessingStepState }[];
 }
 
-function viewOf(asset: AssetRow, waitingFor: ProcessingView["waitingFor"]): ProcessingView {
+function viewOf(asset: AssetRow, group: string, waitingFor: ProcessingView["waitingFor"]): ProcessingView {
     const stored = asset.processingSteps ?? (asset.status === "processing" ? initialSteps() : null);
     return {
         id: asset.id,
         filename: asset.filename,
         byteSize: asset.byteSize,
         status: asset.status,
-        channel: asset.channel ?? channelFromFilename(asset.filename),
-        group: groupKey(asset),
+        channel: channelOf(asset),
+        group,
         waitingFor,
         steps: stored ? PROCESSING_STEPS.map((step) => ({ step, state: stored[step] ?? "waiting" })) : [],
     };
@@ -312,7 +313,7 @@ export async function listProcessing(deps: Deps, userId: string, ids: string[]):
     const held = (await deps.store.listProcessingAssets(userId)).filter(waitsForAllSteps);
     const views: ProcessingView[] = [];
     for (const group of await heldGroups(deps, held)) {
-        for (const asset of group.members.sort(compareChannels)) {
+        for (const asset of group.members) {
             const waitingFor = !isOwnWorkDone(asset)
                 ? null
                 : group.members.some((member) => !isOwnWorkDone(member))
@@ -320,15 +321,21 @@ export async function listProcessing(deps: Deps, userId: string, ids: string[]):
                   : group.isWaitingForUpload
                     ? "upload"
                     : null;
-            views.push(viewOf(asset, waitingFor));
+            views.push(viewOf(asset, group.key, waitingFor));
         }
     }
     const seen = new Set(held.map((asset) => asset.id));
+    const finished: AssetRow[] = [];
     for (const id of ids) {
         if (seen.has(id)) continue;
         seen.add(id);
         const asset = await deps.store.getAsset(userId, id);
-        if (asset) views.push(viewOf(asset, null));
+        if (asset) finished.push(asset);
     }
+    const groupOf = new Map<string, CaptureGroup>();
+    for (const group of captureGroups(finished)) {
+        for (const member of group.members) groupOf.set(member.id, group);
+    }
+    for (const asset of finished) views.push(viewOf(asset, groupOf.get(asset.id)!.key, null));
     return views;
 }

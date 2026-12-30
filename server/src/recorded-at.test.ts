@@ -1,10 +1,5 @@
 import { describe, expect, it } from "vitest";
-import {
-    captureStemFromFilename,
-    parseChannelFromName,
-    parseRecordingTimeFromName,
-    recordingTimeFromFilename,
-} from "./recorded-at.js";
+import { parseChannelFromName, parseRecordingTimeFromName, recordingTimeFromFilename } from "./recorded-at.js";
 
 describe("parseRecordingTimeFromName", () => {
     it("parses Viofo-style YYYY_MMDD_HHMMSS channel names", () => {
@@ -32,9 +27,8 @@ describe("parseChannelFromName", () => {
         expect(parseChannelFromName("2024_0613_124039_T.MP4")).toBe("side");
     });
 
-    it("shares one capture stem across channel letters", () => {
-        expect(captureStemFromFilename("2024_0613_124039_F.MP4")).toBe("2024_0613_124039_");
-        expect(captureStemFromFilename("2024_0613_124039_R.MP4")).toBe("2024_0613_124039_");
-        expect(captureStemFromFilename("random.mp4")).toBeNull();
+    it("reads the cameras of other filename families", () => {
+        expect(parseChannelFromName("20240613_124039_NR.mp4")).toBe("rear");
+        expect(parseChannelFromName("random.mp4")).toBeNull();
     });
 });
