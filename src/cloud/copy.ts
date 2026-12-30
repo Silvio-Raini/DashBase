@@ -648,7 +648,7 @@ const de: Record<CloudKey, string> = {
     unknownCountry: "Unbekanntes Land",
     plateUncertain: "Diese Nummer ist nicht sicher lesbar.",
     editorPlates: "Kennzeichen",
-    editorPlatesHint: "Korrigiere eine Lesung oder trag ein Kennzeichen ein, das die Aufnahme übersehen hat.",
+    editorPlatesHint: "Korrigiere eine Lesung oder trage ein Kennzeichen ein, das die Aufnahme übersehen hat.",
     emptyEditorPlates: "Für diese Aufnahme ist noch kein Kennzeichen gespeichert.",
     plateNumber: "Nummer",
     plateCountry: "Land",
@@ -659,7 +659,7 @@ const de: Record<CloudKey, string> = {
     addPlate: "Kennzeichen hinzufügen",
     restorePlate: "Automatische Lesung verwenden",
     plateCorrected: "Korrigiert",
-    plateNumberRequired: "Trag eine Kennzeichennummer ein.",
+    plateNumberRequired: "Trage eine Kennzeichennummer ein.",
 };
 
 export function cloudLang(): "de" | "en" {
