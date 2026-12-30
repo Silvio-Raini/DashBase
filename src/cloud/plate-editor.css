@@ -39,7 +39,9 @@ body.dashbase-pending .dashbase-plate-editor-host {
     color: var(--fg-dim);
 }
 
-.dashbase-plate-count {
+/* Shared with the count beside the review list heading. */
+.dashbase-plate-count,
+.dashbase-pending-count {
     display: inline-grid;
     place-items: center;
     box-sizing: border-box;
