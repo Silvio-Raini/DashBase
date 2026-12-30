@@ -293,6 +293,23 @@ describe("processing before review", () => {
         expect([await h.status(front), await h.status(rear)]).toEqual(["ready", "ready"]);
     });
 
+    it("waits for a camera that is uploading at the same time", async () => {
+        const h = await harness();
+        const rearBytes = await clip(2);
+        await h.call("POST", "/api/uploads", {
+            filename: REAR,
+            byteSize: rearBytes.byteLength,
+            kind: "original",
+            batchId: BATCH,
+        });
+        const front = await h.upload(FRONT, await clip(1), { batchId: BATCH, expected: [REAR] });
+        // A later completion of the same batch still names the camera in flight.
+        await h.upload("other.mp4", await clip(3), { batchId: BATCH, expected: [FRONT, REAR] });
+        await h.drain();
+        expect(await h.status(front)).toBe("processing");
+        expect((await h.processing())[0]?.waitingFor).toBe("upload");
+    });
+
     it("stops waiting when the queue ends or goes silent", async () => {
         const h = await harness();
         const first = await h.upload(FRONT, await clip(1), { batchId: BATCH, expected: [REAR] });
