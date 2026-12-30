@@ -3,9 +3,21 @@ import { cameraFlipForChannel } from "../ui/camera-flip-pref.js";
 import { ALL_CHANNELS, channelPlayers, channelTileFor } from "../ui/dom.js";
 import { videoPresentedFrame } from "../ui/player-frame-time.js";
 import { state } from "../ui/state.js";
-import { type ContainGeometry, framePixelCssSize, framePointFromContain, shownPlateTime } from "./plate-hit.js";
+import {
+    type ContainGeometry,
+    framePixelCssSize,
+    framePointFromContain,
+    type PlaybackPlateReading,
+    shownPlateTime,
+} from "./plate-hit.js";
 import { bindPlateHover, loadPlateHover, type PlateHoverSource } from "./plate-hover.js";
-import { bindPlateOutlines } from "./plate-outlines.js";
+import { bindPlateOutlines, type PlateOutlineActions, plateMenuOwnsPointer } from "./plate-outlines.js";
+
+/** Owner actions for one stored reading shown in the player. */
+export type EditorPlateActions = (
+    assetId: string,
+    reading: PlaybackPlateReading & { id: string },
+) => PlateOutlineActions | null;
 
 const ASSET_SRC = /\/api\/assets\/([^/?#]+)\/content/;
 const EMPTY: PlateHoverSource = { width: null, height: null, readings: [] };
@@ -14,6 +26,12 @@ let unbinders: Array<() => void> = [];
 let generation = 0;
 const cache = new Map<string, PlateHoverSource>();
 const pending = new Map<string, Promise<PlateHoverSource>>();
+let actionsFor: EditorPlateActions | null = null;
+
+/** Supplies the context menu of outlined plates. Without it the outlines have no menu. */
+export function setEditorPlateActions(next: EditorPlateActions | null): void {
+    actionsFor = next;
+}
 
 /** Starts plate hover and the plate outline toggle on the signed-in editor tiles. */
 export function bindEditorPlateHover(): void {
@@ -28,6 +46,7 @@ export function bindEditorPlateHover(): void {
                 load: () => loadChannel(channel),
                 mapPointer: (event) => mapEditorPointer(channel, event),
                 cssPerFramePx: () => editorCss(channel),
+                isSuspended: plateMenuOwnsPointer,
             }),
         );
     }
@@ -46,6 +65,12 @@ export function bindEditorPlateHover(): void {
                         !tile.hidden &&
                         !tile.classList.contains("tile-unplayable") &&
                         !tile.classList.contains("tile-absent"),
+                    actions: (reading: PlaybackPlateReading) => {
+                        const assetId = assetIdOf(channelPlayers[channel]);
+                        const { id } = reading;
+                        if (!assetId || typeof id !== "string" || !id) return null;
+                        return actionsFor?.(assetId, { ...reading, id }) ?? null;
+                    },
                 };
             }),
         ),

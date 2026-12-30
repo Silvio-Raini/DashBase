@@ -30,6 +30,8 @@ export interface PlateBoxSample extends PlateBox {
 }
 
 export interface PlaybackPlateReading {
+    /** Present only in readings served to their owner. */
+    id?: string;
     number: string;
     country: string | null;
     city: string | null;
@@ -237,6 +239,27 @@ export function hitPlateReading(
         }
     }
     return contained ?? padded;
+}
+
+/** Width of the line drawn just outside a plate box. */
+const OUTLINE_PX = 3;
+
+/** Hits an outlined plate. A finger gets the larger tap area, a mouse only the box and its line. */
+export function hitPlateOutline(
+    readings: readonly PlaybackPlateReading[],
+    timeSec: number,
+    geometry: ContainGeometry,
+    local: FramePoint,
+    isTouch: boolean,
+): PlaybackPlateReading | null {
+    if (local.x < 0 || local.y < 0 || local.x > geometry.tileW || local.y > geometry.tileH) return null;
+    const point = framePointFromContain({ ...geometry, localX: local.x, localY: local.y });
+    if (!point) return null;
+    const css = framePixelCssSize(geometry);
+    const line = OUTLINE_PX / Math.max(css, 1e-6);
+    return hitPlateReading(readingsAtTime(readings, timeSec).filter(hasPlateLocation), point, (reading) =>
+        isTouch ? Math.max(line, tapPadFramePx(css, reading.box)) : line,
+    );
 }
 
 export function tapPadFramePx(cssPerFramePx: number, box: PlateBox): number {

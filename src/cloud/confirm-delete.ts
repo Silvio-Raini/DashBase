@@ -39,3 +39,14 @@ export function confirmRemoveFromPlaylist(
         opener,
     });
 }
+
+export function confirmDeletePlate(number: string, country: string | undefined, opener: HTMLElement): Promise<boolean> {
+    return confirmCloudDelete({
+        title: ct("deletePlateTitle"),
+        subject: number,
+        detail: country,
+        body: ct("deletePlateBody"),
+        confirmLabel: ct("remove"),
+        opener,
+    });
+}

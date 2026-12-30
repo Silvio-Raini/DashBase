@@ -474,6 +474,8 @@ export const jaDict = {
     "player.preview.useCamera": "Use {camera} as preview image", // TODO i18n:
     "player.preview.saved": "Preview image saved", // TODO i18n:
     "player.preview.failed": "Couldn't save the preview image. Try again.", // TODO i18n:
+    "player.plate.deleted": "ナンバープレートを削除しました",
+    "player.plate.deleteFailed": "ナンバープレートを削除できませんでした。もう一度お試しください。",
     "player.loop.off": "走行をループ",
     "player.loop.on": "ループ中",
     "player.loop.advance": "すべての走行を再生",

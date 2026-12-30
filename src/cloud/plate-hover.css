@@ -70,3 +70,58 @@
         box-shadow: inset 0 0 0 1px var(--accent);
     }
 }
+
+.plate-outline.is-marked {
+    outline-width: 3px;
+    background: color-mix(in srgb, var(--plate-outline) 22%, transparent);
+}
+
+/* A long press opens the plate menu instead of the browser's own callout. */
+.video-tile.has-plate-menu {
+    -webkit-touch-callout: none;
+    -webkit-user-select: none;
+    user-select: none;
+}
+
+.overflow-menu.plate-menu {
+    position: fixed;
+    top: 0;
+    right: auto;
+    left: 0;
+    z-index: var(--dc-z-popover);
+    min-width: 180px;
+    max-width: min(280px, calc(100vw - 16px));
+    color: var(--fg);
+}
+
+.plate-menu-title {
+    margin-bottom: var(--dc-space-1);
+    padding: var(--dc-space-2) var(--dc-space-3);
+    border-bottom: 1px solid var(--border);
+    color: var(--fg-dim);
+    font-size: var(--dc-text-sm);
+    font-weight: 700;
+    letter-spacing: var(--dc-tracking-wide);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.plate-menu .plate-menu-item {
+    min-height: 36px;
+    font-size: var(--dc-text-base);
+}
+
+.plate-menu .plate-menu-item:focus {
+    background: var(--bg-hover);
+}
+
+.plate-menu .plate-menu-item--danger {
+    color: var(--err-ink);
+}
+
+@media (pointer: coarse) {
+    .plate-menu .plate-menu-item {
+        min-height: 44px;
+    }
+}

@@ -80,6 +80,28 @@ export interface PlateCorrection {
     shared?: Pick<PlateReadingRow, "number" | "country" | "city"> & PlateRegionFields;
 }
 
+/**
+ * What remains of a sighting the owner deleted. Time span and path identify
+ * the object across re-reads; the texts only add to that.
+ */
+export interface PlateSuppression {
+    id: string;
+    userId: string;
+    assetId: string;
+    /** Compact texts the sighting carried: automatic, raw and corrected. */
+    texts: string[];
+    startSec: number;
+    endSec: number;
+    boxX: number;
+    boxY: number;
+    boxW: number;
+    boxH: number;
+    boxHistory: PlateBoxSample[];
+    /** False for a plate added by hand, whose box is only a placeholder. */
+    hasLocation: boolean;
+    createdAt: string;
+}
+
 export interface PlateReader {
     readOriginal(input: {
         path: string;

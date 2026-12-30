@@ -248,6 +248,10 @@ export type CloudKey =
     | "plateSaveFailed"
     | "plateAddedAt"
     | "plateRestored"
+    | "plateMenu"
+    | "plateMenuEdit"
+    | "deletePlateTitle"
+    | "deletePlateBody"
     | "routePlaces"
     | "platePlaces"
     | "placeCities"
@@ -525,6 +529,11 @@ const en: Record<CloudKey, string> = {
     plateSaveFailed: "Couldn't save the plate. Check the entries and try again.",
     plateAddedAt: "Saved at {name} in the video.",
     plateRestored: "Automatic reading restored",
+    plateMenu: "Actions for {name}",
+    plateMenuEdit: "Edit",
+    deletePlateTitle: "Delete plate?",
+    deletePlateBody:
+        "This plate will be removed from the whole recording and won't be recognized in it again. This can't be undone.",
     routePlaces: "From the driven route",
     platePlaces: "From recognized plates",
     placeCities: "Cities",
@@ -805,6 +814,11 @@ const de: Record<CloudKey, string> = {
     plateSaveFailed: "Das Kennzeichen konnte nicht gespeichert werden. Prüfe die Eingaben und versuch es noch einmal.",
     plateAddedAt: "Wird bei {name} im Video gespeichert.",
     plateRestored: "Automatische Lesung wiederhergestellt",
+    plateMenu: "Aktionen für {name}",
+    plateMenuEdit: "Bearbeiten",
+    deletePlateTitle: "Kennzeichen löschen?",
+    deletePlateBody:
+        "Dieses Kennzeichen wird aus der ganzen Aufnahme entfernt und darin nicht wieder erkannt. Das lässt sich nicht rückgängig machen.",
     routePlaces: "Aus der gefahrenen Route",
     platePlaces: "Aus erkannten Kennzeichen",
     placeCities: "Städte",

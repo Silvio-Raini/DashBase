@@ -464,6 +464,8 @@ export const esDict = {
     "player.preview.useCamera": "Use {camera} as preview image", // TODO i18n:
     "player.preview.saved": "Preview image saved", // TODO i18n:
     "player.preview.failed": "Couldn't save the preview image. Try again.", // TODO i18n:
+    "player.plate.deleted": "Matrícula eliminada",
+    "player.plate.deleteFailed": "No se pudo eliminar la matrícula. Inténtalo de nuevo.",
     "player.loop.off": "Repetir trayecto",
     "player.loop.on": "Repetición activada",
     "player.loop.advance": "Reproducir todos los trayectos",

@@ -462,6 +462,8 @@ export const deDict = {
     "player.preview.useCamera": "{camera} als Vorschaubild verwenden",
     "player.preview.saved": "Vorschaubild gespeichert",
     "player.preview.failed": "Das Vorschaubild ließ sich nicht speichern. Versuch es noch einmal.",
+    "player.plate.deleted": "Kennzeichen gelöscht",
+    "player.plate.deleteFailed": "Das Kennzeichen ließ sich nicht löschen. Versuch es noch einmal.",
     "player.loop.off": "Fahrt in Schleife",
     "player.loop.on": "Schleife an",
     "player.loop.advance": "Alle Fahrten abspielen",

@@ -144,6 +144,8 @@ test("the public gallery hover shows a plate and keeps owner search off the page
     await expect(callout).toBeVisible();
     await expect(callout).toContainText("B AB 1234");
     await expect(callout).toContainText("Berlin");
+    await page.mouse.click(berlin.x, berlin.y, { button: "right" });
+    await expect(page.locator(".plate-menu")).toHaveCount(0);
 });
 
 test("a share page hover shows the stored reading", async ({ page }) => {
@@ -155,6 +157,8 @@ test("a share page hover shows the stored reading", async ({ page }) => {
     const munich = await pointOnPlate(page, ".public-player", MUNICH.box);
     await page.mouse.move(munich.x, munich.y);
     await expect(page.locator(".plate-callout:not([hidden])")).toContainText("M XY 987");
+    await page.mouse.click(munich.x, munich.y, { button: "right" });
+    await expect(page.locator(".plate-menu")).toHaveCount(0);
 });
 
 test("public hover follows the stored box history", async ({ page }) => {

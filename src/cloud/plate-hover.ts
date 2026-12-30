@@ -27,6 +27,8 @@ export interface PlateHoverBind {
     cssPerFramePx?: () => number;
     /** Native or custom control bars stay clickable. */
     ignoreBottomPx?: number;
+    /** True while another control, such as a menu, owns the pointer. */
+    isSuspended?: () => boolean;
 }
 
 const FINE_HOVER = "(hover: hover) and (pointer: fine)";
@@ -88,6 +90,7 @@ export function bindPlateHover(bind: PlateHoverBind): () => void {
 
     const hitAt = (event: PointerEvent): PlaybackPlateReading | null => {
         refreshSource();
+        if (bind.isSuspended?.()) return null;
         const video = videoOf();
         if (video.videoWidth <= 0 || source.readings.length === 0) return null;
         if (overControls(bind, video, event)) return null;
@@ -121,6 +124,10 @@ export function bindPlateHover(bind: PlateHoverBind): () => void {
     const onUp = (event: PointerEvent): void => {
         if (event.pointerType === "mouse" && (fineHover() || Date.now() < skipMouseUntil)) return;
         if (event.pointerType !== "mouse") skipMouseUntil = Date.now() + 700;
+        if (bind.isSuspended?.()) {
+            hide();
+            return;
+        }
         if (event.target instanceof Element && event.target.closest(".plate-callout")) {
             suppressClick = true;
             hide();
@@ -172,6 +179,13 @@ export function bindPlateHover(bind: PlateHoverBind): () => void {
         bind.surface.removeEventListener("click", onClick, true);
         document.removeEventListener("pointerup", onDocUp, true);
     };
+}
+
+export function hidePlateCallouts(root: ParentNode): void {
+    for (const callout of root.querySelectorAll<HTMLElement>(".plate-callout")) {
+        callout.hidden = true;
+        callout.replaceChildren();
+    }
 }
 
 export async function loadPlateHover(path: string): Promise<PlateHoverSource> {

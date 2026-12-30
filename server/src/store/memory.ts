@@ -1,5 +1,6 @@
 import { isLibraryAsset, isPendingAsset } from "../library-entry.js";
-import { correctVehicle, manualRow, planReread } from "../plates/rows.js";
+import { correctVehicle, manualRow, planReread, vehicleSightings } from "../plates/rows.js";
+import { suppressionOf } from "../plates/suppress.js";
 import { buildSummary } from "../summary.js";
 import type {
     AssetListQuery,
@@ -7,6 +8,7 @@ import type {
     AutomaticPlateReading,
     GpsPoint,
     PlateReadingRow,
+    PlateSuppression,
     CollectionRow,
     FolderRow,
     JobRow,
@@ -46,6 +48,7 @@ export function createMemoryStore(): Store {
     const tracks = new Map<string, GpsPoint[]>();
     const trackVersions = new Map<string, number>();
     const plateReadings: PlateReadingRow[] = [];
+    const plateSuppressions: PlateSuppression[] = [];
     const plateVersions = new Map<string, number>();
     const settings = new Map<string, Record<string, string>>();
     const instanceSettings = new Map<string, string>();
@@ -646,7 +649,8 @@ export function createMemoryStore(): Store {
         async replaceAutomaticPlateReadings(userId, assetId, readings, version, at) {
             const asset = assets.find((row) => row.id === assetId && row.userId === userId);
             if (!asset) return;
-            mergeAutomaticReadings(plateReadings, userId, assetId, readings, at);
+            const suppressions = plateSuppressions.filter((row) => row.userId === userId && row.assetId === assetId);
+            mergeAutomaticReadings(plateReadings, userId, assetId, readings, at, suppressions);
             plateVersions.set(assetId, version);
         },
         async correctPlateReading(userId, readingId, patch, at) {
@@ -657,6 +661,17 @@ export function createMemoryStore(): Store {
                 if (target) Object.assign(target, next);
             }
             return cloneReading(row);
+        },
+        async deletePlateReading(userId, assetId, readingId, at) {
+            const row = plateReadings.find(
+                (item) => item.id === readingId && item.userId === userId && item.assetId === assetId,
+            );
+            if (!row || !visibleAsset(userId, assetId)) return [];
+            const doomed = vehicleSightings(row, plateReadings);
+            plateSuppressions.push(...doomed.map((item) => suppressionOf(item, at)));
+            const ids = doomed.map((item) => item.id);
+            removeWhere(plateReadings, (item) => ids.includes(item.id));
+            return ids;
         },
         async insertManualPlateReading(userId, assetId, reading, at) {
             if (!visibleAsset(userId, assetId)) return null;
@@ -762,6 +777,7 @@ export function createMemoryStore(): Store {
                 plateVersions.delete(row.id);
             }
             removeWhere(plateReadings, (row) => ids.has(row.assetId));
+            removeWhere(plateSuppressions, (row) => ids.has(row.assetId));
             return doomed.map((row) => ({ ...row }));
         },
         async getSettings(userId) {
@@ -932,10 +948,11 @@ function mergeAutomaticReadings(
     assetId: string,
     readings: AutomaticPlateReading[],
     at: string,
+    suppressions: readonly PlateSuppression[],
 ): void {
     const kept = rows.filter((row) => row.assetId === assetId && row.corrected);
     removeWhere(rows, (row) => row.assetId === assetId && !row.corrected);
-    const plan = planReread(userId, assetId, kept, readings, at);
+    const plan = planReread(userId, assetId, kept, readings, at, suppressions);
     for (const next of plan.updated) {
         const row = kept.find((item) => item.id === next.id);
         if (row) Object.assign(row, next);

@@ -469,6 +469,8 @@ export const ruDict = {
     "player.preview.useCamera": "Сделать превью с камеры {camera}",
     "player.preview.saved": "Превью сохранено",
     "player.preview.failed": "Не получилось сохранить превью. Попробуй ещё раз.",
+    "player.plate.deleted": "Номер удалён",
+    "player.plate.deleteFailed": "Не получилось удалить номер. Попробуй ещё раз.",
     "player.loop.off": "Зациклить поездку",
     "player.loop.on": "Зацикливание включено",
     "player.loop.advance": "Воспроизводить все поездки",

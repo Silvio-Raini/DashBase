@@ -1,13 +1,16 @@
-import { activePlayer } from "../ui/dom.js";
+import { createLogger } from "../log.js";
+import { activePlayer, dom } from "../ui/dom.js";
 import { formatTime } from "../ui/format.js";
 import { activateModal, deactivateModal, wireBackdropDismiss } from "../ui/modal-helper.js";
-import { api } from "./api.js";
+import { notify } from "../ui/notifications.js";
+import { ApiError, api } from "./api.js";
+import { confirmDeletePlate } from "./confirm-delete.js";
 import { channelLabel, ct, ctName, formatPercent } from "./copy.js";
 import { type ButtonVariant, button, el, ICONS, iconAction, lucide } from "./elements.js";
 import { NAVIGATE_EVENT } from "./navigation.js";
 import { plateBadge, plateCountryName } from "./plate-badge.js";
-import { PLATE_SURE_CONFIDENCE, type PlateBox } from "./plate-hit.js";
-import { refreshEditorPlateHover } from "./plate-hover-editor.js";
+import { PLATE_SURE_CONFIDENCE, type PlateBox, type PlaybackPlateReading } from "./plate-hit.js";
+import { refreshEditorPlateHover, setEditorPlateActions } from "./plate-hover-editor.js";
 import { plateStartSec } from "./plate-moment.js";
 import type { PlatePlayer } from "./plate-player.js";
 import {
@@ -80,6 +83,8 @@ interface PlateDialog {
     status: HTMLElement;
     /** Reading id being edited, or ADD_KEY. */
     editing: string | null;
+    /** Reading whose form opens once the list is loaded. */
+    wanted: string | null;
     dismiss: () => void;
 }
 
@@ -101,6 +106,7 @@ interface PlateForm {
     actions: HTMLElement;
 }
 
+const log = createLogger("plate-editor");
 const ADD_KEY = "new";
 const ROUTE_EVENTS = ["popstate", NAVIGATE_EVENT, "hashchange"] as const;
 /** Keeps plates of separate trips in trip order. */
@@ -111,6 +117,7 @@ let session: PlateSession | null = null;
 export function hideEditorPlateReadings(): void {
     if (session) closeDialog(session);
     session = null;
+    setEditorPlateActions(null);
     document.getElementById("dashbase-plate-editor-host")?.remove();
 }
 
@@ -147,6 +154,14 @@ export function showEditorPlateReadings(assetId: string): void {
         dialog: null,
     };
     session = next;
+    setEditorPlateActions((id, reading) =>
+        sourceIds(next).includes(id)
+            ? {
+                  edit: () => editFromPlayer(next, reading.id),
+                  remove: () => void removeFromPlayer(next, id, reading),
+              }
+            : null,
+    );
     opener.addEventListener("click", () => openDialog(next));
     paint(next);
     void load(next);
@@ -163,6 +178,71 @@ export function bindEditorPlatePlayer(player: PlatePlayer): void {
         return;
     }
     repaintKeepingEdits(current);
+}
+
+function editFromPlayer(current: PlateSession, readingId: string): void {
+    if (session !== current || current.dialog) return;
+    openDialog(current, { returnFocus: dom.playerBar.play, wanted: readingId });
+    if (current.phase === "failed" || (current.phase === "ready" && !findVehicle(current, readingId))) {
+        void load(current);
+        return;
+    }
+    openWanted(current);
+}
+
+function findVehicle(current: PlateSession, readingId: string): ListedVehicle | undefined {
+    return listedVehicles(current).find(({ sightings }) => sightings.some(({ reading }) => reading.id === readingId));
+}
+
+function openWanted(current: PlateSession): void {
+    const dialog = current.dialog;
+    if (!dialog?.wanted || current.phase !== "ready") return;
+    const plate = findVehicle(current, dialog.wanted);
+    dialog.wanted = null;
+    if (plate) startEditing(current, plate);
+    else refreshEditorPlateHover();
+}
+
+/** Deletes the whole vehicle, the same unit the dialog edits. */
+async function removeFromPlayer(
+    current: PlateSession,
+    assetId: string,
+    reading: PlaybackPlateReading & { id: string },
+): Promise<void> {
+    if (session !== current || current.isSaving) return;
+    const isConfirmed = await confirmDeletePlate(
+        reading.number,
+        reading.country ? plateCountryName(reading.country) : undefined,
+        dom.playerBar.play,
+    );
+    if (!isConfirmed || session !== current || current.isSaving) return;
+    current.isSaving = true;
+    try {
+        if (current.phase !== "ready") await refreshSources(current);
+        if (session !== current) return;
+        const query = new URLSearchParams();
+        const plate = findVehicle(current, reading.id);
+        for (const id of plate ? otherRecordingIds(plate, assetId) : []) query.append("alsoReadingIds", id);
+        const path = platesPath(assetId, reading.id);
+        const also = query.toString();
+        const { deleted } = await api<{ deleted?: string[] }>(also ? `${path}?${also}` : path, {
+            method: "DELETE",
+        });
+        const gone = new Set(deleted ?? [reading.id]);
+        for (const source of current.sources) {
+            source.readings = source.readings.filter((row) => !gone.has(row.id));
+        }
+        notify({ severity: "info", messageKey: "player.plate.deleted" });
+    } catch (err: unknown) {
+        log.warn("plate delete failed", { status: err instanceof ApiError ? err.status : 0 });
+        notify({ severity: "error", messageKey: "player.plate.deleteFailed" });
+    }
+    if (session !== current) return;
+    current.isSaving = false;
+    paint(current);
+    // Also after a failure: a newer read may have replaced the stored ids.
+    refreshEditorPlateHover();
+    await load(current);
 }
 
 function sourceIds(current: PlateSession): string[] {
@@ -223,7 +303,9 @@ async function load(current: PlateSession): Promise<void> {
         current.phase = "loading";
         paint(current);
     }
-    if (await refreshSources(current)) repaintKeepingEdits(current);
+    if (!(await refreshSources(current))) return;
+    repaintKeepingEdits(current);
+    openWanted(current);
 }
 
 function repaintKeepingEdits(current: PlateSession): void {
@@ -368,7 +450,10 @@ function addButton(current: PlateSession, variant: ButtonVariant): HTMLButtonEle
     return add;
 }
 
-function openDialog(current: PlateSession): void {
+function openDialog(
+    current: PlateSession,
+    { returnFocus = current.opener, wanted = null }: { returnFocus?: HTMLElement; wanted?: string | null } = {},
+): void {
     if (session !== current || current.dialog) return;
     const root = el("div", "modal-overlay dashbase-plate-modal");
     root.id = "dashbase-plate-editor";
@@ -415,6 +500,7 @@ function openDialog(current: PlateSession): void {
         body,
         status,
         editing: null,
+        wanted,
         dismiss: () => closeDialog(current),
     };
     current.dialog = dialog;
@@ -430,7 +516,7 @@ function openDialog(current: PlateSession): void {
             else closeDialog(current);
         },
         initialFocus: body.querySelector<HTMLElement>("button") ?? close,
-        returnFocus: current.opener,
+        returnFocus,
     });
 }
 
@@ -549,6 +635,7 @@ function editButtonFor(dialog: PlateDialog, readingId: string): HTMLElement | nu
 function startEditing(current: PlateSession, plate: ListedVehicle): void {
     const dialog = current.dialog;
     if (!dialog || current.isSaving) return;
+    dialog.wanted = null;
     if (dialog.editing) paint(current);
     const { reading } = plate;
     const row = rowFor(dialog, reading.id);
@@ -583,6 +670,7 @@ function startEditing(current: PlateSession, plate: ListedVehicle): void {
 function startAdding(current: PlateSession): void {
     const dialog = current.dialog;
     if (!dialog || current.isSaving || current.phase !== "ready") return;
+    dialog.wanted = null;
     paint(current);
     dialog.editing = ADD_KEY;
     setStatus(dialog, "");
