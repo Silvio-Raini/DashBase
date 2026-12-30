@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Deps } from "./deps.js";
-import { extractStoredTelemetry } from "./gps-file.js";
+import { extractStoredTelemetry, recheckStoredTelemetry } from "./gps-file.js";
 import { createFsStorage, type FsObjectStorage } from "./storage/fs.js";
 import type { ObjectStorage } from "./storage/s3.js";
 import { migrateObjectStorage } from "./storage-path.js";
@@ -147,5 +147,73 @@ describe("extractStoredTelemetry on storage without a local path", () => {
         });
         await expect(extractStoredTelemetry(bag, ASSET)).rejects.toThrow("download broke");
         expect(await readdir(temp)).toEqual([]);
+    });
+});
+
+describe("recheckStoredTelemetry", () => {
+    const NOTHING = { points: [], events: [] };
+
+    beforeEach(async () => {
+        await storage.put(KEY, await fixture(PLAIN), "video/mp4");
+    });
+
+    /** Only a full read asks storage for the object's head. */
+    const watchReads = () => vi.spyOn(storage, "head");
+
+    it("does not read an unchanged file without GPS again", async () => {
+        await extractStoredTelemetry(deps, ASSET);
+        const reads = watchReads();
+        expect(await recheckStoredTelemetry(deps, ASSET)).toEqual(NOTHING);
+        expect(reads).not.toHaveBeenCalled();
+        await extractStoredTelemetry(deps, ASSET);
+        expect(reads).toHaveBeenCalledTimes(1);
+    });
+
+    it("reads a file that was not read before", async () => {
+        const reads = watchReads();
+        expect(await recheckStoredTelemetry(deps, ASSET)).toEqual(NOTHING);
+        expect(await recheckStoredTelemetry(deps, ASSET)).toEqual(NOTHING);
+        expect(reads).toHaveBeenCalledTimes(1);
+    });
+
+    it("reads a changed file again", async () => {
+        await extractStoredTelemetry(deps, ASSET);
+        await storage.put(KEY, await fixture(EMBEDDED), "video/mp4");
+        expect((await recheckStoredTelemetry(deps, ASSET)).points.length).toBeGreaterThan(0);
+    });
+
+    it("reads again under another filename and in another storage", async () => {
+        await extractStoredTelemetry(deps, ASSET);
+        const reads = watchReads();
+        await recheckStoredTelemetry(deps, { ...ASSET, filename: "other.mp4" });
+        expect(reads).toHaveBeenCalledTimes(1);
+
+        const restarted = { storage: { ...storage } } as unknown as Deps;
+        await recheckStoredTelemetry(restarted, { ...ASSET, filename: "other.mp4" });
+        expect(reads).toHaveBeenCalledTimes(2);
+    });
+
+    it("reads a file with GPS every time", async () => {
+        await storage.put(KEY, await fixture(EMBEDDED), "video/mp4");
+        const first = await extractStoredTelemetry(deps, ASSET);
+        const reads = watchReads();
+        expect(await recheckStoredTelemetry(deps, ASSET)).toEqual(first);
+        expect(reads).toHaveBeenCalledTimes(1);
+    });
+
+    it("does not remember a failed read", async () => {
+        changeDuringRead(() => utimes(storedPath(), new Date(0), new Date(1_000_000)));
+        await expect(extractStoredTelemetry(deps, ASSET)).rejects.toThrow(CHANGED);
+        const reads = watchReads();
+        await recheckStoredTelemetry(deps, ASSET);
+        expect(reads).toHaveBeenCalledTimes(1);
+    });
+
+    it("returns nothing for a file deleted since", async () => {
+        await extractStoredTelemetry(deps, ASSET);
+        await storage.delete(KEY);
+        const reads = watchReads();
+        expect(await recheckStoredTelemetry(deps, ASSET)).toEqual(NOTHING);
+        expect(reads).toHaveBeenCalledTimes(1);
     });
 });

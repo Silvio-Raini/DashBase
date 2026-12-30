@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import type { Deps } from "./deps.js";
 import { discardDuplicateAsset, storedOriginalForHash } from "./duplicate-upload.js";
-import { extractStoredTelemetry, type StoredEvent } from "./gps-file.js";
+import { extractStoredTelemetry, recheckStoredTelemetry, type StoredEvent } from "./gps-file.js";
 import { clipTrackFromParent, maxMeasuredSpeedMps, parseGpsText, trackDistanceM } from "./gps-text.js";
 import {
     backfillOverlayGps,
@@ -138,12 +138,12 @@ async function gpsJob(deps: Deps, job: JobRow): Promise<ProcessingStepState> {
 function fileGps(deps: Deps): FileGps {
     return {
         async refresh(asset) {
-            await storeGps(deps, asset);
+            await storeGps(deps, asset, recheckStoredTelemetry);
             return (await deps.store.gpsPoints(asset.id)).length > 0;
         },
         async has(asset) {
             if ((await sidecarPoints(deps, asset)).length > 0) return true;
-            return (await extractStoredTelemetry(deps, asset)).points.length > 0;
+            return (await recheckStoredTelemetry(deps, asset)).points.length > 0;
         },
         async store(asset, points) {
             await writePoints(deps, [asset], points, []);
@@ -340,13 +340,17 @@ export async function backfillGps(deps: Deps): Promise<void> {
     await backfillOverlayGps(deps);
 }
 
-async function storeGps(deps: Deps, asset: AssetRow): Promise<void> {
+async function storeGps(
+    deps: Deps,
+    asset: AssetRow,
+    readEmbedded: typeof extractStoredTelemetry = extractStoredTelemetry,
+): Promise<void> {
     if (await storeGpsFromParent(deps, asset)) return;
     let points: GpsPoint[] = await sidecarPoints(deps, asset);
     let events: StoredEvent[] = [];
     let examinedVideo = false;
     if (points.length === 0 && asset.contentType.startsWith("video/")) {
-        ({ points, events } = await extractStoredTelemetry(deps, asset));
+        ({ points, events } = await readEmbedded(deps, asset));
         examinedVideo = true;
         // A GPS file that arrived during the read wins, as it would have before it.
         const late = await sidecarPoints(deps, asset);
