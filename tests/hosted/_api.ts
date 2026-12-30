@@ -88,6 +88,8 @@ export async function mockApi(
                 return json({ asset });
             case `/api/assets/${ASSET_ID}/gps`:
                 return json({ points: options.gpsPoints ?? [] });
+            case `/api/assets/${ASSET_ID}/plates`:
+                return json({ width: 640, height: 360, readings: [] });
             case `/api/assets/${ASSET_ID}/poster`:
                 if (!options.hasPoster) return json({ error: "not_found" }, 404);
                 return route.fulfill({ status: 200, contentType: "image/jpeg", body: POSTER_JPEG });

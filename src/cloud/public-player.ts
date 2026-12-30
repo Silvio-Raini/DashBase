@@ -8,6 +8,7 @@ import {
     playbackCut,
     playbackDurationSec,
 } from "./public-cut-window.js";
+import { bindPlateHover, loadPlateHover } from "./plate-hover.js";
 import type { VisibleCut } from "./visible-cut.js";
 
 const PLAY_ICON = ["M8 5v14l11-7z"];
@@ -37,6 +38,7 @@ export interface PublicPlayerOptions {
     durationSec?: number | null;
     trimStartSec?: number | null;
     trimEndSec?: number | null;
+    platesUrl?: string;
 }
 
 /** Public and share player: fills the width, keeps the saved cut on the clock. */
@@ -63,13 +65,25 @@ export function createPublicPlayer(options: PublicPlayerOptions): HTMLElement {
 
     if (!cut) {
         video.controls = true;
+        bindPublicPlateHover(shell, video, options);
         return shell;
     }
 
     shell.classList.add("has-cut-controls");
     video.controls = false;
     bindCutPlayback(shell, video, cut);
+    bindPublicPlateHover(shell, video, options);
     return shell;
+}
+
+function bindPublicPlateHover(shell: HTMLElement, video: HTMLVideoElement, options: PublicPlayerOptions): void {
+    if (!options.platesUrl) return;
+    bindPlateHover({
+        surface: shell,
+        video,
+        load: () => loadPlateHover(options.platesUrl!),
+        ignoreBottomPx: 56,
+    });
 }
 
 function bindCutPlayback(shell: HTMLElement, video: FsVideo, cut: VisibleCut): void {

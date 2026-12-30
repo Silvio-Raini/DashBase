@@ -196,7 +196,8 @@ export type CloudKey =
     | "plateMissingHint"
     | "selectPlateTitle"
     | "selectPlate"
-    | "unknownCountry";
+    | "unknownCountry"
+    | "plateUncertain";
 
 const en: Record<CloudKey, string> = {
     product: "DashBase",
@@ -407,6 +408,7 @@ const en: Record<CloudKey, string> = {
     selectPlateTitle: "Choose a plate",
     selectPlate: "Its videos show up here.",
     unknownCountry: "Unknown country",
+    plateUncertain: "This number is not surely readable.",
 };
 
 const de: Record<CloudKey, string> = {
@@ -618,6 +620,7 @@ const de: Record<CloudKey, string> = {
     selectPlateTitle: "Wähle ein Kennzeichen",
     selectPlate: "Seine Videos erscheinen dann hier.",
     unknownCountry: "Unbekanntes Land",
+    plateUncertain: "Diese Nummer ist nicht sicher lesbar.",
 };
 
 export function cloudLang(): "de" | "en" {

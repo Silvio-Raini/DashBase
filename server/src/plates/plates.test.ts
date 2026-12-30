@@ -199,6 +199,51 @@ describe("plate storage and owner API", () => {
         expect(JSON.stringify(await publicGallery.json())).not.toContain("B AB 1234");
     });
 
+    it("lets a public or shared player read stored plates without listing them", async () => {
+        const reader: PlateReader = { readOriginal: async () => [SAMPLE, SAMPLE_SECOND] };
+        const bag = deps(reader);
+        const app = createApp(bag);
+        const cookie = await sessionCookie(app);
+        const assetId = await readyVideo(bag, cookie, app);
+        const owner = (await bag.store.findOperator())!.id;
+        await bag.store.replaceAutomaticPlateReadings(
+            owner,
+            assetId,
+            [SAMPLE, SAMPLE_SECOND],
+            1,
+            "2026-06-01T12:00:00.000Z",
+        );
+        await bag.store.updateAsset(
+            assetId,
+            { visibility: "public", reviewStatus: "approved" },
+            "2026-06-01T12:00:00.000Z",
+        );
+        const gallery = await app.request("/api/public/gallery", { headers: origin() });
+        expect(JSON.stringify(await gallery.json())).not.toContain("B AB 1234");
+        const publicPlates = await app.request(`/api/public/videos/${assetId}/plates`, { headers: origin() });
+        expect(publicPlates.status).toBe(200);
+        const publicBody = (await publicPlates.json()) as {
+            width: number;
+            readings: { number: string; box: { x: number } }[];
+        };
+        expect(publicBody.width).toBe(640);
+        expect(publicBody.readings.map((reading) => reading.number).sort()).toEqual(["B AB 1234", "M XY 987"]);
+        const created = await app.request("/api/shares", {
+            method: "POST",
+            headers: origin({ cookie }),
+            body: JSON.stringify({ assetId }),
+        });
+        expect(created.status).toBe(200);
+        const share = (await created.json()) as { token: string };
+        const shared = await app.request(`/api/public/shares/${share.token}/assets/${assetId}/plates`, {
+            headers: origin(),
+        });
+        expect(shared.status).toBe(200);
+        expect(JSON.stringify(await shared.json())).toContain("M XY 987");
+        await bag.store.updateAsset(assetId, { visibility: "private" }, "2026-06-01T12:00:00.000Z");
+        expect((await app.request(`/api/public/videos/${assetId}/plates`, { headers: origin() })).status).toBe(404);
+    });
+
     it("stores two plates from the same frame as separate readings", async () => {
         const reader: PlateReader = { readOriginal: async () => [SAMPLE, SAMPLE_SECOND] };
         const bag = deps(reader);

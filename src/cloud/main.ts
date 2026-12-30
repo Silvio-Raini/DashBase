@@ -834,6 +834,7 @@ async function renderShare(token: string): Promise<void> {
                             durationSec: asset.durationSec,
                             trimStartSec: asset.trimStartSec,
                             trimEndSec: asset.trimEndSec,
+                            platesUrl: `/api/public/shares/${encodeURIComponent(token)}/assets/${asset.id}/plates`,
                         }),
                     );
                 } else {

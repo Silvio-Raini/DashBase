@@ -37,7 +37,11 @@ export function registerPlates(app: Hono, deps: Deps): void {
         const asset = await deps.store.getAsset(userId(c), c.req.param("id"));
         if (!asset) return jsonError(c, 404, "not_found");
         const readings = await deps.store.listPlateReadings(userId(c), asset.id);
-        return c.json({ readings: readings.map(presentReading) });
+        return c.json({
+            width: asset.width,
+            height: asset.height,
+            readings: readings.map(presentReading),
+        });
     });
 
     app.patch("/api/assets/:id/plates/:readingId", async (c) => {

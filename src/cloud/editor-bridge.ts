@@ -48,6 +48,7 @@ import { readRoute } from "./routes.js";
 import { listPlaylists, type Playlist } from "./playlists.js";
 import { setDashbaseExportSink } from "./export-sink.js";
 import { hideLibraryDetailRail, showLibraryDetailRail as paintLibraryDetailRail } from "./library-detail-rail.js";
+import { bindEditorPlateHover, unbindEditorPlateHover } from "./plate-hover-editor.js";
 import { hidePendingRail, showPendingRail as paintPendingRail } from "./pending-rail.js";
 import { ensureProductNav, productNavStatus, removeProductNav } from "./product-nav.js";
 import { uploadFile } from "./upload.js";
@@ -103,6 +104,7 @@ export function hideCloudEditorChrome(): void {
     hidePendingRail();
     hideLibraryDetailRail();
     setCloudPosterSaver(null);
+    unbindEditorPlateHover();
     syncTopbarDrawerLabel("topbar.trips");
     notifyExportStateChanged();
 }
@@ -137,6 +139,7 @@ export function resetCloudEditor(): void {
     silenceEditorVideos();
     hideTripPreparation();
     clearCloudMarkerSync();
+    unbindEditorPlateHover();
     applyRegroup([]);
     void import("../ui/export-state.js").then(({ closeExportMode }) => closeExportMode());
     notifyExportStateChanged();
@@ -210,6 +213,7 @@ export async function activateCloudEditor(assetIds: string[]): Promise<void> {
             silenceEditorVideos();
             return;
         }
+        bindEditorPlateHover();
         seekRequestedMapTime();
         return;
     }
@@ -240,6 +244,7 @@ export async function activateCloudEditor(assetIds: string[]): Promise<void> {
             return;
         }
         presentOpenedTrip(first.asset);
+        bindEditorPlateHover();
         finishCloudChrome(first.asset);
         bindCloudMarkerSync(first.asset.id, first.asset.overlay);
         applyOpenedOverlay(first.asset);
