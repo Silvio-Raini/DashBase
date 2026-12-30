@@ -1,10 +1,35 @@
-eng.traineddata
+cct-s-v2-global.onnx
 
-Tesseract LSTM English language data, Apache License 2.0.
+Global license-plate OCR and country model from fast-plate-ocr,
+MIT License (see LICENSE). The author confirms that the trained weights
+are MIT licensed as well: https://github.com/ankandrew/fast-plate-ocr/issues/99
 
-Source: tessdata_fast
-https://github.com/tesseract-ocr/tessdata_fast
-File: eng.traineddata
+Source: https://github.com/ankandrew/fast-plate-ocr
+Model: cct-s-v2-global-model
+https://github.com/ankandrew/fast-plate-ocr/releases/download/arg-plates/cct_s_v2_global.onnx
+Configuration:
+https://github.com/ankandrew/fast-plate-ocr/releases/download/arg-plates/cct_s_v2_global_plate_config.yaml
+5,262,230 bytes, unmodified. SHA-256:
+384bbbd2cea3ef54761d3df70822ef3a349ee1a112aeafddbe0e3ba06bc6e47b
 
-The DashBase server loads this file from disk. Recognition does not download
-language data or call a third-party OCR service.
+Input `input` uint8 [N, 64, 128, 3], RGB, resized without keeping the aspect.
+Output `plate` [N, 10, 37] and `region` [N, 66], both probabilities.
+
+en-ppocrv5-mobile-rec.onnx
+
+General text recognizer from PaddleOCR, Apache License 2.0
+(see LICENSE-APACHE). Copyright (c) PaddlePaddle Authors. The server uses it
+only to read the short codes inside the blue bands of a plate.
+
+Source: https://github.com/PaddlePaddle/PaddleOCR
+Model: en_PP-OCRv5_mobile_rec
+https://huggingface.co/PaddlePaddle/en_PP-OCRv5_mobile_rec_onnx/tree/3fafbc3b5dcf93dd72add9f48368be8a3a2cd33b
+7,848,423 bytes, unmodified. SHA-256:
+b5f833dfc5d0eb71da397b4efa06ebeee9b431b690a47d6af40d77d8eabc557f
+
+Input `x` float32 [N, 3, 48, W], BGR scaled to [-1, 1].
+Output `fetch_name_0` [N, T, 438], CTC probabilities. Class 0 is blank,
+classes 1-62 are 0-9, A-Z, a-z.
+
+The DashBase server loads these files from disk. Recognition does not download
+models or call a third-party OCR service.

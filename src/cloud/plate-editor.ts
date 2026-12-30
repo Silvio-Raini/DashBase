@@ -10,6 +10,13 @@ import { PLATE_SURE_CONFIDENCE, type PlateBox } from "./plate-hit.js";
 import { refreshEditorPlateHover } from "./plate-hover-editor.js";
 import { plateStartSec } from "./plate-moment.js";
 import type { PlatePlayer } from "./plate-player.js";
+import {
+    groupPlateVehicles,
+    otherRecordingIds,
+    type PlateSighting,
+    type PlateVehicle,
+    plateOrigin,
+} from "./plate-vehicles.js";
 import "./plate-badge.css";
 import "./plate-editor.css";
 
@@ -18,6 +25,8 @@ interface EditorPlateReading {
     number: string;
     country: string | null;
     city: string | null;
+    regionName?: string | null;
+    parentRegion?: string | null;
     confidence: number;
     startSec?: number | null;
     endSec?: number | null;
@@ -39,9 +48,13 @@ interface PlateSource {
     readings: EditorPlateReading[];
 }
 
-interface ListedPlate {
-    assetId: string;
+type ListedPlate = PlateSighting<EditorPlateReading>;
+
+interface ListedVehicle extends PlateVehicle<EditorPlateReading> {
+    /** Values shown for the whole vehicle. */
     reading: EditorPlateReading;
+    /** The first sighting the player can show. */
+    target: ListedPlate;
 }
 
 interface PlateFields {
@@ -218,7 +231,7 @@ function repaintKeepingEdits(current: PlateSession): void {
     else paint(current);
 }
 
-function listedPlates(current: PlateSession): ListedPlate[] {
+function listedVehicles(current: PlateSession): ListedVehicle[] {
     const order = ({ assetId, reading }: ListedPlate): number => {
         const start = plateStartSec(reading);
         if (start === null) return Number.POSITIVE_INFINITY;
@@ -230,15 +243,40 @@ function listedPlates(current: PlateSession): ListedPlate[] {
             ? start - TRIP_ORDER_STEP
             : Number.MAX_SAFE_INTEGER;
     };
-    return current.sources
-        .flatMap((source) => source.readings.map((reading) => ({ assetId: source.assetId, reading })))
+    const sorted = allSightings(current)
         .map((plate) => ({ plate, at: order(plate) }))
         .sort((a, b) => (a.at === b.at ? 0 : a.at < b.at ? -1 : 1))
         .map(({ plate }) => plate);
+    return groupPlateVehicles(sorted)
+        .map((vehicle) => {
+            const shown = vehicle.sightings.find(
+                ({ assetId, reading }) => current.player?.locate(assetId, reading).kind === "located",
+            );
+            const target = shown ?? vehicle.sightings[0]!;
+            const readings = vehicle.sightings.map(({ reading }) => reading);
+            const lead = vehicle.lead.reading;
+            const located = lead.regionName ? lead : (readings.find((reading) => reading.regionName) ?? lead);
+            const reading: EditorPlateReading = {
+                ...lead,
+                city: lead.city ?? readings.find((other) => other.city)?.city ?? null,
+                regionName: located.regionName ?? null,
+                parentRegion: located.parentRegion ?? null,
+                restorable: readings.some((other) => other.restorable),
+            };
+            return { vehicle: { ...vehicle, reading, target }, at: order(target) };
+        })
+        .sort((a, b) => (a.at === b.at ? 0 : a.at < b.at ? -1 : 1))
+        .map(({ vehicle }) => vehicle);
+}
+
+function allSightings(current: PlateSession): ListedPlate[] {
+    return current.sources.flatMap((source) =>
+        source.readings.map((reading) => ({ assetId: source.assetId, reading })),
+    );
 }
 
 function plateCount(current: PlateSession): number {
-    return current.sources.reduce((sum, source) => sum + source.readings.length, 0);
+    return groupPlateVehicles(allSightings(current)).length;
 }
 
 function paintChrome(current: PlateSession): void {
@@ -303,7 +341,7 @@ function bodyContent(current: PlateSession): HTMLElement {
         );
         return box;
     }
-    const plates = listedPlates(current);
+    const plates = listedVehicles(current);
     if (plates.length === 0) {
         const box = el("div", "dashbase-plate-state dashbase-plate-editor-empty");
         const mark = el("span", "dashbase-plate-state-icon");
@@ -410,34 +448,48 @@ function setStatus(dialog: PlateDialog, text: string, tone: "info" | "ok" = "inf
     dialog.status.textContent = text;
 }
 
-function plateRow(current: PlateSession, plate: ListedPlate): HTMLElement {
+function plateRow(current: PlateSession, plate: ListedVehicle): HTMLElement {
     const { reading } = plate;
     const row = el("li", "dashbase-plate-row");
     row.dataset.readingId = reading.id;
+    row.dataset.sightings = plate.sightings.map((sighting) => sighting.reading.id).join(" ");
     const summary = el("div", "dashbase-plate-summary");
-    const face = plateBadge(reading);
+    // The region line below already names a city taken from the region.
+    const face = plateBadge(
+        reading.regionName && reading.city === reading.regionName ? { ...reading, city: null } : reading,
+    );
     // The drawn plate is hidden from assistive technology.
     face.prepend(el("span", "dashbase-plate-sr", reading.number));
 
     const facts = el("div", "dashbase-plate-facts");
+    const origin = regionValues(reading);
+    if (origin) facts.append(origin);
     facts.append(confidenceValue(reading));
     if (reading.corrected) {
         const flag = el("span", "dashbase-plate-chip dashbase-plate-chip--corrected");
         flag.append(lucide(ICONS.check), ct("plateCorrected"));
         facts.append(flag);
     }
-    const camera = cameraLabel(current, plate.assetId);
-    if (camera) facts.append(el("span", "dashbase-plate-chip dashbase-plate-chip--camera", camera));
+    const cameras = new Set(plate.sightings.map(({ assetId }) => cameraLabel(current, assetId)));
+    for (const camera of cameras) {
+        if (camera) facts.append(el("span", "dashbase-plate-chip dashbase-plate-chip--camera", camera));
+    }
 
     const actions = el("div", "dashbase-plate-actions");
     const edit = iconAction(ctName("editPlate", reading.number), ICONS.pencil, () => startEditing(current, plate));
     edit.classList.add("dashbase-plate-edit");
     edit.setAttribute("aria-expanded", "false");
-    actions.append(momentAction(current, plate), edit);
+    actions.append(momentAction(current, plate.target), edit);
 
     summary.append(face, facts, actions);
     row.append(summary);
     return row;
+}
+
+function regionValues(reading: EditorPlateReading): HTMLElement | null {
+    if (!reading.regionName) return null;
+    const text = plateOrigin(reading.regionName, reading.parentRegion, plateCountryName(reading.country));
+    return text ? el("p", "dashbase-plate-origin", text) : null;
 }
 
 function cameraLabel(current: PlateSession, assetId: string): string | null {
@@ -487,18 +539,18 @@ function momentAction(current: PlateSession, plate: ListedPlate): HTMLElement {
 }
 
 function rowFor(dialog: PlateDialog, readingId: string): HTMLElement | null {
-    return dialog.body.querySelector<HTMLElement>(`[data-reading-id="${CSS.escape(readingId)}"]`);
+    return dialog.body.querySelector<HTMLElement>(`[data-sightings~="${CSS.escape(readingId)}"]`);
 }
 
 function editButtonFor(dialog: PlateDialog, readingId: string): HTMLElement | null {
     return rowFor(dialog, readingId)?.querySelector<HTMLElement>(".dashbase-plate-edit") ?? null;
 }
 
-function startEditing(current: PlateSession, plate: ListedPlate): void {
+function startEditing(current: PlateSession, plate: ListedVehicle): void {
     const dialog = current.dialog;
     if (!dialog || current.isSaving) return;
     if (dialog.editing) paint(current);
-    const { reading, assetId } = plate;
+    const { reading } = plate;
     const row = rowFor(dialog, reading.id);
     if (!row) return;
     dialog.editing = reading.id;
@@ -510,9 +562,11 @@ function startEditing(current: PlateSession, plate: ListedPlate): void {
         edit.disabled = true;
     }
 
+    const alsoReadingIds = otherRecordingIds(plate);
     const patch = (body: object, done: string): Promise<void> =>
         save(current, done, async () => {
-            await api(platesPath(assetId, reading.id), { method: "PATCH", body: JSON.stringify(body) });
+            const payload = alsoReadingIds.length > 0 ? { ...body, alsoReadingIds } : body;
+            await api(platesPath(plate.lead.assetId, reading.id), { method: "PATCH", body: JSON.stringify(payload) });
             return reading.id;
         });
     const form = plateForm(current, reading.id, reading, ct("savePlate"), (fields) => patch(fields, ct("saved")));

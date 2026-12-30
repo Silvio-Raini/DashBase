@@ -243,5 +243,7 @@ function placeCallout(surface: HTMLElement, callout: HTMLElement, event: Pointer
 }
 
 function sameReading(a: PlaybackPlateReading, b: PlaybackPlateReading): boolean {
+    // A moving plate keeps its history while its box changes.
+    if (a.boxHistory?.length && a.boxHistory === b.boxHistory) return true;
     return a.number === b.number && a.box.x === b.box.x && a.box.y === b.box.y && a.startSec === b.startSec;
 }

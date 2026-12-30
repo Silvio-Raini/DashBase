@@ -13,6 +13,7 @@ import {
 } from "./jobs.js";
 import { backfillPlayback } from "./playback.js";
 import { assertReadablePlateModel } from "./plates/detect.js";
+import { assertPlateReaderFiles } from "./plates/read.js";
 import { createPostgresStore } from "./store/postgres.js";
 import { createFsStorage } from "./storage/fs.js";
 import { mountStaticSite } from "./static-site.js";
@@ -77,6 +78,19 @@ async function main(): Promise<void> {
                     "",
                     "The production build keeps models/plate/yolo26n-plate-640-fp16.<sha256>.onnx under DASHBASE_STATIC_DIR.",
                     "Der Produktions-Build legt models/plate/yolo26n-plate-640-fp16.<sha256>.onnx unter DASHBASE_STATIC_DIR ab.",
+                ].join("\n"),
+            );
+        }
+        try {
+            assertPlateReaderFiles();
+        } catch {
+            throw new ConfigError(
+                [
+                    "DashBase cannot start — plate reading files are missing.",
+                    "DashBase kann nicht starten — Dateien der Kennzeichenerkennung fehlen.",
+                    "",
+                    "The worker needs server/ocr/*.onnx and server/src/plates/regions/data/*.json.",
+                    "Der Worker braucht server/ocr/*.onnx und server/src/plates/regions/data/*.json.",
                 ].join("\n"),
             );
         }

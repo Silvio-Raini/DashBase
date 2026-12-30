@@ -1,16 +1,26 @@
 import type { Hono } from "hono";
 import type { Deps } from "../deps.js";
 import { jsonError, readBody, stringField } from "../http.js";
-import { groupPlates, parsePlateKey, plateKey, presentReading } from "../plates/catalog.js";
+import {
+    groupPlates,
+    groupVehicles,
+    parsePlateKey,
+    plateKey,
+    presentReading,
+    requestRegionLanguage,
+} from "../plates/catalog.js";
+import { localizeOrigin, pickRegion } from "../plates/details.js";
 import { compactPlateText } from "../plates/format.js";
 import { defaultManualPlateBox, defaultManualPlateSpan } from "../plates/manual.js";
-import type { ManualPlateReading, PlateCorrection } from "../plates/types.js";
+import { correctVehicleRow, vehicleKey } from "../plates/rows.js";
+import type { ManualPlateReading, PlateCorrection, PlateReadingRow } from "../plates/types.js";
 import { presentAsset } from "./library.js";
 
 export function registerPlates(app: Hono, deps: Deps): void {
     app.get("/api/plates", async (c) => {
         const readings = await deps.store.listOwnerPlateReadings(userId(c));
-        return c.json({ plates: groupPlates(readings) });
+        const language = requestRegionLanguage(c.req);
+        return c.json({ plates: groupPlates(readings).map((plate) => localizeOrigin(plate, language)) });
     });
 
     app.get("/api/plates/:key/assets", async (c) => {
@@ -21,27 +31,30 @@ export function registerPlates(app: Hono, deps: Deps): void {
             (row) => compactPlateText(row.number) === parsed.compact && (row.country ?? null) === parsed.country,
         );
         if (readings.length === 0) return jsonError(c, 404, "not_found");
+        const language = requestRegionLanguage(c.req);
         const assets = [];
         for (const assetId of [...new Set(readings.map((row) => row.assetId))]) {
             const asset = await deps.store.getAsset(owner, assetId);
             if (!asset) continue;
             assets.push({
                 ...presentAsset(asset),
-                readings: readings.filter((row) => row.assetId === assetId).map(presentReading),
+                readings: readings.filter((row) => row.assetId === assetId).map((row) => presentReading(row, language)),
             });
         }
         const group = groupPlates(readings)[0];
-        return c.json({ plate: group, assets });
+        return c.json({ plate: group && localizeOrigin(group, language), assets });
     });
 
     app.get("/api/assets/:id/plates", async (c) => {
         const asset = await deps.store.getAsset(userId(c), c.req.param("id"));
         if (!asset) return jsonError(c, 404, "not_found");
         const readings = await deps.store.listPlateReadings(userId(c), asset.id);
+        const language = requestRegionLanguage(c.req);
         return c.json({
             width: asset.width,
             height: asset.height,
-            readings: readings.map(presentReading),
+            readings: readings.map((row) => presentReading(row, language)),
+            plates: groupVehicles(readings, language),
         });
     });
 
@@ -55,7 +68,10 @@ export function registerPlates(app: Hono, deps: Deps): void {
         if (!reading) return jsonError(c, 400, "invalid_plate");
         const created = await deps.store.insertManualPlateReading(owner, asset.id, reading, deps.now().toISOString());
         if (!created) return jsonError(c, 404, "not_found");
-        return c.json({ reading: presentReading(created), key: plateKey(created.country, created.number) });
+        return c.json({
+            reading: presentReading(created, requestRegionLanguage(c.req)),
+            key: plateKey(created.country, created.number),
+        });
     });
 
     app.patch("/api/assets/:id/plates/:readingId", async (c) => {
@@ -64,16 +80,59 @@ export function registerPlates(app: Hono, deps: Deps): void {
         if (!asset) return jsonError(c, 404, "not_found");
         const body = await readBody(c);
         const patch = correctionFrom(body);
-        if (!patch) return jsonError(c, 400, "invalid_plate");
-        const updated = await deps.store.correctPlateReading(
-            owner,
-            c.req.param("readingId"),
-            patch,
-            deps.now().toISOString(),
-        );
+        const alsoIds = alsoReadingIds(body.alsoReadingIds);
+        if (!patch || !alsoIds) return jsonError(c, 400, "invalid_plate");
+        const readingId = c.req.param("readingId");
+        const spread =
+            alsoIds.length > 0 ? await sameVehicleElsewhere(deps, owner, asset.id, readingId, alsoIds) : null;
+        if (alsoIds.length > 0 && !spread) return jsonError(c, 404, "not_found");
+        const at = deps.now().toISOString();
+        let correction = patch;
+        if (spread && patch.corrected !== false) {
+            // Every recording takes the same finished result.
+            const { number, country, city, ...rest } = correctVehicleRow(spread.row, spread.sightings, patch, at);
+            correction = { shared: { number, country, city, ...pickRegion(rest) } };
+        }
+        const updated = await deps.store.correctPlateReading(owner, readingId, correction, at);
         if (!updated || updated.assetId !== asset.id) return jsonError(c, 404, "not_found");
-        return c.json({ reading: presentReading(updated), key: plateKey(updated.country, updated.number) });
+        for (const id of spread?.others ?? []) await deps.store.correctPlateReading(owner, id, correction, at);
+        return c.json({
+            reading: presentReading(updated, requestRegionLanguage(c.req)),
+            key: plateKey(updated.country, updated.number),
+        });
     });
+}
+
+const MAX_ALSO_READINGS = 200;
+
+function alsoReadingIds(value: unknown): string[] | null {
+    if (value === undefined) return [];
+    if (!Array.isArray(value) || value.length > MAX_ALSO_READINGS) return null;
+    return value.every((id): id is string => typeof id === "string" && id.length > 0) ? value : null;
+}
+
+/**
+ * One reading per other recording of the same vehicle, for a correction that
+ * spans the cameras and files open together. Null when an id does not fit.
+ */
+async function sameVehicleElsewhere(
+    deps: Deps,
+    owner: string,
+    assetId: string,
+    readingId: string,
+    ids: readonly string[],
+): Promise<{ row: PlateReadingRow; sightings: PlateReadingRow[]; others: string[] } | null> {
+    const rows = new Map((await deps.store.listOwnerPlateReadings(owner)).map((row) => [row.id, row]));
+    const row = rows.get(readingId);
+    if (!row || row.assetId !== assetId) return null;
+    const byAsset = new Map<string, string>();
+    for (const id of ids) {
+        const other = rows.get(id);
+        if (!other || vehicleKey(other) !== vehicleKey(row)) return null;
+        if (other.assetId !== assetId && !byAsset.has(other.assetId)) byAsset.set(other.assetId, id);
+    }
+    const sightings = [...rows.values()].filter((other) => other.assetId === assetId || byAsset.has(other.assetId));
+    return { row, sightings, others: [...byAsset.values()] };
 }
 
 function userId(c: { get: (key: "userId") => string }): string {

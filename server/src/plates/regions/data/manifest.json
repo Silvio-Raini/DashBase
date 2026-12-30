@@ -1,0 +1,73 @@
+{
+    "source": "https://github.com/Silvio-Raini/license-plate-regions",
+    "commit": "7e2f63cf0ffed9c255b03e1a9deb63f3b2d91053",
+    "languages": [
+        "en",
+        "de"
+    ],
+    "fields": [
+        "code",
+        "position",
+        "codeType",
+        "isActive",
+        "parentIndex",
+        "regionName",
+        "regionNameDe"
+    ],
+    "rangeFields": [
+        "first",
+        "last",
+        "position",
+        "isActive",
+        "parentIndex",
+        "nameIndex",
+        "series"
+    ],
+    "total": 4217,
+    "countries": {
+        "AL": 36,
+        "AT": 114,
+        "AU": 15,
+        "AZ": 78,
+        "BG": 30,
+        "BR": 248,
+        "BY": 8,
+        "CH": 26,
+        "CZ": 109,
+        "DE": 766,
+        "ES": 55,
+        "FR": 101,
+        "GB": 471,
+        "GG": 1,
+        "GI": 1,
+        "GR": 193,
+        "HR": 35,
+        "ID": 65,
+        "IE": 30,
+        "IS": 24,
+        "IT": 111,
+        "KH": 25,
+        "MD": 51,
+        "ME": 25,
+        "MK": 34,
+        "MT": 2,
+        "MX": 274,
+        "MY": 56,
+        "NO": 144,
+        "PL": 475,
+        "PT": 22,
+        "RO": 42,
+        "RS": 81,
+        "SG": 1,
+        "SI": 11,
+        "SK": 74,
+        "TH": 77,
+        "TR": 81,
+        "UA": 113,
+        "VN": 112
+    },
+    "coveredByRanges": {
+        "BR": 14441,
+        "MX": 40204
+    }
+}

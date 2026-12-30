@@ -10,9 +10,11 @@ import { createMemoryStore } from "../store/memory.js";
 import type { ObjectStorage } from "../storage/s3.js";
 import { createStoragePathConfig } from "../storage-path.js";
 import { plateKey } from "./catalog.js";
+import { closePlateDetector } from "./detect.js";
+import { backfillPlates } from "./job.js";
 import { closePlateOcr } from "./ocr.js";
 import { readOriginal } from "./read.js";
-import type { AutomaticPlateReading, PlateReader } from "./types.js";
+import { type AutomaticPlateReading, PLATES_VERSION, type PlateReader } from "./types.js";
 
 const ADMIN_EMAIL = "admin@example.com";
 const ADMIN_PASSWORD = "long-password";
@@ -42,6 +44,23 @@ const SAMPLE_SECOND: AutomaticPlateReading = {
     boxY: 225,
     boxW: 230,
     boxH: 60,
+};
+
+const DETAILED: AutomaticPlateReading = {
+    ...SAMPLE,
+    number: "K AB 1234",
+    city: "Stadt Köln",
+    countryCode: "DE",
+    rawPlate: "KAB1234",
+    trackId: "t1",
+    regionCode: "K",
+    regionName: "Stadt Köln",
+    parentRegion: "Nordrhein-Westfalen",
+    isActiveCode: true,
+    boxHistory: [
+        { t: 0.5, x: 210, y: 225, w: 230, h: 60 },
+        { t: 1.5, x: 260, y: 225, w: 230, h: 60 },
+    ],
 };
 
 function storage(): ObjectStorage {
@@ -141,7 +160,14 @@ async function sessionCookie(app: ReturnType<typeof createApp>): Promise<string>
     return (setup.headers.get("set-cookie") ?? "").split(";")[0] ?? "";
 }
 
-async function readyVideo(bag: Deps, cookie: string, app: ReturnType<typeof createApp>): Promise<string> {
+async function readyVideo(
+    bag: Deps,
+    cookie: string,
+    app: ReturnType<typeof createApp>,
+    isDistinct = false,
+): Promise<string> {
+    // Uploads share one hash, so a second video needs its own.
+    if (isDistinct) bag.storage.sha256 = async (key) => `plate-hash-${key}`;
     const created = await app.request("/api/uploads", {
         method: "POST",
         headers: origin({ cookie }),
@@ -537,6 +563,274 @@ describe("plate storage and owner API", () => {
         expect(await stored()).toMatchObject({ ...automatic, corrected: false });
     });
 
+    it("exposes sightings and one entry per vehicle with its origin", async () => {
+        const later: AutomaticPlateReading = {
+            ...DETAILED,
+            startSec: 8,
+            endSec: 9,
+            boxHistory: [{ t: 8, x: 300, y: 225, w: 230, h: 60 }],
+        };
+        const bag = deps({ readOriginal: async () => [] });
+        const app = createApp(bag);
+        const cookie = await sessionCookie(app);
+        const assetId = await readyVideo(bag, cookie, app);
+        const owner = (await bag.store.findOperator())!.id;
+        await bag.store.replaceAutomaticPlateReadings(owner, assetId, [DETAILED, later], 2, "2026-06-01T12:00:00.000Z");
+
+        const get = async (url: string, headers: Record<string, string> = {}) =>
+            (await (await app.request(url, { headers: origin({ cookie, ...headers }) })).json()) as Record<
+                string,
+                Record<string, unknown>[]
+            >;
+        const body = await get(`/api/assets/${assetId}/plates`);
+        expect(body.readings).toHaveLength(2);
+        expect(body.readings![0]).toMatchObject({
+            trackId: "t1",
+            countryCode: "DE",
+            rawPlate: "KAB1234",
+            regionCode: "K",
+            regionName: "Stadt Köln",
+            parentRegion: "Nordrhein-Westfalen",
+            isActiveCode: true,
+            boxHistory: DETAILED.boxHistory,
+        });
+        expect(body.plates).toEqual([
+            {
+                trackId: "t1",
+                countryCode: "DE",
+                plate: "K AB 1234",
+                rawPlate: "KAB1234",
+                regionCode: "K",
+                regionName: "Stadt Köln",
+                parentRegion: "Nordrhein-Westfalen",
+                isActiveCode: true,
+                confidence: 0.91,
+                boxHistory: [...DETAILED.boxHistory!, ...later.boxHistory!],
+                sightings: [
+                    expect.objectContaining({ readingId: body.readings![0]!.id, startSec: 0.5, endSec: 1.5 }),
+                    expect.objectContaining({ readingId: body.readings![1]!.id, startSec: 8, endSec: 9 }),
+                ],
+            },
+        ]);
+
+        const english = await get("/api/plates", { "accept-language": "en" });
+        expect(english.plates![0]).toMatchObject({
+            city: "City of Cologne",
+            regionName: "City of Cologne",
+            parentRegion: "North Rhine-Westphalia",
+        });
+        const queried = await get(`/api/assets/${assetId}/plates?lang=en`);
+        expect(queried.plates![0]!.regionName).toBe("City of Cologne");
+
+        await bag.store.updateAsset(
+            assetId,
+            { visibility: "public", reviewStatus: "approved" },
+            "2026-06-01T12:00:00.000Z",
+        );
+        const shown = (await get(`/api/public/videos/${assetId}/plates`, { "accept-language": "en" })).readings![0]!;
+        expect(shown).toMatchObject({ city: "City of Cologne", boxHistory: DETAILED.boxHistory });
+        expect(shown).not.toHaveProperty("trackId");
+        expect(shown).not.toHaveProperty("rawPlate");
+    });
+
+    it("moves the region with a corrected number and restores it", async () => {
+        const { stored, patch } = await storedReading(DETAILED);
+        const echoed = await patch({ number: "K AB 1234", country: "DE", city: "City of Cologne" });
+        expect(echoed.status).toBe(200);
+        expect(await stored(), "unchanged translated city").toMatchObject({ city: "Stadt Köln", regionCode: "K" });
+
+        await patch({ number: "HH XY 12", country: "DE", city: "Stadt Köln" });
+        expect(await stored(), "after the correction").toMatchObject({
+            number: "HH XY 12",
+            city: "Freie und Hansestadt Hamburg",
+            regionCode: "HH",
+            regionName: "Freie und Hansestadt Hamburg",
+            parentRegion: "Hamburg",
+            confidence: 1,
+            rawPlate: "KAB1234",
+            trackId: "t1",
+        });
+
+        await patch({ corrected: false });
+        expect(await stored(), "after restoring").toMatchObject({ ...DETAILED, corrected: false });
+    });
+
+    it("corrects and restores every sighting of a vehicle together", async () => {
+        const bag = deps({ readOriginal: async () => [] });
+        const app = createApp(bag);
+        const cookie = await sessionCookie(app);
+        const front = await readyVideo(bag, cookie, app);
+        const rear = await readyVideo(bag, cookie, app, true);
+        const owner = (await bag.store.findOperator())!.id;
+        const at = "2026-06-01T12:00:00.000Z";
+        const later = { ...DETAILED, startSec: 8, endSec: 9, boxHistory: [] };
+        const other = { ...SAMPLE_SECOND, trackId: "t2" };
+        await bag.store.replaceAutomaticPlateReadings(owner, front, [DETAILED, later, other], 1, at);
+        await bag.store.replaceAutomaticPlateReadings(owner, rear, [DETAILED, other], 1, at);
+        const list = (assetId: string) => bag.store.listPlateReadings(owner, assetId);
+        const [first] = await list(front);
+        const [rearFirst, rearOther] = await list(rear);
+        const patch = (body: object) =>
+            app.request(`/api/assets/${front}/plates/${first!.id}`, {
+                method: "PATCH",
+                headers: origin({ cookie }),
+                body: JSON.stringify(body),
+            });
+
+        expect((await patch({ number: "HH XY 12", alsoReadingIds: [rearOther!.id] })).status).toBe(404);
+        expect((await patch({ number: "HH XY 12", alsoReadingIds: "x" })).status).toBe(400);
+        expect((await list(front)).some((row) => row.corrected)).toBe(false);
+
+        const alsoReadingIds = [rearFirst!.id];
+        expect((await patch({ number: "HH XY 12", alsoReadingIds })).status).toBe(200);
+        const rows = [...(await list(front)), ...(await list(rear))];
+        expect(rows.filter((row) => row.corrected)).toHaveLength(3);
+        for (const row of rows.filter((item) => item.corrected)) {
+            expect(row).toMatchObject({ number: "HH XY 12", regionCode: "HH", confidence: 1 });
+        }
+        expect(rows.filter((row) => row.number === "M XY 987")).toHaveLength(2);
+
+        const added = { ...DETAILED, startSec: 30, endSec: 31, boxHistory: [] };
+        await bag.store.replaceAutomaticPlateReadings(owner, front, [DETAILED, later, added], PLATES_VERSION, at);
+        expect((await list(front)).map((row) => [row.number, row.corrected, row.autoNumber])).toEqual([
+            ["HH XY 12", true, "K AB 1234"],
+            ["HH XY 12", true, "K AB 1234"],
+            ["HH XY 12", true, "K AB 1234"],
+        ]);
+
+        expect((await patch({ corrected: false, alsoReadingIds })).status).toBe(200);
+        const restored = [...(await list(front)), (await list(rear))[0]!];
+        expect(restored.every((row) => row.number === "K AB 1234" && !row.corrected)).toBe(true);
+    });
+
+    it("keeps a band region that only one recording of the vehicle read", async () => {
+        const bag = deps({ readOriginal: async () => [] });
+        const app = createApp(bag);
+        const cookie = await sessionCookie(app);
+        const front = await readyVideo(bag, cookie, app);
+        const rear = await readyVideo(bag, cookie, app, true);
+        const owner = (await bag.store.findOperator())!.id;
+        const at = "2026-06-01T12:00:00.000Z";
+        const bare = {
+            ...DETAILED,
+            number: "AB-123-CD",
+            country: "FR",
+            countryCode: "FR",
+            city: null,
+            regionCode: null,
+            regionName: null,
+            parentRegion: null,
+            isActiveCode: null,
+        };
+        const read = { ...bare, city: "Paris", regionCode: "75", regionName: "Paris", isActiveCode: true };
+        await bag.store.replaceAutomaticPlateReadings(owner, front, [bare], 1, at);
+        await bag.store.replaceAutomaticPlateReadings(owner, rear, [read], 1, at);
+        const [first] = await bag.store.listPlateReadings(owner, front);
+        const [second] = await bag.store.listPlateReadings(owner, rear);
+        const response = await app.request(`/api/assets/${front}/plates/${first!.id}`, {
+            method: "PATCH",
+            headers: origin({ cookie }),
+            body: JSON.stringify({ number: "AB-128-CD", country: "FR", city: "Paris", alsoReadingIds: [second!.id] }),
+        });
+        expect(response.status).toBe(200);
+        for (const assetId of [front, rear]) {
+            const [row] = await bag.store.listPlateReadings(owner, assetId);
+            expect(row).toMatchObject({ number: "AB-128-CD", regionCode: "75", city: "Paris", corrected: true });
+        }
+    });
+
+    it("keeps a corrected region through a re-read and refreshes the automatic one", async () => {
+        const bag = deps({ readOriginal: async () => [] });
+        const app = createApp(bag);
+        const cookie = await sessionCookie(app);
+        const assetId = await readyVideo(bag, cookie, app);
+        const owner = (await bag.store.findOperator())!.id;
+        const at = "2026-06-01T12:00:00.000Z";
+        await bag.store.replaceAutomaticPlateReadings(owner, assetId, [DETAILED], 1, at);
+        const [row] = await bag.store.listPlateReadings(owner, assetId);
+        await bag.store.correctPlateReading(owner, row!.id, { number: "HH XY 12" }, at);
+
+        const reread = { ...DETAILED, trackId: "t4", rawPlate: "KAB1284" };
+        await bag.store.replaceAutomaticPlateReadings(owner, assetId, [reread], PLATES_VERSION, at);
+        const after = await bag.store.listPlateReadings(owner, assetId);
+        expect(after).toHaveLength(1);
+        expect(after[0]).toMatchObject({
+            number: "HH XY 12",
+            regionCode: "HH",
+            confidence: 1,
+            trackId: "t4",
+            rawPlate: "KAB1284",
+            autoRegion: { regionCode: "K" },
+        });
+
+        await bag.store.replaceAutomaticPlateReadings(owner, assetId, [], PLATES_VERSION, at);
+        expect((await bag.store.listPlateReadings(owner, assetId))[0]).toMatchObject({
+            number: "HH XY 12",
+            regionCode: "HH",
+            trackId: null,
+        });
+    });
+
+    it("adds the region to a correction stored by an older reader", async () => {
+        const bag = deps({ readOriginal: async () => [] });
+        const app = createApp(bag);
+        const cookie = await sessionCookie(app);
+        const assetId = await readyVideo(bag, cookie, app);
+        const owner = (await bag.store.findOperator())!.id;
+        const at = "2026-06-01T12:00:00.000Z";
+        await bag.store.replaceAutomaticPlateReadings(owner, assetId, [SAMPLE], 1, at);
+        const [row] = await bag.store.listPlateReadings(owner, assetId);
+        await bag.store.correctPlateReading(owner, row!.id, { city: "Berlin" }, at);
+        await bag.store.replaceAutomaticPlateReadings(owner, assetId, [], PLATES_VERSION, at);
+        expect((await bag.store.listPlateReadings(owner, assetId))[0]).toMatchObject({
+            number: "B AB 1234",
+            city: "Berlin",
+            regionCode: "B",
+            parentRegion: "Berlin",
+            corrected: true,
+        });
+    });
+
+    it("derives the region of a plate added by hand", async () => {
+        const bag = deps({ readOriginal: async () => [] });
+        const app = createApp(bag);
+        const cookie = await sessionCookie(app);
+        const assetId = await readyVideo(bag, cookie, app);
+        const created = await app.request(`/api/assets/${assetId}/plates`, {
+            method: "POST",
+            headers: origin({ cookie }),
+            body: JSON.stringify({ number: "NI SH 2004", country: "de" }),
+        });
+        expect(((await created.json()) as { reading: unknown }).reading).toMatchObject({
+            countryCode: "DE",
+            city: "Landkreis Nienburg/Weser",
+            regionCode: "NI",
+            parentRegion: "Niedersachsen",
+            isActiveCode: true,
+            confidence: 1,
+            restorable: false,
+        });
+    });
+
+    it("queues videos read by the previous reader again", async () => {
+        let reads = 0;
+        const bag = deps({
+            readOriginal: async () => {
+                reads += 1;
+                return [DETAILED];
+            },
+        });
+        const app = createApp(bag);
+        const cookie = await sessionCookie(app);
+        const assetId = await readyVideo(bag, cookie, app);
+        const owner = (await bag.store.findOperator())!.id;
+        await bag.store.replaceAutomaticPlateReadings(owner, assetId, [SAMPLE], 1, "2026-06-01T12:00:00.000Z");
+        await backfillPlates(bag);
+        await runDueJobs(bag, 1);
+        expect(reads).toBe(1);
+        expect((await bag.store.listPlateReadings(owner, assetId))[0]!.number).toBe("K AB 1234");
+    });
+
     it("stores a plate read failure without the plate text", async () => {
         const reader: PlateReader = {
             readOriginal: async () => {
@@ -573,6 +867,7 @@ describe("plate storage and owner API", () => {
 describe("local plate reader", () => {
     afterAll(async () => {
         await closePlateOcr();
+        await closePlateDetector();
     });
 
     it("reads the invented plate from the synthetic original", async () => {
@@ -580,7 +875,20 @@ describe("local plate reader", () => {
         await readFile(fixture);
         const readings = await readOriginal({ path: fixture, durationSec: 2, width: 640, height: 360 });
         expect(readings.length).toBeGreaterThan(0);
-        expect(readings[0]).toMatchObject({ country: "DE", city: "Berlin" });
+        expect(readings).toHaveLength(1);
+        expect(readings[0]).toMatchObject({
+            number: "B AB 1234",
+            country: "DE",
+            city: "Berlin",
+            countryCode: "DE",
+            rawPlate: "BAB1234",
+            regionCode: "B",
+            regionName: "Berlin",
+            parentRegion: "Berlin",
+            isActiveCode: true,
+            trackId: "t1",
+        });
+        expect(readings[0]!.boxHistory!.length).toBeGreaterThan(1);
         expect(readings[0]!.number.replace(/\s+/g, "")).toContain("BAB1234");
         expect(readings[0]!.endSec).toBeGreaterThanOrEqual(readings[0]!.startSec);
         expect(readings[0]!.boxW).toBeGreaterThan(20);
@@ -591,7 +899,8 @@ describe("local plate reader", () => {
         await readFile(fixture);
         const readings = await readOriginal({ path: fixture, durationSec: 2, width: 1280, height: 360 });
         const numbers = readings.map((reading) => reading.number.replace(/\s+/g, ""));
-        expect(readings.length).toBeGreaterThanOrEqual(2);
+        expect(readings).toHaveLength(2);
+        expect(new Set(readings.map((reading) => reading.trackId)).size).toBe(2);
         expect(numbers.some((number) => number.includes("BAB1234"))).toBe(true);
         expect(numbers.some((number) => number.includes("MXY987"))).toBe(true);
         expect(new Set(readings.map((reading) => Math.round(reading.boxX))).size).toBeGreaterThanOrEqual(2);

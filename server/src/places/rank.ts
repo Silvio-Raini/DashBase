@@ -1,6 +1,7 @@
 import { collapseCaptureGroups } from "../capture-groups.js";
 import { isLibraryAsset } from "../library-entry.js";
 import { groupPlates } from "../plates/catalog.js";
+import { storedRegion } from "../plates/details.js";
 import type { PlateReadingRow } from "../plates/types.js";
 import type { AssetRow, GpsPoint } from "../store/types.js";
 import { cutOverlay, pointsForVisibleCut, storedCut } from "../visible-cut.js";
@@ -68,16 +69,23 @@ export function rankRoutePlaces(input: RoutePlaceInput): PlaceRanking {
 
 /**
  * Rankings of recognized plate origins. Each distinct plate counts once.
- * The ranking stores cities and countries only, never a plate number.
+ * The dataset region wins over the stored city. The ranking stores places
+ * and countries only, never a plate number.
  */
 export function rankPlatePlaces(readings: readonly PlateReadingRow[]): PlaceRanking {
     const cities = new Map<string, RankedCity>();
     const countries = new Map<string, RankedCountry>();
     for (const plate of groupPlates(readings)) {
-        if (plate.country) bumpCountry(countries, plate.country);
-        const city = plate.city?.trim();
+        const country = plate.countryCode ?? plate.country;
+        if (country) bumpCountry(countries, country);
+        const region = storedRegion(plate);
+        if (region) {
+            bumpCity(cities, { name: region.regionName.en, nameDe: region.regionName.de, country });
+            continue;
+        }
+        const city = (plate.regionName ?? plate.city)?.trim();
         if (!city) continue;
-        bumpCity(cities, { name: city, nameDe: city, country: plate.country });
+        bumpCity(cities, { name: city, nameDe: city, country });
     }
     return { cities: topCities(cities), countries: topCountries(countries) };
 }

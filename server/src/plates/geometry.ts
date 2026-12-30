@@ -19,41 +19,44 @@ export interface LetterboxMap {
     dy: number;
 }
 
-const TILE_NATIVE_SPAN_PX = 1280;
-export const TILE_OVERLAP_FRAC = 0.1;
+/** Frames up to this span need no tiles: a readable plate stays large enough. */
+const SINGLE_PASS_SPAN_PX = 1280;
+const MAX_TILE_SPAN_PX = 2160;
+const MIN_TILE_OVERLAP = 0.15;
+const MAX_SAMPLES_PER_AXIS = 4;
 export const PLATE_SCORE_MIN = 0.25;
-export const PLATE_DEDUPE_IOU = 0.5;
+export const PLATE_DEDUPE_IOU = 0.4;
 export const PLATE_INPUT_SIZE = 640;
 
-export function tileGridSize(frameW: number, frameH: number): number {
-    const span = Math.max(frameW, frameH);
-    if (!(span > 0) || !Number.isFinite(span)) return 1;
-    return Math.max(1, Math.ceil(span / TILE_NATIVE_SPAN_PX));
-}
-
+/**
+ * The whole frame first, which finds large plates that tile edges cut, then
+ * overlapping square tiles for small ones.
+ */
 export function tileRects(frameW: number, frameH: number): TileRect[] {
-    const n = tileGridSize(frameW, frameH);
-    const tw = frameW / n;
-    const th = frameH / n;
-    const ox = Math.round(tw * TILE_OVERLAP_FRAC);
-    const oy = Math.round(th * TILE_OVERLAP_FRAC);
-    const out: TileRect[] = [];
-    for (let ty = 0; ty < n; ty++) {
-        for (let tx = 0; tx < n; tx++) {
-            const sx = Math.max(0, tx * tw - ox);
-            const sy = Math.max(0, ty * th - oy);
-            out.push({
-                sx,
-                sy,
-                sw: Math.min(frameW - sx, tw + 2 * ox),
-                sh: Math.min(frameH - sy, th + 2 * oy),
-            });
-        }
+    const full = { sx: 0, sy: 0, sw: frameW, sh: frameH };
+    const span = Math.max(frameW, frameH);
+    if (!(span > SINGLE_PASS_SPAN_PX)) return [full];
+    const side = Math.max(SINGLE_PASS_SPAN_PX * 0.75, Math.min(MAX_TILE_SPAN_PX, Math.min(frameW, frameH)));
+    const tw = Math.min(frameW, side);
+    const th = Math.min(frameH, side);
+    const out = [full];
+    for (const sy of offsets(frameH, th)) {
+        for (const sx of offsets(frameW, tw)) out.push({ sx, sy, sw: tw, sh: th });
     }
     return out;
 }
 
-/** Letterbox RGB into a square CHW float tensor, YOLO-centered on gray 114. */
+function offsets(span: number, size: number): number[] {
+    if (size >= span) return [0];
+    const count = Math.ceil((span - size) / (size * (1 - MIN_TILE_OVERLAP))) + 1;
+    return Array.from({ length: count }, (_, i) => Math.round((i * (span - size)) / (count - 1)));
+}
+
+/**
+ * Letterbox RGB into a square CHW float tensor, YOLO-centered on gray 114.
+ * Shrinking averages several samples per pixel; nearest sampling makes the
+ * detector miss large plates.
+ */
 export function letterboxRgb(
     rgb: Uint8Array,
     frameW: number,
@@ -67,19 +70,44 @@ export function letterboxRgb(
     const dh = Math.round(tile.sh * scale);
     const dx = Math.trunc((size - dw) / 2);
     const dy = Math.trunc((size - dh) / 2);
+    const taps = Math.max(1, Math.min(MAX_SAMPLES_PER_AXIS, Math.round(1 / scale)));
+    const weight = 1 / (255 * taps * taps);
+    const plane = size * size;
+    const columns = sampleOffsets(tile.sx, dw, scale, taps, frameW);
+    const rows = sampleOffsets(tile.sy, dh, scale, taps, frameH);
     target.fill(114 / 255);
     for (let y = 0; y < dh; y++) {
-        const sy = Math.min(frameH - 1, Math.max(0, Math.floor(tile.sy + y / scale)));
         for (let x = 0; x < dw; x++) {
-            const sx = Math.min(frameW - 1, Math.max(0, Math.floor(tile.sx + x / scale)));
-            const src = (sy * frameW + sx) * 3;
+            let r = 0;
+            let g = 0;
+            let b = 0;
+            for (let j = 0; j < taps; j++) {
+                const row = rows[y * taps + j]! * frameW;
+                for (let i = 0; i < taps; i++) {
+                    const src = (row + columns[x * taps + i]!) * 3;
+                    r += rgb[src]!;
+                    g += rgb[src + 1]!;
+                    b += rgb[src + 2]!;
+                }
+            }
             const dst = (y + dy) * size + (x + dx);
-            target[dst] = rgb[src]! / 255;
-            target[size * size + dst] = rgb[src + 1]! / 255;
-            target[2 * size * size + dst] = rgb[src + 2]! / 255;
+            target[dst] = r * weight;
+            target[plane + dst] = g * weight;
+            target[2 * plane + dst] = b * weight;
         }
     }
     return { scale, dx, dy };
+}
+
+function sampleOffsets(start: number, count: number, scale: number, taps: number, limit: number): Int32Array {
+    const out = new Int32Array(count * taps);
+    for (let i = 0; i < count; i++) {
+        for (let t = 0; t < taps; t++) {
+            const at = Math.floor(start + (i + (t + 0.5) / taps) / scale);
+            out[i * taps + t] = Math.min(limit - 1, Math.max(0, at));
+        }
+    }
+    return out;
 }
 
 export function collectYolo5Detections(
@@ -108,38 +136,44 @@ export function collectYolo5Detections(
     }
 }
 
-function iouOf(a: RawDetection, b: RawDetection): number {
+export function iouOf(a: Omit<RawDetection, "score">, b: Omit<RawDetection, "score">): number {
+    const inter = intersection(a, b);
+    const union = a.w * a.h + b.w * b.h - inter;
+    return union > 0 ? inter / union : 0;
+}
+
+function intersection(a: Omit<RawDetection, "score">, b: Omit<RawDetection, "score">): number {
     const left = Math.max(a.x, b.x);
     const top = Math.max(a.y, b.y);
     const right = Math.min(a.x + a.w, b.x + b.w);
     const bottom = Math.min(a.y + a.h, b.y + b.h);
-    const inter = Math.max(0, right - left) * Math.max(0, bottom - top);
-    const union = a.w * a.h + b.w * b.h - inter;
-    return union > 0 ? inter / union : 0;
+    return Math.max(0, right - left) * Math.max(0, bottom - top);
 }
 
 function compareDetections(a: RawDetection, b: RawDetection): number {
     return b.score - a.score || a.x - b.x || a.y - b.y || a.w - b.w || a.h - b.h;
 }
 
+/** Keeps the strongest box of each plate. A fragment cut by a tile edge counts as the same plate. */
 export function suppressOverlaps(detections: readonly RawDetection[], iouThreshold: number): RawDetection[] {
-    const sorted = [...detections].sort(compareDetections);
-    const representatives: RawDetection[] = [];
     const kept: RawDetection[] = [];
-    for (const detection of sorted) {
-        const duplicate = representatives.findIndex((keptBox) => iouOf(keptBox, detection) > iouThreshold);
-        if (duplicate < 0) {
-            representatives.push(detection);
+    for (const detection of [...detections].sort(compareDetections)) {
+        const index = kept.findIndex((box) => isSamePlate(box, detection, iouThreshold));
+        if (index < 0) {
             kept.push({ ...detection });
             continue;
         }
-        const envelope = kept[duplicate]!;
-        const right = Math.max(envelope.x + envelope.w, detection.x + detection.w);
-        const bottom = Math.max(envelope.y + envelope.h, detection.y + detection.h);
-        envelope.x = Math.min(envelope.x, detection.x);
-        envelope.y = Math.min(envelope.y, detection.y);
-        envelope.w = right - envelope.x;
-        envelope.h = bottom - envelope.y;
+        const box = kept[index]!;
+        // A fragment can outscore the whole plate; the reader needs all of it.
+        if (detection.w > box.w * 1.25 && intersection(box, detection) > 0.8 * box.w * box.h) {
+            kept[index] = { ...detection, score: box.score };
+        }
     }
     return kept;
+}
+
+function isSamePlate(a: RawDetection, b: RawDetection, iouThreshold: number): boolean {
+    if (iouOf(a, b) > iouThreshold) return true;
+    const smaller = Math.min(a.w * a.h, b.w * b.h);
+    return smaller > 0 && intersection(a, b) > 0.7 * smaller;
 }

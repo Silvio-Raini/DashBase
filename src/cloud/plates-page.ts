@@ -17,6 +17,8 @@ export interface PlateSummary {
     number: string;
     country: string | null;
     city: string | null;
+    regionName?: string | null;
+    parentRegion?: string | null;
     confidence: number;
     assetCount: number;
     readingCount: number;

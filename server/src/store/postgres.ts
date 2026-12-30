@@ -1,6 +1,7 @@
 import postgres from "postgres";
-import { assignCorrectionMatches } from "../plates/merge.js";
-import { OWNER_PLATE_CONFIDENCE } from "../plates/types.js";
+import { pickRegion, storedDetails } from "../plates/details.js";
+import { correctVehicle, manualRow, planReread } from "../plates/rows.js";
+import type { PlateBoxSample, PlateRegionFields } from "../plates/types.js";
 import { buildSummary } from "../summary.js";
 import type {
     AssetListQuery,
@@ -1133,33 +1134,9 @@ class PostgresStore implements Store {
         await this.sql`
             DELETE FROM plate_readings
             WHERE user_id = ${userId} AND asset_id = ${assetId} AND corrected = false`;
-        const matches = assignCorrectionMatches(corrected, readings);
-        for (let index = 0; index < readings.length; index += 1) {
-            const reading = readings[index]!;
-            const match = matches[index];
-            if (match) {
-                await this.sql`
-                    UPDATE plate_readings SET
-                        auto_number = ${reading.number},
-                        auto_country = ${reading.country},
-                        auto_city = ${reading.city},
-                        auto_confidence = ${reading.confidence},
-                        updated_at = ${at}
-                    WHERE id = ${match.id} AND user_id = ${userId}`;
-                continue;
-            }
-            await this.sql`
-                INSERT INTO plate_readings (
-                    id, user_id, asset_id, number, country, city, confidence,
-                    start_sec, end_sec, box_x, box_y, box_w, box_h,
-                    auto_number, auto_country, auto_city, auto_confidence, corrected, created_at, updated_at
-                ) VALUES (
-                    ${crypto.randomUUID()}, ${userId}, ${assetId}, ${reading.number}, ${reading.country}, ${reading.city},
-                    ${reading.confidence}, ${reading.startSec}, ${reading.endSec}, ${reading.boxX}, ${reading.boxY},
-                    ${reading.boxW}, ${reading.boxH}, ${reading.number}, ${reading.country}, ${reading.city},
-                    ${reading.confidence}, false, ${at}, ${at}
-                )`;
-        }
+        const plan = planReread(userId, assetId, corrected, readings, at);
+        for (const row of plan.updated) await this.updatePlateRow(row);
+        for (const row of plan.inserted) await this.insertPlateRow(row);
         await this.sql`
             UPDATE media_assets SET plates_version = ${version}, updated_at = ${at}
             WHERE id = ${assetId} AND user_id = ${userId}`;
@@ -1170,21 +1147,11 @@ class PostgresStore implements Store {
             SELECT id FROM media_assets
             WHERE id = ${assetId} AND user_id = ${userId} AND deleted_at IS NULL`;
         if (!asset[0]) return null;
-        const id = crypto.randomUUID();
-        await this.sql`
-            INSERT INTO plate_readings (
-                id, user_id, asset_id, number, country, city, confidence,
-                start_sec, end_sec, box_x, box_y, box_w, box_h,
-                auto_number, auto_country, auto_city, auto_confidence, corrected, created_at, updated_at
-            ) VALUES (
-                ${id}, ${userId}, ${assetId}, ${reading.number}, ${reading.country}, ${reading.city},
-                ${OWNER_PLATE_CONFIDENCE}, ${reading.startSec}, ${reading.endSec}, ${reading.boxX}, ${reading.boxY},
-                ${reading.boxW}, ${reading.boxH}, ${reading.number}, ${reading.country}, ${reading.city},
-                ${OWNER_PLATE_CONFIDENCE}, true, ${at}, ${at}
-            )`;
+        const row = manualRow(userId, assetId, reading, at);
+        await this.insertPlateRow(row);
         const rows = await this.sql<Record<string, unknown>[]>`
             SELECT ${this.sql.unsafe(PLATE)} FROM plate_readings r
-            WHERE r.id = ${id} AND r.user_id = ${userId}`;
+            WHERE r.id = ${row.id} AND r.user_id = ${userId}`;
         return rows[0] ? plateOf(rows[0]) : null;
     }
 
@@ -1195,26 +1162,57 @@ class PostgresStore implements Store {
             WHERE r.id = ${readingId} AND r.user_id = ${userId} AND a.deleted_at IS NULL`;
         const row = current[0] ? plateOf(current[0]) : null;
         if (!row) return null;
-        if (patch.corrected === false) {
-            await this.sql`
-                UPDATE plate_readings SET
-                    number = auto_number, country = auto_country, city = auto_city, confidence = auto_confidence,
-                    corrected = false, updated_at = ${at}
-                WHERE id = ${readingId} AND user_id = ${userId}`;
-        } else {
-            await this.sql`
-                UPDATE plate_readings SET
-                    number = ${patch.number ?? row.number},
-                    country = ${patch.country === undefined ? row.country : patch.country},
-                    city = ${patch.city === undefined ? row.city : patch.city},
-                    confidence = ${OWNER_PLATE_CONFIDENCE},
-                    corrected = true,
-                    updated_at = ${at}
-                WHERE id = ${readingId} AND user_id = ${userId}`;
-        }
+        const siblings = await this.listPlateReadings(userId, row.assetId);
+        for (const next of correctVehicle(row, siblings, patch, at)) await this.updatePlateRow(next);
         const updated = await this.sql<Record<string, unknown>[]>`
             SELECT ${this.sql.unsafe(PLATE)} FROM plate_readings r WHERE r.id = ${readingId} AND r.user_id = ${userId}`;
         return updated[0] ? plateOf(updated[0]) : null;
+    }
+
+    private async insertPlateRow(row: PlateReadingRow) {
+        const details = storedDetails(row);
+        await this.sql`
+            INSERT INTO plate_readings (
+                id, user_id, asset_id, number, country, city, confidence,
+                start_sec, end_sec, box_x, box_y, box_w, box_h,
+                auto_number, auto_country, auto_city, auto_confidence, corrected, created_at, updated_at,
+                country_code, region_code, region_name, parent_region, is_active_code,
+                raw_plate, track_id, box_history, auto_region
+            ) VALUES (
+                ${row.id}, ${row.userId}, ${row.assetId}, ${row.number}, ${row.country}, ${row.city},
+                ${row.confidence}, ${row.startSec}, ${row.endSec}, ${row.boxX}, ${row.boxY},
+                ${row.boxW}, ${row.boxH}, ${row.autoNumber}, ${row.autoCountry}, ${row.autoCity},
+                ${row.autoConfidence}, ${row.corrected}, ${row.createdAt}, ${row.updatedAt},
+                ${details.countryCode}, ${details.regionCode}, ${details.regionName}, ${details.parentRegion},
+                ${details.isActiveCode}, ${details.rawPlate}, ${details.trackId},
+                ${this.sql.json(asJson(details.boxHistory))}, ${this.sql.json(asJson(pickRegion(row.autoRegion ?? {})))}
+            )`;
+    }
+
+    private async updatePlateRow(row: PlateReadingRow) {
+        const details = storedDetails(row);
+        await this.sql`
+            UPDATE plate_readings SET
+                number = ${row.number},
+                country = ${row.country},
+                city = ${row.city},
+                confidence = ${row.confidence},
+                auto_number = ${row.autoNumber},
+                auto_country = ${row.autoCountry},
+                auto_city = ${row.autoCity},
+                auto_confidence = ${row.autoConfidence},
+                corrected = ${row.corrected},
+                updated_at = ${row.updatedAt},
+                country_code = ${details.countryCode},
+                region_code = ${details.regionCode},
+                region_name = ${details.regionName},
+                parent_region = ${details.parentRegion},
+                is_active_code = ${details.isActiveCode},
+                raw_plate = ${details.rawPlate},
+                track_id = ${details.trackId},
+                box_history = ${this.sql.json(asJson(details.boxHistory))},
+                auto_region = ${this.sql.json(asJson(pickRegion(row.autoRegion ?? {})))}
+            WHERE id = ${row.id} AND user_id = ${row.userId}`;
     }
 
     async listVideosNeedingPlates(platesVersion: number) {
@@ -1509,6 +1507,15 @@ const PLATE = `
     r.auto_country AS "autoCountry",
     r.auto_city AS "autoCity",
     r.auto_confidence AS "autoConfidence",
+    r.country_code AS "countryCode",
+    r.region_code AS "regionCode",
+    r.region_name AS "regionName",
+    r.parent_region AS "parentRegion",
+    r.is_active_code AS "isActiveCode",
+    r.raw_plate AS "rawPlate",
+    r.track_id AS "trackId",
+    r.box_history AS "boxHistory",
+    r.auto_region AS "autoRegion",
     r.corrected,
     r.created_at AS "createdAt",
     r.updated_at AS "updatedAt"
@@ -1533,6 +1540,15 @@ function plateOf(row: Record<string, unknown>): PlateReadingRow {
         autoCountry: (row.autoCountry as string | null) ?? null,
         autoCity: (row.autoCity as string | null) ?? null,
         autoConfidence: num(row.autoConfidence) ?? 0,
+        countryCode: (row.countryCode as string | null) ?? null,
+        regionCode: (row.regionCode as string | null) ?? null,
+        regionName: (row.regionName as string | null) ?? null,
+        parentRegion: (row.parentRegion as string | null) ?? null,
+        isActiveCode: (row.isActiveCode as boolean | null) ?? null,
+        rawPlate: (row.rawPlate as string | null) ?? null,
+        trackId: (row.trackId as string | null) ?? null,
+        boxHistory: Array.isArray(row.boxHistory) ? (row.boxHistory as PlateBoxSample[]) : [],
+        autoRegion: pickRegion((row.autoRegion as Partial<PlateRegionFields> | null) ?? {}),
         corrected: Boolean(row.corrected),
         createdAt: iso(row.createdAt as Date) ?? "",
         updatedAt: iso(row.updatedAt as Date) ?? "",

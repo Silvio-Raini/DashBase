@@ -157,6 +157,36 @@ test("a share page hover shows the stored reading", async ({ page }) => {
     await expect(page.locator(".plate-callout:not([hidden])")).toContainText("M XY 987");
 });
 
+test("public hover follows the stored box history", async ({ page }) => {
+    await mockPublicPlates(page);
+    const moving = {
+        ...BERLIN,
+        boxHistory: [
+            { t: 0, ...BERLIN.box },
+            { t: 2, ...MUNICH.box },
+        ],
+    };
+    await page.route(`**/api/public/videos/${ASSET_ID}/plates`, (route) =>
+        route.fulfill({ json: { ...PLATES, readings: [moving] } }),
+    );
+    await page.goto(`/en/v/${ASSET_ID}`);
+    await waitForView(page);
+    await waitForVideo(page, ".public-player");
+    await page.locator(".public-player").evaluate(async (video: HTMLVideoElement) => {
+        video.pause();
+        const done = new Promise((resolve) => video.addEventListener("seeked", resolve, { once: true }));
+        video.currentTime = 2.5;
+        await done;
+    });
+    const callout = page.locator(".plate-callout:not([hidden])");
+    const now = await pointOnPlate(page, ".public-player", MUNICH.box);
+    await page.mouse.move(now.x, now.y);
+    await expect(callout).toContainText("B AB 1234");
+    const before = await pointOnPlate(page, ".public-player", BERLIN.box);
+    await page.mouse.move(before.x, before.y);
+    await expect(callout).toHaveCount(0);
+});
+
 test.describe("phone tap", () => {
     test.use({ hasTouch: true, isMobile: true });
 

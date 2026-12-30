@@ -1,3 +1,5 @@
+import { cloudLang } from "./copy.js";
+
 export class ApiError extends Error {
     constructor(
         readonly status: number,
@@ -10,6 +12,8 @@ export class ApiError extends Error {
 export async function api<T>(path: string, init: RequestInit = {}): Promise<T> {
     const headers = new Headers(init.headers);
     if (init.body && !headers.has("content-type")) headers.set("content-type", "application/json");
+    // The server names plate regions in the chosen language.
+    if (path.includes("/plates") && !headers.has("accept-language")) headers.set("accept-language", cloudLang());
     let response: Response;
     try {
         response = await fetch(path, { ...init, headers, credentials: "include" });

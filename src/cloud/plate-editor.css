@@ -335,6 +335,14 @@ body.dashbase-pending .dashbase-plate-editor-host {
     font-size: var(--dc-text-sm);
 }
 
+.dashbase-plate-origin {
+    flex-basis: 100%;
+    margin: 0;
+    min-width: 0;
+    color: var(--fg);
+    overflow-wrap: anywhere;
+}
+
 .dashbase-plate-confidence {
     display: flex;
     flex-wrap: wrap;
