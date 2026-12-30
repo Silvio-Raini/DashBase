@@ -679,6 +679,45 @@ describe("cloud API", () => {
         expect(await bag.store.getAssetById(interior)).toBeNull();
     });
 
+    it.each([
+        ["pending", "approved"],
+        ["approved", "pending"],
+    ] as const)("deleting a %s camera keeps the %s camera of its capture", async (removed, kept) => {
+        resetRateLimits();
+        const bag = await readyDeps();
+        const app = createApp(bag);
+        const cookie = await sessionCookie(app);
+        const { userId, front, rear } = await frontAndRear(bag);
+        const at = bag.now().toISOString();
+        const sibling = "00000000-0000-4000-8000-0000000000c2";
+        await bag.store.insertAsset({
+            id: sibling,
+            userId,
+            filename: "2026_0601_120000_I.MP4",
+            contentType: "video/mp4",
+            byteSize: 8,
+            storageKey: `users/${userId}/assets/${sibling}/2026_0601_120000_I.MP4`,
+            kind: "original",
+            createdAt: at,
+        });
+        await bag.store.updateAsset(front, { reviewStatus: kept }, at);
+        await bag.store.updateAsset(rear, { reviewStatus: removed }, at);
+        await bag.store.updateAsset(sibling, { status: "ready", durationSec: 12, reviewStatus: removed }, at);
+
+        const channels = await app.request(`/api/assets/${rear}/channels`, { headers: origin({ cookie }) });
+        const body = (await channels.json()) as { assets: { id: string }[] };
+        expect(body.assets.map((asset) => asset.id)).toEqual([rear, sibling]);
+
+        const response = await app.request(`/api/assets/${rear}`, {
+            method: "DELETE",
+            headers: origin({ cookie }),
+        });
+        expect(response.status).toBe(200);
+        expect(await bag.store.getAssetById(rear)).toBeNull();
+        expect(await bag.store.getAssetById(sibling)).toBeNull();
+        expect((await bag.store.getAssetById(front))?.reviewStatus).toBe(kept);
+    });
+
     it("joins a camera left pending to the capture's earlier approval", async () => {
         resetRateLimits();
         const bag = await readyDeps();

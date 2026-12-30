@@ -423,7 +423,7 @@ export function registerLibrary(app: Hono, deps: Deps): void {
         const owner = userId(c);
         const asset = await deps.store.getAsset(owner, c.req.param("id"));
         if (!asset) return jsonError(c, 404, "not_found");
-        // One list card represents the whole capture — remove every angle with it.
+        // One list card represents the whole capture on its list — remove every angle of it.
         const group = await channelGroup(deps, asset, true);
         const doomed: AssetRow[] = [];
         const seen = new Set<string>();
@@ -767,8 +767,10 @@ async function streamAsset(c: Context, deps: Deps): Promise<Response> {
 }
 
 /**
- * Original videos of the same multi-camera capture. Siblings that are not
- * ready stay out, except failed ones when `withFailed` asks for them.
+ * Original videos of the same multi-camera capture and review status. A
+ * camera approved on its own and one still pending sit on different lists,
+ * so opening, trimming or deleting one leaves the other alone. Siblings that
+ * are not ready stay out, except failed ones when `withFailed` asks for them.
  */
 async function channelGroup(deps: Deps, asset: AssetRow, withFailed = false): Promise<AssetRow[]> {
     if (asset.kind === "export" && asset.batchId) return approvedClips(deps, asset, asset.batchId);
@@ -776,7 +778,10 @@ async function channelGroup(deps: Deps, asset: AssetRow, withFailed = false): Pr
     const others = (await deps.store.listOriginalVideos(asset.userId)).filter((row) => row.id !== asset.id);
     const group = captureGroups([asset, ...others]).find((capture) => capture.slots.has(asset.id));
     return (group?.members ?? [asset]).filter(
-        (row) => row.id === asset.id || row.status === "ready" || (withFailed && row.status === "failed"),
+        (row) =>
+            row.id === asset.id ||
+            (row.reviewStatus === asset.reviewStatus &&
+                (row.status === "ready" || (withFailed && row.status === "failed"))),
     );
 }
 
@@ -893,11 +898,7 @@ async function approveAsset(c: Context, deps: Deps): Promise<Response> {
     overlay.trimStartSec = full ? 0 : startSec;
     overlay.trimEndSec = full ? null : endSec;
     const now = deps.now().toISOString();
-    const group = await channelGroup(deps, asset);
-    const pending = group.filter(
-        (row) => row.id === asset.id || (row.reviewStatus === "pending" && row.kind === "original"),
-    );
-    for (const member of pending) {
+    for (const member of await channelGroup(deps, asset)) {
         await deps.store.updateAsset(member.id, { reviewStatus: "approved", description, overlay }, now);
     }
     if (Object.hasOwn(body, "keywords"))
