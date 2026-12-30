@@ -1,6 +1,8 @@
 /* Plate list uses the playlist two-column layout; the nav rows are drawn plates. */
-.plates-page .plate-nav-link {
+#dashbase-platform .plates-page .plate-nav-link {
     display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    justify-content: stretch;
     min-height: 52px;
     padding: 8px 10px;
 }
@@ -15,23 +17,52 @@
     margin: 0 4px;
 }
 
-.plate-cover {
+.plates-page .plate-face-city {
+    color: var(--fg);
+}
+
+.plates-page .plate-head {
+    flex-wrap: wrap;
+}
+
+.plates-page .plate-head .playlist-head-copy {
+    flex-basis: 200px;
+}
+
+.plates-page .plate-cover {
+    display: block;
     width: auto;
-    min-width: 176px;
-    padding: 12px;
+    max-width: 100%;
+    overflow: visible;
+    aspect-ratio: auto;
     background: transparent;
 }
 
-.plate-cover .plate-face-meta {
+.plates-page .plate-cover .plate-face {
+    gap: 10px;
+    width: 300px;
+    max-width: 100%;
+}
+
+.plates-page .plate-cover svg {
+    width: 100%;
+    height: 100%;
+    stroke-width: 1;
+}
+
+.plates-page .plate-cover .plate-face-meta {
     justify-content: center;
+    font-size: var(--dc-text-md);
+    text-align: center;
 }
 
 #dashbase-platform .plate-name {
     font-variant-numeric: tabular-nums;
+    overflow-wrap: anywhere;
 }
 
 @media (pointer: coarse) {
-    .plates-page .plate-nav-link,
+    #dashbase-platform .plates-page .plate-nav-link,
     .plates-page .plate-search,
     .plates-page .playlist-back {
         min-height: 44px;
@@ -47,17 +78,58 @@
     .plates-page .playlist-back {
         min-height: 44px;
     }
-}
 
-@media (max-width: 800px) {
-    .plates-page .plate-cover {
-        width: 96px;
-        min-width: 0;
-        padding: 4px;
+    #dashbase-platform .plates-page .plate-nav-link {
+        padding: 10px 4px;
     }
 
-    .plates-page .plate-face--detail .plate-badge {
-        min-height: 36px;
-        font-size: var(--dc-text-sm);
+    .plates-page .plate-head {
+        display: flex;
+        flex-direction: column;
+        gap: 16px;
+        align-items: flex-start;
+    }
+
+    .plates-page .plate-head .playlist-head-copy {
+        display: grid;
+        flex: none;
+        gap: 4px;
+        width: 100%;
+    }
+
+    .plates-page .plate-cover {
+        align-self: flex-start;
+    }
+
+    .plates-page .plate-cover .plate-face {
+        justify-items: start;
+        width: 260px;
+    }
+
+    .plates-page .plate-cover .plate-badge {
+        --plate-width: 260px;
+    }
+
+    .plates-page .plate-cover .plate-face-meta {
+        justify-content: flex-start;
+        text-align: left;
+    }
+}
+
+/* A phone-wide row has room for the place beside the plate. */
+@media (min-width: 360px) and (max-width: 800px) {
+    .plates-page .plate-face--list {
+        grid-template-columns: 176px minmax(0, 1fr);
+        gap: 12px;
+        align-items: center;
+    }
+
+    .plates-page .plate-face--list .plate-badge {
+        --plate-width: 176px;
+    }
+
+    .plates-page .plate-face--list .plate-face-meta {
+        flex-direction: column;
+        font-size: var(--dc-text-md);
     }
 }

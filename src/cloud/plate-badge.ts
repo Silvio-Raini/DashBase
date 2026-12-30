@@ -1,29 +1,21 @@
 import { cloudLang, ct } from "./copy.js";
 import { el } from "./elements.js";
+import { type PlateInput, plateDesign, plateDesignCountry, plateScreenScale } from "./plate-design.js";
+import { drawPlate } from "./plate-drawing.js";
 
-export interface PlateFace {
-    number: string;
-    country: string | null;
+export interface PlateFace extends PlateInput {
     city: string | null;
 }
-
-const BAND: Record<string, string> = {
-    DE: "D",
-    AT: "A",
-    CH: "CH",
-    FR: "F",
-    ES: "E",
-    GB: "UK",
-};
 
 /** Draws the plate in the issuing country's design, with flag, country and city. */
 export function plateBadge(plate: PlateFace, size: "list" | "detail" = "list"): HTMLElement {
     const wrap = el("div", `plate-face plate-face--${size}`);
-    const badge = el("div", `plate-badge plate-badge--${plateStyle(plate.country)}`);
+    const design = plateDesign(plate);
+    const badge = el("div", `plate-badge plate-badge--${plateDesignCountry(plate)?.toLowerCase() ?? "plain"}`);
     badge.setAttribute("aria-hidden", "true");
-    const band = el("span", "plate-badge-band");
-    band.append(el("span", "plate-badge-stars"), el("span", "plate-badge-code", BAND[plate.country ?? ""] ?? ""));
-    badge.append(band, el("span", "plate-badge-number", plate.number));
+    badge.style.setProperty("--plate-scale", plateScreenScale(design).toFixed(3));
+    badge.style.setProperty("--plate-aspect", `${design.width} / ${design.height}`);
+    badge.append(drawPlate(design, plate));
     wrap.append(badge, plateMeta(plate));
     return wrap;
 }
@@ -56,18 +48,4 @@ function plateMeta(plate: PlateFace): HTMLElement {
     meta.append(country);
     if (plate.city) meta.append(el("span", "plate-face-city", plate.city));
     return meta;
-}
-
-function plateStyle(country: string | null): string {
-    switch (country) {
-        case "DE":
-        case "AT":
-        case "CH":
-        case "FR":
-        case "ES":
-        case "GB":
-            return country.toLowerCase();
-        default:
-            return "plain";
-    }
 }

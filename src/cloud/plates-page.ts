@@ -17,6 +17,7 @@ export interface PlateSummary {
     number: string;
     country: string | null;
     city: string | null;
+    regionCode?: string | null;
     regionName?: string | null;
     parentRegion?: string | null;
     confidence: number;
@@ -136,7 +137,7 @@ function plateNav(
         link.dataset.focusKey = `plate:${item.key}`;
         if (item.key === active?.key) link.setAttribute("aria-current", "page");
         link.setAttribute("aria-label", plateAccessibleName(item));
-        link.append(plateBadge(item));
+        link.append(plateBadge(faceOf(item)));
         const row = el("li", "");
         row.append(link);
         list.append(row);
@@ -148,8 +149,12 @@ function plateNav(
     return nav;
 }
 
+function faceOf(plate: PlateSummary): PlateSummary {
+    return plate.city || !plate.regionName ? plate : { ...plate, city: plate.regionName };
+}
+
 function plateAccessibleName(plate: PlateSummary): string {
-    return [plate.number, plateCountryName(plate.country), plate.city].filter(Boolean).join(", ");
+    return [plate.number, plateCountryName(plate.country), faceOf(plate).city].filter(Boolean).join(", ");
 }
 
 function backLink(): HTMLElement {
@@ -196,7 +201,7 @@ function plateHead(plate: PlateSummary, assets: Asset[]): HTMLElement {
     const copy = el("div", "playlist-head-copy");
     copy.append(el("p", "playlist-kind", ct("plateKind")), name, text("p", facts.join(" · ")));
     const cover = el("div", "playlist-cover plate-cover");
-    cover.append(plateBadge(plate, "detail"));
+    cover.append(plateBadge(faceOf(plate), "detail"));
     head.append(cover, copy);
     return head;
 }
