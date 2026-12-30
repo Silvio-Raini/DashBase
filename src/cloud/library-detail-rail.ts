@@ -3,6 +3,8 @@ import { saveCloudPosterAsset } from "../ui/cloud-poster.js";
 import { setDrawerOpen, syncDrawerA11y } from "../ui/mobile-drawer.js";
 import { notify } from "../ui/notifications.js";
 import { api } from "./api.js";
+import { formatDuration } from "./asset-display.js";
+import { confirmCloudDelete, recordingSubject } from "./confirm-delete.js";
 import { channelLabel, ct, formatBytes } from "./copy.js";
 import { appUrl, navigate } from "./navigation.js";
 import {
@@ -322,6 +324,19 @@ export async function showLibraryDetailRail(assetId: string): Promise<void> {
         clear.className = "dc-btn dc-btn--secondary";
         clear.textContent = ct("clearTrim");
         clear.addEventListener("click", () => {
+            const subject = recordingSubject(asset);
+            void confirmCloudDelete({
+                title: ct("clearTrimTitle"),
+                subject: subject.subject,
+                detail: `${formatDuration(trimStart)}–${formatDuration(trimEnd)}`,
+                body: ct("clearTrimBody"),
+                confirmLabel: ct("clearTrim"),
+                opener: clear,
+            }).then((isConfirmed) => {
+                if (isConfirmed && currentId === assetId) clearTrim();
+            });
+        });
+        const clearTrim = (): void => {
             clear.disabled = true;
             void api(`/api/assets/${assetId}/trim`, { method: "POST", body: JSON.stringify({ clear: true }) })
                 .then(() => {
@@ -336,7 +351,7 @@ export async function showLibraryDetailRail(assetId: string): Promise<void> {
                     status.hidden = false;
                     status.textContent = ct("error");
                 });
-        });
+        };
         secondary.append(clear);
     }
     const preview = document.createElement("button");

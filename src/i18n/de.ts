@@ -1161,4 +1161,15 @@ export const deDict = {
     "account.error.passkeyFailed": "Der Passkey hat nicht funktioniert. Versuch es noch einmal oder nutze dein Passwort.",
     "account.error.unreachable": "Der Server ist nicht erreichbar. Versuch es gleich noch einmal.",
     "account.error.unknown": "Das hat nicht geklappt. Versuch es noch einmal.",
+
+    // Confirmation before deleting (src/ui/confirm-delete-modal.ts).
+    "confirmDelete.cancel": "Abbrechen",
+    "confirmDelete.marker.title": "Marker löschen?",
+    "confirmDelete.marker.body": "Dieser Marker wird von der Zeitleiste entfernt. Das lässt sich nicht rückgängig machen.",
+    "confirmDelete.notifications.title": "{n, plural, one {# Benachrichtigung} other {# Benachrichtigungen}} löschen?",
+    "confirmDelete.notifications.body": "Alle Benachrichtigungen in dieser Liste werden entfernt.",
+    "confirmDelete.cache.title": "Gespeicherte Aufnahmeinfos löschen?",
+    "confirmDelete.cache.confirm": "Löschen",
+    "confirmDelete.passkey.title": "Passkey entfernen?",
+    "confirmDelete.passkey.body": "Mit diesem Passkey kannst du dich danach nicht mehr anmelden. Dein Passwort funktioniert weiter.",
 } satisfies Record<I18nKey, string>;

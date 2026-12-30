@@ -204,7 +204,10 @@ export function notify(input: NotifyInput): void {
  * app.ts after the DOM is parsed. Renders any notifications that arrived
  * before init (unlikely, but harmless).
  */
-export function initNotifications(): void {
+export function initNotifications(
+    /** Asks before the drawer is emptied. Injected because the dialog manager imports this module. */
+    confirmClear?: (count: number, opener: HTMLElement | null) => Promise<boolean>,
+): void {
     bellBtn = document.getElementById("notif-bell") as HTMLButtonElement | null;
     bellDot = document.getElementById("notif-bell-dot") as HTMLSpanElement | null;
     drawerEl = document.getElementById("notif-drawer");
@@ -236,7 +239,23 @@ export function initNotifications(): void {
         },
     });
 
-    document.getElementById("notif-drawer-clear")?.addEventListener("click", clearAll);
+    const clearBtn = document.getElementById("notif-drawer-clear");
+    clearBtn?.addEventListener("click", () => {
+        if (!confirmClear) {
+            clearAll();
+            return;
+        }
+        const address = location.href;
+        void confirmClear(notifications.length, bellBtn).then((isConfirmed) => {
+            if (isConfirmed) {
+                clearAll();
+            } else if (location.href === address && notifications.length > 0) {
+                // Opening the dialog closed the drawer; bring it back.
+                openDrawer();
+                clearBtn.focus({ preventScroll: true });
+            }
+        });
+    });
 
     // Catch up if anything fired before init.
     if (notifications.length > 0) {

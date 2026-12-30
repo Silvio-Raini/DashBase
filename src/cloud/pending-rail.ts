@@ -1,6 +1,7 @@
 import { syncEmptyState } from "../ui/empty-state.js";
 import { syncDrawerA11y } from "../ui/mobile-drawer.js";
 import { ApiError, api } from "./api.js";
+import { confirmDeleteRecording } from "./confirm-delete.js";
 import { ct, formatBytes } from "./copy.js";
 import { appHref, NAVIGATE_EVENT, navigate } from "./navigation.js";
 import { failedStepsLabel, PROCESSING_SETTLED_EVENT, PROCESSING_STARTED_EVENT } from "./processing-steps.js";
@@ -198,7 +199,9 @@ function row(asset: PendingAsset): HTMLLIElement {
     actions.append(
         iconButton(ct("description"), () => openDescribe(asset.id)),
         iconButton(ct("remove"), (button) => {
-            void removeAsset(asset.id, button);
+            void confirmDeleteRecording(asset, button).then((isConfirmed) => {
+                if (isConfirmed) void removeAsset(asset.id, button);
+            });
         }),
     );
     item.append(open, actions);

@@ -14,6 +14,7 @@ import {
     formatDistanceKm,
     formatGigabytes,
 } from "./copy.js";
+import { confirmCloudDelete, confirmDeleteRecording } from "./confirm-delete.js";
 import { button, buttonLink, el, ICONS, iconAction, lucide, text } from "./elements.js";
 import { closeRouteMap, openRouteMap } from "./route-map.js";
 import {
@@ -553,7 +554,12 @@ function writeCollapsedGroup(key: string, collapsed: boolean): void {
 }
 
 /** With `onRemove` the last action takes the card out of its list instead of deleting the recording. */
-function mediaCard(asset: Asset, view: "grid" | "list", onRemove?: () => void, viewOnly = false): HTMLElement {
+function mediaCard(
+    asset: Asset,
+    view: "grid" | "list",
+    onRemove?: (opener: HTMLElement) => void,
+    viewOnly = false,
+): HTMLElement {
     const card = el("article", view === "list" ? "media-card media-card--list" : "media-card");
     const thumb = el("div", "media-thumb");
     if (asset.hasPoster) {
@@ -612,12 +618,15 @@ function mediaCard(asset: Asset, view: "grid" | "list", onRemove?: () => void, v
         actions.append(
             onRemove
                 ? iconAction(ct("removeFromPlaylist"), ICONS.close, onRemove)
-                : iconAction(ct("remove"), ICONS.trash, () => {
-                      card.remove();
-                      void api(`/api/assets/${asset.id}`, { method: "DELETE" }).then(
-                          () => render(),
-                          () => render(),
-                      );
+                : iconAction(ct("remove"), ICONS.trash, (opener) => {
+                      void confirmDeleteRecording(asset, opener).then((isConfirmed) => {
+                          if (!isConfirmed) return;
+                          card.remove();
+                          void api(`/api/assets/${asset.id}`, { method: "DELETE" }).then(
+                              () => render(),
+                              () => render(),
+                          );
+                      });
                   }),
         );
     }
@@ -636,6 +645,8 @@ function mediaCard(asset: Asset, view: "grid" | "list", onRemove?: () => void, v
         });
         thumb.addEventListener("keydown", (event) => {
             if (event.key !== "Enter" && event.key !== " ") return;
+            // Keys on an action button belong to that button.
+            if (event.target !== thumb) return;
             event.preventDefault();
             open();
         });
@@ -725,10 +736,19 @@ function fillAccountSettings(host: HTMLElement): void {
                     row.append(text("span", session.userAgent || session.id));
                     if (!session.current) {
                         row.append(
-                            button(ct("revoke"), () => {
-                                void api(`/api/me/sessions/${session.id}`, { method: "DELETE" }).then(() =>
-                                    fillAccountSettings(host),
-                                );
+                            button(ct("revoke"), (opener) => {
+                                void confirmCloudDelete({
+                                    title: ct("revokeSessionTitle"),
+                                    subject: session.userAgent || session.id,
+                                    body: ct("revokeSessionBody"),
+                                    confirmLabel: ct("revoke"),
+                                    opener,
+                                }).then((isConfirmed) => {
+                                    if (!isConfirmed) return;
+                                    void api(`/api/me/sessions/${session.id}`, { method: "DELETE" }).then(() =>
+                                        fillAccountSettings(host),
+                                    );
+                                });
                             }),
                         );
                     }

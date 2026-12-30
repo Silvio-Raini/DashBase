@@ -11,6 +11,7 @@ import { t } from "../i18n/index.js";
 import { wallToContentSec } from "../trips.js";
 import { deleteMarker, markersForTrip, updateMarkerText } from "./annotations.js";
 import { formatTime } from "./format.js";
+import { confirmDeleteMarker } from "./confirm-delete-modal.js";
 import { activateModal, deactivateModal, wireBackdropDismiss } from "./modal-helper.js";
 import { seekTripTime } from "./player.js";
 import { activeTrip } from "./state.js";
@@ -137,12 +138,15 @@ function buildRow(id: string, text: string, contentSec: number): HTMLElement {
     remove.setAttribute("aria-label", removeLabel);
     remove.title = removeLabel;
     remove.addEventListener("click", () => {
-        deleteMarker(id);
-        onChanged?.();
-        render();
-        // The row that held focus is gone - land it somewhere predictable
-        // instead of on <body>, where Escape/Tab lose the modal.
-        firstFocusable()?.focus();
+        void confirmDeleteMarker(textInput.value, remove, formatTime(contentSec)).then((isConfirmed) => {
+            if (!isConfirmed) return;
+            deleteMarker(id);
+            onChanged?.();
+            render();
+            // The row that held focus is gone - land it somewhere predictable
+            // instead of on <body>, where Escape/Tab lose the modal.
+            firstFocusable()?.focus();
+        });
     });
     row.appendChild(remove);
 

@@ -312,6 +312,13 @@ export async function presetLocalStorage(
     );
 }
 
+/** Accepts the open delete confirmation and waits until it is gone. */
+export async function acceptDelete(page: Page): Promise<void> {
+    const dialog = page.locator("#confirm-delete");
+    await dialog.locator(".confirm-delete-confirm").click();
+    await expect(dialog).toHaveCount(0);
+}
+
 /**
  * Opens the local editor, which only the e2e build has. Defaults to /en/ so copy
  * assertions are stable.

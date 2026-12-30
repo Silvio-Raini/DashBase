@@ -1174,4 +1174,15 @@ export const koDict = {
     "account.error.passkeyFailed": "패스키가 작동하지 않았습니다. 다시 시도하거나 비밀번호를 사용하세요.",
     "account.error.unreachable": "서버에 연결할 수 없습니다. 잠시 후 다시 시도하세요.",
     "account.error.unknown": "문제가 발생했습니다. 다시 시도하세요.",
+
+    // Confirmation before deleting (src/ui/confirm-delete-modal.ts).
+    "confirmDelete.cancel": "취소",
+    "confirmDelete.marker.title": "마커를 삭제할까요?",
+    "confirmDelete.marker.body": "이 마커가 타임라인에서 삭제돼요. 되돌릴 수 없어요.",
+    "confirmDelete.notifications.title": "알림 {n}개를 지울까요?",
+    "confirmDelete.notifications.body": "이 목록의 모든 알림이 삭제돼요.",
+    "confirmDelete.cache.title": "저장된 녹화 정보를 지울까요?",
+    "confirmDelete.cache.confirm": "지우기",
+    "confirmDelete.passkey.title": "패스키를 삭제할까요?",
+    "confirmDelete.passkey.body": "이 패스키로는 더 이상 로그인할 수 없어요. 비밀번호는 계속 사용할 수 있어요.",
 } satisfies Record<I18nKey, string>;
