@@ -1,0 +1,68 @@
+.dashbase-plate-editor {
+    display: grid;
+    gap: var(--dc-space-2);
+}
+
+.dashbase-plate-editor-hint,
+.dashbase-plate-editor-empty,
+.dashbase-plate-editor-status {
+    margin: 0;
+    color: var(--fg-mute);
+    font-size: var(--dc-text-sm);
+    line-height: 1.4;
+}
+
+.dashbase-plate-editor-status {
+    color: var(--fg-dim);
+}
+
+.dashbase-plate-card {
+    display: grid;
+    gap: var(--dc-space-2);
+    padding: var(--dc-space-2);
+    border: 1px solid var(--border);
+    border-radius: var(--dc-radius-sm);
+    background: color-mix(in srgb, var(--bg) 70%, var(--bg-elev-2));
+}
+
+.dashbase-plate-card-head {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: var(--dc-space-2);
+}
+
+.dashbase-plate-card-title {
+    margin: 0;
+    font-weight: 700;
+    overflow-wrap: anywhere;
+}
+
+.dashbase-plate-card-flag {
+    color: var(--fg-mute);
+    font-size: var(--dc-text-xs);
+    text-transform: uppercase;
+    letter-spacing: var(--dc-tracking-caps);
+}
+
+.dashbase-plate-card-grid {
+    display: grid;
+    gap: var(--dc-space-2);
+}
+
+.dashbase-plate-editor .dc-btn {
+    min-height: 40px;
+    width: 100%;
+}
+
+@media (pointer: coarse) {
+    .dashbase-library-detail-rail .dashbase-plate-editor input:not([type="checkbox"]),
+    .dashbase-plate-editor-host .dashbase-plate-editor input:not([type="checkbox"]),
+    .dashbase-plate-editor .dc-btn {
+        min-height: 44px;
+    }
+}
+
+body.dashbase-pending .dashbase-plate-editor-host {
+    padding: 0 var(--dc-space-3) var(--dc-space-3);
+}

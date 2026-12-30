@@ -1162,6 +1162,29 @@ class PostgresStore implements Store {
             WHERE id = ${assetId} AND user_id = ${userId}`;
     }
 
+    async insertManualPlateReading(userId: string, assetId: string, reading: AutomaticPlateReading, at: string) {
+        const asset = await this.sql<{ id: string }[]>`
+            SELECT id FROM media_assets
+            WHERE id = ${assetId} AND user_id = ${userId} AND deleted_at IS NULL`;
+        if (!asset[0]) return null;
+        const id = crypto.randomUUID();
+        await this.sql`
+            INSERT INTO plate_readings (
+                id, user_id, asset_id, number, country, city, confidence,
+                start_sec, end_sec, box_x, box_y, box_w, box_h,
+                auto_number, auto_country, auto_city, auto_confidence, corrected, created_at, updated_at
+            ) VALUES (
+                ${id}, ${userId}, ${assetId}, ${reading.number}, ${reading.country}, ${reading.city},
+                ${reading.confidence}, ${reading.startSec}, ${reading.endSec}, ${reading.boxX}, ${reading.boxY},
+                ${reading.boxW}, ${reading.boxH}, ${reading.number}, ${reading.country}, ${reading.city},
+                ${reading.confidence}, true, ${at}, ${at}
+            )`;
+        const rows = await this.sql<Record<string, unknown>[]>`
+            SELECT ${this.sql.unsafe(PLATE)} FROM plate_readings r
+            WHERE r.id = ${id} AND r.user_id = ${userId}`;
+        return rows[0] ? plateOf(rows[0]) : null;
+    }
+
     async correctPlateReading(userId: string, readingId: string, patch: PlateCorrection, at: string) {
         const current = await this.sql<Record<string, unknown>[]>`
             SELECT ${this.sql.unsafe(PLATE)} FROM plate_readings r

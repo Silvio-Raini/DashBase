@@ -66,6 +66,12 @@ export function presentReading(row: PlateReadingRow) {
         endSec: row.endSec,
         box: { x: row.boxX, y: row.boxY, w: row.boxW, h: row.boxH },
         corrected: row.corrected,
+        restorable:
+            row.corrected &&
+            (row.number !== row.autoNumber ||
+                row.country !== row.autoCountry ||
+                row.city !== row.autoCity ||
+                row.confidence !== row.autoConfidence),
     };
 }
 

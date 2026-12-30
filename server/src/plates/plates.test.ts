@@ -368,6 +368,93 @@ describe("plate storage and owner API", () => {
         expect(after.find((row) => !row.corrected)).toMatchObject({ number: "M XY 987", corrected: false });
     });
 
+    it("adds a missing reading by hand and keeps it after a re-read", async () => {
+        let next: AutomaticPlateReading[] = [];
+        const reader: PlateReader = { readOriginal: async () => next };
+        const bag = deps(reader);
+        const app = createApp(bag);
+        const cookie = await sessionCookie(app);
+        const assetId = await readyVideo(bag, cookie, app);
+        const owner = (await bag.store.findOperator())!.id;
+        const created = await app.request(`/api/assets/${assetId}/plates`, {
+            method: "POST",
+            headers: origin({ cookie }),
+            body: JSON.stringify({
+                number: "B XY 4242",
+                country: "de",
+                city: "Berlin",
+                confidence: 1,
+                startSec: 0.4,
+                endSec: 1.6,
+                box: { x: 210, y: 225, w: 230, h: 60 },
+            }),
+        });
+        expect(created.status).toBe(200);
+        const createdBody = (await created.json()) as {
+            reading: { number: string; country: string; corrected: boolean };
+        };
+        expect(createdBody.reading).toMatchObject({ number: "B XY 4242", country: "DE", corrected: true });
+        const anonymous = await app.request(`/api/assets/${assetId}/plates`, {
+            method: "POST",
+            headers: origin(),
+            body: JSON.stringify({ number: "B XY 4242" }),
+        });
+        expect(anonymous.status).toBe(401);
+        next = [{ ...SAMPLE, number: "B XY 4242", city: "Berlin" }];
+        await bag.store.enqueueJob({
+            id: "abababab-abab-4aba-8aba-abababababab",
+            userId: owner,
+            assetId,
+            kind: "plates",
+            status: "queued",
+            attempts: 0,
+            maxAttempts: 3,
+            runAfter: "2026-06-01T12:00:00.000Z",
+            lockedAt: null,
+            lockedBy: null,
+            lastError: null,
+        });
+        await runDueJobs(bag, 1);
+        const after = await bag.store.listPlateReadings(owner, assetId);
+        expect(after).toHaveLength(1);
+        expect(after[0]).toMatchObject({ number: "B XY 4242", city: "Berlin", corrected: true });
+    });
+
+    it("corrects two plates in one video separately", async () => {
+        const reader: PlateReader = { readOriginal: async () => [SAMPLE, SAMPLE_SECOND] };
+        const bag = deps(reader);
+        const app = createApp(bag);
+        const cookie = await sessionCookie(app);
+        const assetId = await readyVideo(bag, cookie, app);
+        const owner = (await bag.store.findOperator())!.id;
+        await bag.store.replaceAutomaticPlateReadings(
+            owner,
+            assetId,
+            [SAMPLE, SAMPLE_SECOND],
+            1,
+            "2026-06-01T12:00:00.000Z",
+        );
+        const stored = await bag.store.listPlateReadings(owner, assetId);
+        const berlin = stored.find((row) => row.number === "B AB 1234");
+        const munich = stored.find((row) => row.number === "M XY 987");
+        expect(berlin && munich).toBeTruthy();
+        const first = await app.request(`/api/assets/${assetId}/plates/${berlin!.id}`, {
+            method: "PATCH",
+            headers: origin({ cookie }),
+            body: JSON.stringify({ number: "B XY 1111", city: "Berlin", country: "DE", confidence: 1 }),
+        });
+        const second = await app.request(`/api/assets/${assetId}/plates/${munich!.id}`, {
+            method: "PATCH",
+            headers: origin({ cookie }),
+            body: JSON.stringify({ number: "M ZZ 222", city: "München", country: "DE", confidence: 0.8 }),
+        });
+        expect(first.status).toBe(200);
+        expect(second.status).toBe(200);
+        const after = await bag.store.listPlateReadings(owner, assetId);
+        expect(after.map((row) => row.number).sort()).toEqual(["B XY 1111", "M ZZ 222"]);
+        expect(after.every((row) => row.corrected)).toBe(true);
+    });
+
     it("stores a plate read failure without the plate text", async () => {
         const reader: PlateReader = {
             readOriginal: async () => {
