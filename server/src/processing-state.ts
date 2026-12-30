@@ -13,6 +13,8 @@ import {
 
 export const INGEST_JOB = "ingest";
 export const GPS_JOB = "gps";
+/** Reads coordinates burned into the picture when the file has no GPS. Part of the GPS step. */
+export const OVERLAY_GPS_JOB = "overlay-gps";
 
 /** How long an announced upload queue holds a capture without a sign of life. */
 export const UPLOAD_BATCH_LEASE_MS = 10 * 60 * 1000;
@@ -24,6 +26,7 @@ const MAX_EXPECTED_FILES = 5000;
 
 const JOB_STEPS: Record<string, ProcessingStep> = {
     [GPS_JOB]: "gps",
+    [OVERLAY_GPS_JOB]: "gps",
     playback: "playback",
     plates: "plates",
     distance: "distance",
@@ -209,13 +212,18 @@ function latestJob(jobs: JobRow[], kind: string): JobRow | undefined {
  */
 function repairedSteps(asset: AssetRow, jobs: JobRow[]): ProcessingSteps {
     const steps: ProcessingSteps = { ...initialSteps(), ...asset.processingSteps };
-    for (const [kind, step] of Object.entries(JOB_STEPS)) {
+    for (const step of new Set(Object.values(JOB_STEPS))) {
         if (isSettled(steps[step])) continue;
-        const job = latestJob(jobs, kind);
+        const job = jobs.filter((item) => JOB_STEPS[item.kind] === step).at(-1);
         if (job?.status === "succeeded") steps[step] = "done";
-        else if (job?.status === "failed") steps[step] = "failed";
+        else if (job?.status === "failed") steps[step] = failedState(job.kind);
     }
     return steps;
+}
+
+/** A failed overlay read leaves the recording without GPS, as if it had none. */
+export function failedState(kind: string): ProcessingStepState {
+    return kind === OVERLAY_GPS_JOB ? "skipped" : "failed";
 }
 
 /**

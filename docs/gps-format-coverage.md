@@ -7,6 +7,9 @@ implementations and unsupported formats are distinguished below. The evidence
 applies to the tested recording, not every model or firmware from that brand.
 A no-fix sample verifies rejection of missing GPS, not a route or measured speed.
 Video playback and GPS extraction are separate capabilities.
+For cloud recordings without GPS data, the server also tries to read
+coordinates burned into the picture; see item 7 of the
+[request path](dashbase-architecture.md#request-path).
 
 For an unlisted camera, open a
 [camera-support issue](https://github.com/Silvio-Raini/dashbase/issues/new?template=camera_support.md)

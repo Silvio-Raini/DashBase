@@ -708,6 +708,35 @@ export function createMemoryStore(): Store {
                     (distances.get(row.id)?.version ?? 0) < version,
             );
         },
+        async listVideosNeedingOverlayGps(jobKind, version) {
+            const examined = new Set(
+                jobs
+                    .filter(
+                        (job) =>
+                            job.kind === jobKind &&
+                            typeof job.payload === "object" &&
+                            job.payload !== null &&
+                            "version" in job.payload &&
+                            Number(job.payload.version) >= version,
+                    )
+                    .map((job) => job.assetId),
+            );
+            const needs = assets.filter(
+                (row) =>
+                    !row.deletedAt &&
+                    row.status === "ready" &&
+                    row.contentType.startsWith("video/") &&
+                    (row.kind === "original" || row.kind === "export") &&
+                    !row.hasGps &&
+                    (row.durationSec ?? 0) > 0 &&
+                    tracks.get(row.id)?.length === 0 &&
+                    !examined.has(row.id),
+            );
+            return [
+                ...needs.filter((row) => row.kind === "original"),
+                ...needs.filter((row) => row.kind !== "original"),
+            ];
+        },
         async listVideosWithoutPlayback(jobKind) {
             return assets.filter(
                 (row) =>
@@ -827,7 +856,8 @@ export function createMemoryStore(): Store {
             return true;
         },
         async claimJob(workerId, now) {
-            const order = (item: JobRow): number => ["playback", "plates", "distance"].indexOf(item.kind);
+            const order = (item: JobRow): number =>
+                ({ "overlay-gps": 0, playback: 0, plates: 1, distance: 2 })[item.kind] ?? -1;
             const rank = (item: JobRow): { tier: number; since: string } => {
                 if (order(item) < 0) return { tier: 0, since: "" };
                 const asset = assets.find((candidate) => candidate.id === item.assetId);

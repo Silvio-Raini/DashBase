@@ -1034,8 +1034,8 @@ class PostgresStore implements Store {
                 LEFT JOIN media_assets a ON a.id = j.asset_id AND a.status = 'processing'
                 WHERE j.status = 'queued' AND j.run_after <= ${now}
                 ORDER BY
-                    CASE WHEN j.kind NOT IN ('plates', 'playback', 'distance') THEN 0 WHEN a.id IS NOT NULL THEN 1 ELSE 2 END,
-                    CASE WHEN j.kind IN ('plates', 'playback', 'distance') THEN a.created_at END,
+                    CASE WHEN j.kind NOT IN ('plates', 'playback', 'distance', 'overlay-gps') THEN 0 WHEN a.id IS NOT NULL THEN 1 ELSE 2 END,
+                    CASE WHEN j.kind IN ('plates', 'playback', 'distance', 'overlay-gps') THEN a.created_at END,
                     CASE j.kind WHEN 'distance' THEN 2 WHEN 'plates' THEN 1 ELSE 0 END,
                     j.run_after
                 FOR UPDATE OF j SKIP LOCKED
@@ -1414,6 +1414,21 @@ class PostgresStore implements Store {
                 OR (a.kind IN ('original', 'export') AND EXISTS (
                     SELECT 1 FROM gps_tracks g WHERE g.asset_id = a.id AND g.telemetry_version < ${telemetryVersion}
                 ))
+            )
+            ORDER BY (a.kind = 'original') DESC, a.created_at`;
+        return rows.map(assetOf);
+    }
+
+    async listVideosNeedingOverlayGps(jobKind: string, version: number) {
+        const rows = await this.sql<Record<string, unknown>[]>`
+            SELECT ${this.sql.unsafe(ASSET)} FROM media_assets a
+            WHERE a.deleted_at IS NULL AND a.status = 'ready' AND a.content_type LIKE 'video/%'
+            AND a.kind IN ('original', 'export') AND NOT a.has_gps AND a.duration_sec > 0
+            AND EXISTS (SELECT 1 FROM gps_tracks g WHERE g.asset_id = a.id AND g.point_count = 0)
+            AND NOT EXISTS (
+                SELECT 1 FROM processing_jobs j
+                WHERE j.asset_id = a.id AND j.kind = ${jobKind}
+                AND COALESCE((j.payload->>'version')::int, 0) >= ${version}
             )
             ORDER BY (a.kind = 'original') DESC, a.created_at`;
         return rows.map(assetOf);

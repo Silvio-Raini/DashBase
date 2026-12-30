@@ -218,6 +218,8 @@ describe("processing before review", () => {
         expect(await h.pending()).toEqual([]);
 
         await runDueJobs(h.deps, 1);
+        expect(states((await h.processing())[0]).gps, "the overlay is still to be read").toBe("waiting");
+        await runDueJobs(h.deps, 1);
         expect(states((await h.processing())[0]).gps, "no GPS counts as finished").toBe("skipped");
         expect(await h.pending()).toEqual([]);
         expect(await h.deps.store.listNotifications(h.owner)).toEqual([]);
@@ -254,7 +256,7 @@ describe("processing before review", () => {
             throw new Error("boom");
         });
         const id = await h.upload("clip.mp4", await clip());
-        await runDueJobs(h.deps, 3);
+        await runDueJobs(h.deps, 4);
         expect(states((await h.processing())[0]).plates).toBe("retrying");
         expect(await h.pending()).toEqual([]);
         await h.drain();
@@ -344,7 +346,7 @@ describe("processing before review", () => {
         const rear = await h.upload(REAR, await clip(1));
         const front = await h.upload(FRONT, await clip(2));
         const other = await h.upload("other.mp4", await clip(3));
-        await runDueJobs(h.deps, 8);
+        await runDueJobs(h.deps, 9);
         expect(await h.status(rear)).toBe("processing");
         const views = await h.processing();
         expect(views.find((view) => view.id === rear)?.waitingFor).toBe("cameras");
@@ -353,7 +355,7 @@ describe("processing before review", () => {
         const plates = (await (await h.call("GET", "/api/plates")).json()) as { plates: unknown[] };
         expect(plates.plates, "plates of held recordings stay hidden").toEqual([]);
 
-        await runDueJobs(h.deps, 1);
+        await runDueJobs(h.deps, 2);
         expect([await h.status(front), await h.status(rear)]).toEqual(["ready", "ready"]);
         expect(await h.status(other)).toBe("processing");
         expect((await h.pending()).map((asset) => asset.id)).toEqual([front]);
@@ -495,7 +497,7 @@ describe("recordings from before tracked steps", () => {
         expect((await h.processing()).map((view) => view.id)).toEqual([rear]);
 
         // The new upload's plate read goes before the backfill of older recordings.
-        await runDueJobs(h.deps, 2);
+        await runDueJobs(h.deps, 3);
         expect(await h.status(rear)).toBe("ready");
         await h.drain();
         expect(await h.deps.store.getAssetById(approved.id)).toMatchObject({

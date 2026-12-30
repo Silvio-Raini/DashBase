@@ -4,18 +4,27 @@ import { discardDuplicateAsset, storedOriginalForHash } from "./duplicate-upload
 import { DISTANCE_JOB, distanceJob, enqueueDistance } from "./following-distance/job.js";
 import { extractStoredTelemetry, type StoredEvent } from "./gps-file.js";
 import { clipTrackFromParent, maxMeasuredSpeedMps, parseGpsText, trackDistanceM } from "./gps-text.js";
+import {
+    backfillOverlayGps,
+    dropSiblingOverlayTracks,
+    enqueueOverlayGps,
+    type FileGps,
+    overlayGpsJob,
+} from "./overlay-gps/job.js";
 import { enqueuePlayback, PLAYBACK_JOB, playbackJob, playbackProfile } from "./playback.js";
 import { backfillPlates, enqueuePlates, platesJob } from "./plates/job.js";
 import { PLATES_JOB } from "./plates/types.js";
 import { hasMediaTools, posterJpeg, probeMedia } from "./probe.js";
 import {
     canRunFollowUp,
+    failedState,
     GPS_JOB,
     initialSteps,
     isHeldForProcessing,
     isSettled,
     markCheckFailed,
     markStep,
+    OVERLAY_GPS_JOB,
     queuedJob,
     settleProcessing,
     stepOfJob,
@@ -65,6 +74,7 @@ export async function runDueJobs(deps: Deps, limit = 2): Promise<number> {
             else if (job.kind === PLATES_JOB) await platesJob(deps, job);
             else if (job.kind === DISTANCE_JOB) outcome = await distanceJob(deps, job);
             else if (job.kind === GPS_JOB) outcome = await gpsJob(deps, job);
+            else if (job.kind === OVERLAY_GPS_JOB) outcome = await overlayGpsJob(deps, job, fileGps(deps));
             else await processJob(deps, job.assetId);
             if (step && isTracked) await markStep(deps, job.assetId, step, outcome);
             await deps.store.finishJob(job.id, deps.now().toISOString());
@@ -78,7 +88,7 @@ export async function runDueJobs(deps: Deps, limit = 2): Promise<number> {
             if (step) {
                 // GPS, playback, plate and distance reads leave the original in place.
                 if (target && isHeldForProcessing(target)) {
-                    await markStep(deps, job.assetId, step, isFinal ? "failed" : "retrying");
+                    await markStep(deps, job.assetId, step, isFinal ? failedState(job.kind) : "retrying");
                 }
                 if (job.kind === GPS_JOB && isFinal) console.error("gps extraction failed", job.assetId, message);
                 if (job.kind === DISTANCE_JOB && isFinal) {
@@ -121,7 +131,30 @@ async function gpsJob(deps: Deps, job: JobRow): Promise<ProcessingStepState> {
     if (!asset || !canRunFollowUp(asset)) return "skipped";
     await storeGps(deps, asset);
     const stored = await deps.store.getAssetById(asset.id);
-    return stored?.hasGps ? "done" : "skipped";
+    if (!stored) return "skipped";
+    if (stored.hasGps) {
+        await dropSiblingOverlayTracks(deps, stored, fileGps(deps));
+        return "done";
+    }
+    // The GPS step stays open until the overlay was read.
+    return (await enqueueOverlayGps(deps, stored)) ? "waiting" : "skipped";
+}
+
+function fileGps(deps: Deps): FileGps {
+    return {
+        async refresh(asset) {
+            await storeGps(deps, asset);
+            return (await deps.store.gpsPoints(asset.id)).length > 0;
+        },
+        async has(asset) {
+            if ((await sidecarPoints(deps, asset)).length > 0) return true;
+            return (await extractStoredTelemetry(deps, asset)).points.length > 0;
+        },
+        async store(asset, points) {
+            await writePoints(deps, [asset], points, []);
+            if (points.length === 0 && isHeldForProcessing(asset)) await markStep(deps, asset.id, "gps", "skipped");
+        },
+    };
 }
 
 /** Queues the steps that follow the file check. Steps already settled stay as they are. */
@@ -220,6 +253,8 @@ async function processJob(deps: Deps, assetId: string): Promise<void> {
     try {
         await storeGps(deps, asset);
         if (asset.kind === "sidecar") await rereadHeldGps(deps, asset);
+        const examined = await deps.store.getAssetById(asset.id);
+        if (examined && !examined.hasGps) await enqueueOverlayGps(deps, examined);
     } catch (err) {
         // A missing track still leaves the recording pending. The file itself is intact.
         console.error("gps extraction failed", asset.id, err instanceof Error ? err.message : "error");
@@ -301,7 +336,7 @@ const TELEMETRY_VERSION = 1;
 
 export { backfillPlates };
 
-/** Fills tracks that were never read or predate the current telemetry. */
+/** Fills tracks that were never read or predate the current telemetry, then queues overlay reads. */
 export async function backfillGps(deps: Deps): Promise<void> {
     const assets = await deps.store.listVideosNeedingGps(TELEMETRY_VERSION);
     for (const asset of assets) {
@@ -311,6 +346,7 @@ export async function backfillGps(deps: Deps): Promise<void> {
             console.error("gps backfill failed", asset.id, err instanceof Error ? err.message : "error");
         }
     }
+    await backfillOverlayGps(deps);
 }
 
 async function storeGps(deps: Deps, asset: AssetRow): Promise<void> {
