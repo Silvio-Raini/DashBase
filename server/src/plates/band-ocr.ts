@@ -16,6 +16,12 @@ export interface BandCode {
     confidence: number;
 }
 
+/** Text with its original case and the probability of each character. */
+export interface CasedText {
+    text: string;
+    charConfidences: number[];
+}
+
 let modelPromise: Promise<OnnxModel> | null = null;
 
 export function bandModelPath(): string | null {
@@ -27,6 +33,12 @@ export function bandModelPath(): string | null {
  * isolated characters, so this uses a general text recognizer.
  */
 export async function readBandText(image: RgbImage): Promise<BandCode | null> {
+    const read = await readCasedText(image);
+    return read ? toBandCode(read) : null;
+}
+
+/** Reads one line of general text and keeps upper and lower case apart. */
+export async function readCasedText(image: RgbImage): Promise<CasedText | null> {
     const path = bandModelPath();
     if (!path) return null;
     modelPromise ??= openOnnxModel(path);
@@ -41,12 +53,17 @@ export async function readBandText(image: RgbImage): Promise<BandCode | null> {
     }
     const output = (await model.run("x", { type: "float32", data, dims: [1, 3, INPUT_H, width] })).fetch_name_0;
     if (!output) throw new Error("band ocr output missing");
-    return decodeBandText(output.data, output.dims[1]!, output.dims[2]!);
+    return decodeCasedText(output.data, output.dims[1]!, output.dims[2]!);
 }
 
 export function decodeBandText(data: ArrayLike<number>, steps: number, classes: number): BandCode | null {
+    const read = decodeCasedText(data, steps, classes);
+    return read ? toBandCode(read) : null;
+}
+
+export function decodeCasedText(data: ArrayLike<number>, steps: number, classes: number): CasedText | null {
     let text = "";
-    let confidence = 1;
+    const charConfidences: number[] = [];
     let previous = 0;
     for (let step = 0; step < steps; step += 1) {
         const offset = step * classes;
@@ -55,13 +72,17 @@ export function decodeBandText(data: ArrayLike<number>, steps: number, classes: 
         if (best !== 0 && best !== previous) {
             const char = ALPHABET[best - 1];
             if (char) {
-                text += char.toUpperCase();
-                confidence = Math.min(confidence, data[offset + best]!);
+                text += char;
+                charConfidences.push(data[offset + best]!);
             }
         }
         previous = best;
     }
-    return text ? { text, confidence } : null;
+    return text ? { text, charConfidences } : null;
+}
+
+function toBandCode(read: CasedText): BandCode {
+    return { text: read.text.toUpperCase(), confidence: Math.min(1, ...read.charConfidences) };
 }
 
 export async function closeBandOcr(): Promise<void> {
