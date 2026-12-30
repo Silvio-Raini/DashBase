@@ -46,3 +46,27 @@
 .video-tile .plate-callout {
     max-width: calc(100% - 12px);
 }
+
+.plate-outlines {
+    position: absolute;
+    inset: 0;
+    overflow: hidden;
+    pointer-events: none;
+}
+
+/* The line sits just outside the box and leaves the plate itself uncovered. */
+.plate-outline {
+    position: absolute;
+    outline: 2px solid var(--plate-outline);
+    box-shadow:
+        0 0 0 3px var(--plate-outline-halo),
+        inset 0 0 0 1px var(--plate-outline-halo);
+}
+
+/* Forced colors keep the shared pressed fill of .player-btn. */
+@media (forced-colors: none) {
+    #player-plate-outlines[aria-pressed="true"] {
+        background: color-mix(in srgb, var(--accent) 18%, transparent);
+        box-shadow: inset 0 0 0 1px var(--accent);
+    }
+}

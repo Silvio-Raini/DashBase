@@ -2,17 +2,19 @@ import type { Channel } from "../parsers/types.js";
 import { cameraFlipForChannel } from "../ui/camera-flip-pref.js";
 import { ALL_CHANNELS, channelPlayers, channelTileFor } from "../ui/dom.js";
 import { state } from "../ui/state.js";
-import { framePixelCssSize, framePointFromContain } from "./plate-hit.js";
+import { type ContainGeometry, framePixelCssSize, framePointFromContain } from "./plate-hit.js";
 import { bindPlateHover, loadPlateHover, type PlateHoverSource } from "./plate-hover.js";
+import { bindPlateOutlines } from "./plate-outlines.js";
 
 const ASSET_SRC = /\/api\/assets\/([^/?#]+)\/content/;
 const EMPTY: PlateHoverSource = { width: null, height: null, readings: [] };
 
 let unbinders: Array<() => void> = [];
+let generation = 0;
 const cache = new Map<string, PlateHoverSource>();
 const pending = new Map<string, Promise<PlateHoverSource>>();
 
-/** Starts plate hover on the signed-in editor tiles. */
+/** Starts plate hover and the plate outline toggle on the signed-in editor tiles. */
 export function bindEditorPlateHover(): void {
     unbindEditorPlateHover();
     for (const channel of ALL_CHANNELS) {
@@ -27,9 +29,28 @@ export function bindEditorPlateHover(): void {
             }),
         );
     }
+    unbinders.push(
+        bindPlateOutlines(
+            ALL_CHANNELS.map((channel) => {
+                const tile = channelTileFor(channel);
+                return {
+                    tile,
+                    video: () => channelPlayers[channel],
+                    load: () => loadChannel(channel),
+                    source: () => currentSource(channelPlayers[channel]),
+                    geometry: () => editorGeom(channel, channelPlayers[channel]),
+                    isShown: () =>
+                        !tile.hidden &&
+                        !tile.classList.contains("tile-unplayable") &&
+                        !tile.classList.contains("tile-absent"),
+                };
+            }),
+        ),
+    );
 }
 
 export function unbindEditorPlateHover(): void {
+    generation += 1;
     for (const unbind of unbinders) unbind();
     unbinders = [];
     cache.clear();
@@ -53,17 +74,19 @@ async function loadChannel(channel: Channel): Promise<PlateHoverSource> {
     if (hit) return hit;
     const inflight = pending.get(id) ?? loadPlateHover(`/api/assets/${encodeURIComponent(id)}/plates`);
     pending.set(id, inflight);
+    const started = generation;
     try {
         const source = await inflight;
-        cache.set(id, source);
+        if (started === generation) cache.set(id, source);
         return source;
     } finally {
-        pending.delete(id);
+        if (started === generation) pending.delete(id);
     }
 }
 
 function assetIdOf(video: HTMLVideoElement): string | null {
-    const src = video.currentSrc || video.getAttribute("src") || "";
+    // currentSrc still names the previous recording right after a src change.
+    const src = video.getAttribute("src") || video.currentSrc || "";
     const match = ASSET_SRC.exec(src);
     return match?.[1] ? decodeURIComponent(match[1]) : null;
 }
@@ -81,7 +104,7 @@ function editorCss(channel: Channel): number {
     return framePixelCssSize(editorGeom(channel, channelPlayers[channel]));
 }
 
-function editorGeom(channel: Channel, video: HTMLVideoElement) {
+function editorGeom(channel: Channel, video: HTMLVideoElement): ContainGeometry {
     const tile = channelTileFor(channel);
     const source = currentSource(video);
     const zoom = state.videoZoom.channel === channel ? state.videoZoom : { scale: 1, offsetX: 0, offsetY: 0 };

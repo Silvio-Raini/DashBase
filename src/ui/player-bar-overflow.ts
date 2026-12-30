@@ -101,6 +101,9 @@ export function initPlayerBarOverflow() {
     const help = document.getElementById("player-help") as HTMLButtonElement | null;
     const addMarker = document.getElementById("player-add-marker") as HTMLButtonElement | null;
     const markerList = document.getElementById("player-marker-list") as HTMLButtonElement | null;
+    const plateOutlines = __PORTABLE__
+        ? null
+        : (document.getElementById("player-plate-outlines") as HTMLButtonElement | null);
     const map = document.getElementById("player-map") as HTMLButtonElement | null;
     const gpsSync = document.getElementById("gps-sync-pill-mobile") as HTMLButtonElement | null;
     const downloadBtn = document.getElementById("player-download") as HTMLButtonElement | null;
@@ -176,6 +179,16 @@ export function initPlayerBarOverflow() {
             // Hidden until the trip has a marker - it must then enter neither
             // the bar nor the kebab.
             isAvailable: () => !markerList.hidden,
+        });
+    }
+    // Hosted-only toggle; its owner in src/cloud sets the label and visibility.
+    if (plateOutlines) {
+        items.push({
+            el: plateOutlines,
+            priority: 9,
+            label: () => plateOutlines.getAttribute("aria-label") ?? "",
+            isAvailable: () => !plateOutlines.hidden,
+            isActive: () => plateOutlines.getAttribute("aria-pressed") === "true",
         });
     }
     if (loop) {

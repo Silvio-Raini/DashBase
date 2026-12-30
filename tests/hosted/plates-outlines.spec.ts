@@ -1,0 +1,211 @@
+import { statSync } from "node:fs";
+import type { Page } from "@playwright/test";
+import { expect, pausePlayback, presetLocalStorage, test } from "../e2e/_fixtures.js";
+import { ASSET_ID, CLIP, fulfillVideo, mockApi, waitForCloudPlayback } from "./_api.js";
+import { pointOnPlate, waitForVideo } from "./_plates.js";
+
+const REAR_ID = "7c9e6679-7425-40de-944b-e07fc1f90ae7";
+const TOGGLE = "#player-plate-outlines";
+const FRONT = '.video-tile[data-channel="front"]';
+const REAR = '.video-tile[data-channel="rear"]';
+
+interface Box {
+    x: number;
+    y: number;
+    w: number;
+    h: number;
+}
+
+function reading(number: string, box: Box, startSec = 0, endSec = 3) {
+    return { number, country: "DE", city: "Berlin", confidence: 0.9, startSec, endSec, box };
+}
+
+const LEFT = reading("B AB 1234", { x: 60, y: 140, w: 160, h: 50 });
+const RIGHT = reading("M XY 987", { x: 400, y: 180, w: 160, h: 50 });
+const LATER = reading("K AB 12", { x: 240, y: 260, w: 160, h: 50 }, 2, 3);
+
+test.beforeEach(async ({ page }) => {
+    await presetLocalStorage(page);
+});
+
+async function mockPlates(page: Page, readings: ReturnType<typeof reading>[]): Promise<void> {
+    await mockApi(page, true, true, CLIP, { durationSec: 3 });
+    await page.route(`**/api/assets/${ASSET_ID}/plates`, (route) =>
+        route.fulfill({ json: { width: 640, height: 360, readings } }),
+    );
+}
+
+async function open(page: Page, lang = "en"): Promise<void> {
+    await page.goto(`/${lang}/library?assets=${ASSET_ID}`);
+    await waitForCloudPlayback(page);
+    await waitForVideo(page, "#player");
+    await pausePlayback(page);
+}
+
+async function seek(page: Page, time: number): Promise<void> {
+    await page.locator("#player").evaluate(async (video: HTMLVideoElement, at) => {
+        const done = new Promise((resolve) => video.addEventListener("seeked", resolve, { once: true }));
+        video.currentTime = at;
+        await done;
+    }, time);
+}
+
+/** Largest gap in CSS pixels between each outline and its plate on the displayed video. */
+async function expectAligned(page: Page, tile: string, boxes: Box[]): Promise<void> {
+    await expect
+        .poll(() =>
+            page.locator(tile).evaluate((host, expected) => {
+                const video = host.querySelector<HTMLVideoElement>("video:not(.preload-slot)")!;
+                const outlines = [...host.querySelectorAll(".plate-outline")].map((el) => el.getBoundingClientRect());
+                if (outlines.length !== expected.length) return Number.POSITIVE_INFINITY;
+                // The transformed rect of the element already includes zoom.
+                const rect = video.getBoundingClientRect();
+                const aspect = video.videoWidth / video.videoHeight;
+                const w = Math.min(rect.width, rect.height * aspect);
+                const h = w / aspect;
+                const left = rect.left + (rect.width - w) / 2;
+                const top = rect.top + (rect.height - h) / 2;
+                return Math.max(
+                    ...expected.flatMap((box, index) => {
+                        const got = outlines[index]!;
+                        return [
+                            Math.abs(got.left - (left + (box.x / 640) * w)),
+                            Math.abs(got.top - (top + (box.y / 360) * h)),
+                            Math.abs(got.width - (box.w / 640) * w),
+                            Math.abs(got.height - (box.h / 360) * h),
+                        ];
+                    }),
+                );
+            }, boxes),
+        )
+        .toBeLessThan(2);
+}
+
+test("the toggle outlines every plate on screen and leaves hover working", async ({ page }) => {
+    await mockPlates(page, [LEFT, RIGHT, LATER]);
+    await open(page);
+    await seek(page, 0.5);
+    const toggle = page.getByRole("button", { name: "Highlight plates" });
+    const outlines = page.locator(".plate-outline");
+    await expect(toggle).toHaveAttribute("aria-pressed", "false");
+    await expect(toggle).toHaveAttribute("title", "Highlight plates");
+    await expect(outlines).toHaveCount(0);
+
+    await toggle.click();
+    await expect(toggle).toHaveAttribute("aria-pressed", "true");
+    await expectAligned(page, FRONT, [LEFT.box, RIGHT.box]);
+    await expect(outlines.first()).toHaveCSS("outline-color", "rgb(245, 197, 24)");
+
+    const point = await pointOnPlate(page, "#player", RIGHT.box);
+    await page.mouse.move(point.x, point.y);
+    await expect(page.locator(".plate-callout:not([hidden])")).toContainText("M XY 987");
+
+    await seek(page, 2.5);
+    await expectAligned(page, FRONT, [LEFT.box, RIGHT.box, LATER.box]);
+
+    await toggle.click();
+    await expect(toggle).toHaveAttribute("aria-pressed", "false");
+    await expect(outlines).toHaveCount(0);
+});
+
+test("outlines follow zoom and full screen and stay out of the export preview", async ({ page }) => {
+    await mockPlates(page, [LEFT, RIGHT]);
+    await open(page);
+    await page.locator(TOGGLE).click();
+    const boxes = [LEFT.box, RIGHT.box];
+    await expectAligned(page, FRONT, boxes);
+
+    const point = await pointOnPlate(page, "#player", LEFT.box);
+    await page.mouse.move(point.x, point.y);
+    await page.mouse.wheel(0, -240);
+    await expect(page.locator(FRONT)).toHaveClass(/zoomed/);
+    await expectAligned(page, FRONT, boxes);
+
+    await page.locator("#player-fullscreen").click();
+    await expect(page.locator("#player-wrap")).toHaveClass(/player-expanded/);
+    await expectAligned(page, FRONT, boxes);
+    await page.locator("#player-fullscreen-exit").click();
+    await expect(page.locator("#player-wrap")).not.toHaveClass(/player-expanded/);
+
+    await page.locator("#player-export").click();
+    await expect(page.locator("body")).toHaveClass(/export-mode/);
+    await expect(page.locator(TOGGLE)).toBeHidden();
+    await expect(page.locator(".plate-outline")).toHaveCount(0);
+    await page.locator("#export-panel-close").click();
+    await expect(page.locator(TOGGLE)).toHaveAttribute("aria-pressed", "true");
+    await expectAligned(page, FRONT, boxes);
+});
+
+test("each camera outlines its own plates", async ({ page }) => {
+    await mockPlates(page, []);
+    await page.route(`**/api/assets/${ASSET_ID}/channels`, (route) =>
+        route.fulfill({ json: { assets: [{ id: ASSET_ID }, { id: REAR_ID }] } }),
+    );
+    await page.route(`**/api/assets/${REAR_ID}**`, (route) => {
+        const path = new URL(route.request().url()).pathname.replace(`/api/assets/${REAR_ID}`, "");
+        if (path === "/content") return fulfillVideo(route, CLIP);
+        if (path === "/plates") return route.fulfill({ json: { width: 640, height: 360, readings: [RIGHT] } });
+        if (path === "/gps") return route.fulfill({ json: { points: [] } });
+        if (path !== "") return route.fulfill({ json: {} });
+        return route.fulfill({
+            json: {
+                asset: {
+                    id: REAR_ID,
+                    filename: "rear.mp4",
+                    contentType: "video/mp4",
+                    byteSize: statSync(CLIP).size,
+                    status: "ready",
+                    kind: "original",
+                    reviewStatus: "approved",
+                    hasPoster: false,
+                    hasGps: false,
+                    durationSec: 3,
+                    recordedAt: "2026-01-01T10:00:00.000Z",
+                    channel: "rear",
+                    overlay: {},
+                },
+            },
+        });
+    });
+    await open(page);
+    await waitForVideo(page, "#player-rear");
+    await page.locator(TOGGLE).click();
+    await expectAligned(page, REAR, [RIGHT.box]);
+    await expect(page.locator(`${FRONT} .plate-outline`)).toHaveCount(0);
+});
+
+test("a video without located plates offers no toggle", async ({ page }) => {
+    await mockPlates(page, [reading("B AB 1234", { x: 0, y: 0, w: 0, h: 0 })]);
+    await open(page);
+    await expect(page.locator(`${FRONT} .plate-outlines`)).toBeAttached();
+    await expect(page.locator(TOGGLE)).toBeHidden();
+});
+
+test.describe("phone", () => {
+    test.use({ hasTouch: true, isMobile: true, viewport: { width: 390, height: 844 } });
+
+    test("the overflow menu switches outlines on a phone and a tap still opens the plate", async ({ page }) => {
+        await mockPlates(page, [LEFT, RIGHT]);
+        await open(page, "de");
+        const toggle = page.locator(TOGGLE);
+        const more = page.locator("#player-overflow");
+        const menu = page.locator("#player-overflow-menu");
+        const entry = menu.getByRole("button", { name: "Kennzeichen hervorheben" });
+        await expect(toggle, "the toggle folds into the overflow menu on a phone").toHaveAttribute(
+            "data-overflow-hidden",
+            "true",
+        );
+        await more.tap();
+        await entry.tap();
+        await expect(menu).toBeHidden();
+        await more.tap();
+        await expect(entry).toHaveAttribute("aria-pressed", "true");
+        await more.tap();
+        await expect(menu).toBeHidden();
+        await expect(toggle).toHaveAttribute("aria-pressed", "true");
+        await expectAligned(page, FRONT, [LEFT.box, RIGHT.box]);
+        const point = await pointOnPlate(page, "#player", LEFT.box);
+        await page.touchscreen.tap(point.x, point.y);
+        await expect(page.locator(".plate-callout:not([hidden])")).toContainText("B AB 1234");
+    });
+});

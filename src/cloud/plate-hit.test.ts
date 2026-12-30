@@ -1,10 +1,13 @@
 import { describe, expect, it } from "vitest";
 import {
     framePointFromContain,
+    hasPlateLocation,
     hitPlateReading,
     plateIsUncertain,
     readingsAtTime,
     tapPadFramePx,
+    tileBoxFromFrame,
+    type ContainGeometry,
     type PlaybackPlateReading,
 } from "./plate-hit.js";
 
@@ -88,5 +91,44 @@ describe("plate hover hits", () => {
         });
         expect(point?.x).toBeCloseTo(125);
         expect(point?.y).toBeCloseTo(25);
+    });
+});
+
+describe("plate outlines", () => {
+    const geometry: ContainGeometry = { tileW: 400, tileH: 400, videoW: 640, videoH: 320, frameW: 1280, frameH: 640 };
+
+    it("places a box inside the letterboxed picture", () => {
+        expect(tileBoxFromFrame(geometry, { x: 320, y: 160, w: 128, h: 64 })).toEqual({ x: 100, y: 150, w: 40, h: 20 });
+    });
+
+    it("follows zoom and flips", () => {
+        const view = { ...geometry, zoomScale: 2, zoomOffsetX: -100, zoomOffsetY: -200, flipHorizontal: true };
+        expect(tileBoxFromFrame(view, { x: 0, y: 0, w: 320, h: 160 })).toEqual({ x: 500, y: 0, w: 200, h: 100 });
+    });
+
+    it("round-trips through the hover mapping", () => {
+        const view = {
+            ...geometry,
+            tileW: 900,
+            tileH: 300,
+            zoomScale: 1.5,
+            zoomOffsetX: -120,
+            zoomOffsetY: -40,
+            flipHorizontal: true,
+            flipVertical: true,
+        };
+        const box = tileBoxFromFrame(view, BERLIN.box)!;
+        const point = framePointFromContain({ ...view, localX: box.x + box.w / 2, localY: box.y + box.h / 2 });
+        expect(point?.x).toBeCloseTo(BERLIN.box.x + BERLIN.box.w / 2);
+        expect(point?.y).toBeCloseTo(BERLIN.box.y + BERLIN.box.h / 2);
+    });
+
+    it("has no place before the video size is known", () => {
+        expect(tileBoxFromFrame({ ...geometry, videoW: 0 }, BERLIN.box)).toBeNull();
+    });
+
+    it("accepts only readings with a real box", () => {
+        expect(hasPlateLocation(BERLIN)).toBe(true);
+        expect(hasPlateLocation({ ...BERLIN, box: { x: 10, y: 10, w: 0, h: 20 } })).toBe(false);
     });
 });
