@@ -100,7 +100,7 @@ export async function mockApi(
             case "/api/plates":
                 return json({ plates: [] });
             case "/api/upload-limit":
-                return json({ limit: 5, isLocal: false });
+                return json({ limit: 3, isLocal: false });
             case "/api/storage-path":
                 return json({ path: "/data", configured: true });
             case "/api/tracks":

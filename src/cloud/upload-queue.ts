@@ -3,7 +3,10 @@
 import { createLogger } from "../log.js";
 import { ApiError, api } from "./api.js";
 
-const DEFAULT_UPLOAD_LIMIT = 5;
+/** Matches the default in server/src/upload-limit.ts. */
+const DEFAULT_UPLOAD_LIMIT = 3;
+// HTTP/1.1 opens six connections per host; more uploads would hold up every other request.
+const HTTP1_UPLOAD_LIMIT = 5;
 const LIMIT_PATH = "/api/upload-limit";
 const LIMIT_TIMEOUT_MS = 3000;
 
@@ -56,11 +59,10 @@ export function readUploadLimit(body: unknown, protocol: string): UploadLimit {
     if (!body || typeof body !== "object") return FALLBACK;
     const { limit, isLocal } = body as { limit?: unknown; isLocal?: unknown };
     if (typeof limit !== "number" || !Number.isInteger(limit) || limit < 1) return FALLBACK;
-    // HTTP/1.1 opens six connections per host; more uploads would hold up every other request.
-    // A browser that does not report the protocol stays at the default too.
+    // A browser that does not report the protocol stays at the HTTP/1.1 cap too.
     const isMultiplexed = /^(?:h2|h3)/i.test(protocol);
     return {
-        limit: isMultiplexed ? limit : Math.min(limit, DEFAULT_UPLOAD_LIMIT),
+        limit: isMultiplexed ? limit : Math.min(limit, HTTP1_UPLOAD_LIMIT),
         isLocal: isLocal === true,
     };
 }
