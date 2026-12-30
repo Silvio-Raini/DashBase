@@ -497,10 +497,23 @@ body.dashbase-pending .dashbase-plate-editor-host {
     gap: var(--dc-space-2);
 }
 
-.dashbase-plate-modal .dashbase-plate-restore {
+.dashbase-plate-form-secondary {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--dc-space-2);
     margin-right: auto;
+}
+
+.dashbase-plate-modal .dashbase-plate-form-secondary .dc-btn {
     padding-inline: var(--dc-space-2);
+}
+
+.dashbase-plate-modal .dashbase-plate-restore {
     color: var(--fg-dim);
+}
+
+.dashbase-plate-modal .dashbase-plate-delete {
+    color: var(--err-ink);
 }
 
 .dashbase-plate-state {
@@ -645,9 +658,13 @@ body.dashbase-pending .dashbase-plate-editor-host {
         flex: 1 1 auto;
     }
 
-    .dashbase-plate-form-actions .dashbase-plate-restore {
+    .dashbase-plate-form-secondary {
         flex-basis: 100%;
-        justify-content: flex-start;
+        justify-content: space-between;
+    }
+
+    .dashbase-plate-form-secondary .dc-btn {
+        flex: 0 1 auto;
     }
 
     .dashbase-plate-editor-status {

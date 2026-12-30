@@ -1,6 +1,7 @@
 import { createLogger } from "../log.js";
 import { activePlayer, dom } from "../ui/dom.js";
 import { formatTime } from "../ui/format.js";
+import { cancelDeleteConfirmation } from "../ui/confirm-delete-modal.js";
 import { activateModal, deactivateModal, wireBackdropDismiss } from "../ui/modal-helper.js";
 import { notify } from "../ui/notifications.js";
 import { ApiError, api } from "./api.js";
@@ -85,6 +86,8 @@ interface PlateDialog {
     editing: string | null;
     /** Reading whose form opens once the list is loaded. */
     wanted: string | null;
+    /** True while a delete confirmation sits above the dialog. */
+    isConfirming: boolean;
     dismiss: () => void;
 }
 
@@ -158,7 +161,7 @@ export function showEditorPlateReadings(assetId: string): void {
         sourceIds(next).includes(id)
             ? {
                   edit: () => editFromPlayer(next, reading.id),
-                  remove: () => void removeFromPlayer(next, id, reading),
+                  remove: () => void removePlate(next, id, reading, dom.playerBar.play),
               }
             : null,
     );
@@ -203,20 +206,35 @@ function openWanted(current: PlateSession): void {
     else refreshEditorPlateHover();
 }
 
-/** Deletes the whole vehicle, the same unit the dialog edits. */
-async function removeFromPlayer(
+/**
+ * Deletes the whole vehicle, the same unit the dialog edits. An open dialog
+ * reports the outcome itself; otherwise a toast does.
+ */
+async function removePlate(
     current: PlateSession,
     assetId: string,
-    reading: PlaybackPlateReading & { id: string },
+    reading: Pick<PlaybackPlateReading, "number" | "country"> & { id: string },
+    opener: HTMLElement,
 ): Promise<void> {
     if (session !== current || current.isSaving) return;
+    const asking = current.dialog;
+    if (asking) asking.isConfirming = true;
     const isConfirmed = await confirmDeletePlate(
         reading.number,
         reading.country ? plateCountryName(reading.country) : undefined,
-        dom.playerBar.play,
+        opener,
     );
+    if (asking) asking.isConfirming = false;
     if (!isConfirmed || session !== current || current.isSaving) return;
-    current.isSaving = true;
+    const dialog = current.dialog;
+    const error = dialog?.body.querySelector<HTMLElement>(".dashbase-plate-form-error") ?? null;
+    if (error) error.hidden = true;
+    if (dialog) {
+        setBusy(current, dialog, true);
+        setStatus(dialog, "");
+    } else current.isSaving = true;
+
+    let failure: { status: number } | null = null;
     try {
         if (current.phase !== "ready") await refreshSources(current);
         if (session !== current) return;
@@ -232,17 +250,40 @@ async function removeFromPlayer(
         for (const source of current.sources) {
             source.readings = source.readings.filter((row) => !gone.has(row.id));
         }
-        notify({ severity: "info", messageKey: "player.plate.deleted" });
     } catch (err: unknown) {
-        log.warn("plate delete failed", { status: err instanceof ApiError ? err.status : 0 });
-        notify({ severity: "error", messageKey: "player.plate.deleteFailed" });
+        failure = { status: err instanceof ApiError ? err.status : 0 };
+        log.warn("plate delete failed", failure);
     }
     if (session !== current) return;
-    current.isSaving = false;
-    paint(current);
     // Also after a failure: a newer read may have replaced the stored ids.
     refreshEditorPlateHover();
-    await load(current);
+
+    if (dialog && current.dialog === dialog) {
+        // A missing reading was replaced by a newer read, so only a fresh list helps.
+        if (failure && failure.status !== 404 && error) {
+            setBusy(current, dialog, false);
+            error.textContent = ct("plateDeleteFailed");
+            error.hidden = false;
+            focusInDialog(dialog, opener);
+            return;
+        }
+        await refreshSources(current);
+        if (session !== current) return;
+        current.isSaving = false;
+        paint(current);
+        if (current.dialog === dialog) {
+            if (failure) setStatus(dialog, ct("plateDeleteFailed"));
+            else setStatus(dialog, ct("plateDeleted"), "ok");
+            focusInDialog(dialog);
+            return;
+        }
+    } else {
+        current.isSaving = false;
+        paint(current);
+        void load(current);
+    }
+    if (failure) notify({ severity: "error", messageKey: "player.plate.deleteFailed" });
+    else notify({ severity: "info", messageKey: "player.plate.deleted" });
 }
 
 function sourceIds(current: PlateSession): string[] {
@@ -501,6 +542,7 @@ function openDialog(
         status,
         editing: null,
         wanted,
+        isConfirming: false,
         dismiss: () => closeDialog(current),
     };
     current.dialog = dialog;
@@ -524,6 +566,7 @@ function closeDialog(current: PlateSession): void {
     const dialog = current.dialog;
     if (!dialog) return;
     current.dialog = null;
+    if (dialog.isConfirming) cancelDeleteConfirmation();
     for (const name of ROUTE_EVENTS) window.removeEventListener(name, dialog.dismiss);
     deactivateModal(dialog.root);
     dialog.root.remove();
@@ -657,12 +700,18 @@ function startEditing(current: PlateSession, plate: ListedVehicle): void {
             return reading.id;
         });
     const form = plateForm(current, reading.id, reading, ct("savePlate"), (fields) => patch(fields, ct("saved")));
+    const secondary = el("div", "dashbase-plate-form-secondary");
+    const remove = button(ct("remove"), (self) => void removePlate(current, plate.lead.assetId, reading, self));
+    remove.className = "dc-btn dc-btn--ghost dashbase-plate-delete";
+    remove.prepend(lucide(ICONS.trash));
+    secondary.append(remove);
     if (reading.restorable) {
         const restore = button(ct("restorePlate"), () => void patch({ corrected: false }, ct("plateRestored")));
         restore.className = "dc-btn dc-btn--ghost dashbase-plate-restore";
         restore.prepend(lucide(ICONS.restore));
-        form.actions.prepend(restore);
+        secondary.append(restore);
     }
+    form.actions.prepend(secondary);
     row.append(form.form);
     revealForm(form);
 }

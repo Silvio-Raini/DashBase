@@ -2,7 +2,7 @@ import { statSync } from "node:fs";
 import type { Locator, Page } from "@playwright/test";
 import { acceptDelete, boxOf, expect, pausePlayback, presetLocalStorage, shot, test } from "../e2e/_fixtures.js";
 import { ASSET_ID, CLIP, fulfillVideo, mockApi, waitForCloudPlayback } from "./_api.js";
-import { closePlateDialog, pointOnPlate, waitForVideo } from "./_plates.js";
+import { closePlateDialog, editPlate, openPlateDialog, pointOnPlate, waitForVideo } from "./_plates.js";
 
 const REAR_ID = "7c9e6679-7425-40de-944b-e07fc1f90ae7";
 const TOGGLE = "#player-plate-outlines";
@@ -248,8 +248,84 @@ test("Delete asks first and then removes only that plate", async ({ page }) => {
     await expect(page.locator(TOGGLE)).toBeHidden();
 });
 
+async function openForm(page: Page, id: string): Promise<Locator> {
+    const dialog = page.locator("#dashbase-plate-editor");
+    if ((await dialog.count()) === 0) await openPlateDialog(page);
+    const row = dialog.locator(`[data-reading-id="${id}"]`);
+    await editPlate(row);
+    return row.locator("form");
+}
+
+test("the edit form deletes a plate without an outline after asking", async ({ page }) => {
+    const hidden: MockReading = { ...SIGN, box: { x: 0, y: 0, w: 0, h: 0 }, corrected: true, restorable: true };
+    const state = await mockPlates(page, [BERLIN, hidden]);
+    await open(page);
+    await page.locator(TOGGLE).click();
+    await expect(page.locator(OUTLINE)).toHaveCount(1);
+
+    const dialog = page.locator("#dashbase-plate-editor");
+    const confirm = page.locator("#confirm-delete");
+    const form = await openForm(page, "sign");
+    await expect(form.getByRole("button", { name: "Use automatic reading" })).toBeVisible();
+    const remove = form.getByRole("button", { name: "Delete" });
+    await form.locator("#dashbase-plate-number-sign").fill("TYPED");
+    await remove.click();
+    await expect(confirm).toContainText("Delete plate?");
+    await expect(confirm).toContainText("TEMPTIN");
+    await page.keyboard.press("Escape");
+    await expect(confirm).toHaveCount(0);
+    await expect(remove).toBeFocused();
+    await expect(form.locator("#dashbase-plate-number-sign")).toHaveValue("TYPED");
+    expect(state.deleted).toEqual([]);
+    expect(state.patched).toEqual([]);
+
+    await remove.click();
+    await acceptDelete(page);
+    await expect(dialog.locator(".dashbase-plate-editor-status")).toHaveText("Plate deleted");
+    expect(state.deleted).toEqual(["sign"]);
+    await expect(dialog.locator(".dashbase-plate-row")).toHaveCount(1);
+    await expect(dialog.locator(".dashbase-plate-jump")).toBeFocused();
+
+    await dialog.locator(".dashbase-plate-add").click();
+    await expect(dialog.locator(".dashbase-plate-form--add")).toBeVisible();
+    await expect(dialog.locator(".dashbase-plate-delete")).toHaveCount(0);
+
+    await (await openForm(page, "berlin")).getByRole("button", { name: "Delete" }).click();
+    await acceptDelete(page);
+    await expect(dialog.locator(".dashbase-plate-editor-empty")).toBeVisible();
+    await closePlateDialog(page);
+    await expect(page.locator(OUTLINE)).toHaveCount(0);
+});
+
 test.describe("failed delete", () => {
-    test.use({ tolerateConsole: [/status of 500/] });
+    test.use({ tolerateConsole: [/status of (500|404)/] });
+
+    test("keeps the form and its input, and reloads a replaced plate", async ({ page }) => {
+        const state = await mockPlates(page);
+        state.failDelete = true;
+        await open(page);
+        const form = await openForm(page, "sign");
+        const number = form.locator("#dashbase-plate-number-sign");
+        const remove = form.getByRole("button", { name: "Delete" });
+        await number.fill("TYPED");
+        await remove.click();
+        await acceptDelete(page);
+        await expect(form.getByRole("alert")).toHaveText("Couldn't delete the plate. Try again.");
+        await expect(number).toHaveValue("TYPED");
+        await expect(remove).toBeFocused();
+
+        state.failDelete = false;
+        state.readings[1]!.id = "sign-again";
+        await remove.click();
+        await acceptDelete(page);
+        const dialog = page.locator("#dashbase-plate-editor");
+        await expect(dialog.locator(".dashbase-plate-editor-status")).toHaveText(
+            "Couldn't delete the plate. Try again.",
+        );
+        await (await openForm(page, "sign-again")).getByRole("button", { name: "Delete" }).click();
+        await acceptDelete(page);
+        await expect.poll(() => state.deleted).toEqual(["sign-again"]);
+    });
 
     test("keeps the plate and says so", async ({ page }) => {
         const state = await mockPlates(page);
@@ -387,5 +463,23 @@ test.describe("phone", () => {
         await page.locator("#confirm-delete .confirm-delete-confirm").tap();
         await expect.poll(() => state.deleted).toEqual(["berlin"]);
         await expect(page.locator(OUTLINE)).toHaveCount(1);
+    });
+
+    test("the edit form offers Delete beside the other actions", async ({ page }) => {
+        const state = await mockPlates(page, [BERLIN, { ...SIGN, corrected: true, restorable: true }]);
+        await open(page, "de");
+        const form = await openForm(page, "sign");
+        for (const action of await form.getByRole("button").all()) {
+            await action.scrollIntoViewIfNeeded();
+            const bounds = (await action.boundingBox())!;
+            expect(bounds.x).toBeGreaterThanOrEqual(0);
+            expect(bounds.x + bounds.width).toBeLessThanOrEqual(390);
+            expect(bounds.height).toBeGreaterThanOrEqual(44);
+        }
+        await shot(page, "plate-form-delete-phone");
+        await form.getByRole("button", { name: "Löschen" }).tap();
+        await page.locator("#confirm-delete .confirm-delete-confirm").tap();
+        await expect.poll(() => state.deleted).toEqual(["sign"]);
+        await expect(page.locator(".dashbase-plate-editor-status")).toHaveText("Kennzeichen gelöscht");
     });
 });

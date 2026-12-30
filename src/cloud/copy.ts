@@ -252,6 +252,8 @@ export type CloudKey =
     | "plateMenuEdit"
     | "deletePlateTitle"
     | "deletePlateBody"
+    | "plateDeleted"
+    | "plateDeleteFailed"
     | "routePlaces"
     | "platePlaces"
     | "placeCities"
@@ -534,6 +536,8 @@ const en: Record<CloudKey, string> = {
     deletePlateTitle: "Delete plate?",
     deletePlateBody:
         "This plate will be removed from the whole recording and won't be recognized in it again. This can't be undone.",
+    plateDeleted: "Plate deleted",
+    plateDeleteFailed: "Couldn't delete the plate. Try again.",
     routePlaces: "From the driven route",
     platePlaces: "From recognized plates",
     placeCities: "Cities",
@@ -819,6 +823,8 @@ const de: Record<CloudKey, string> = {
     deletePlateTitle: "Kennzeichen löschen?",
     deletePlateBody:
         "Dieses Kennzeichen wird aus der ganzen Aufnahme entfernt und darin nicht wieder erkannt. Das lässt sich nicht rückgängig machen.",
+    plateDeleted: "Kennzeichen gelöscht",
+    plateDeleteFailed: "Das Kennzeichen ließ sich nicht löschen. Versuch es noch einmal.",
     routePlaces: "Aus der gefahrenen Route",
     platePlaces: "Aus erkannten Kennzeichen",
     placeCities: "Städte",
