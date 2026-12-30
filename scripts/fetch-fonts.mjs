@@ -23,6 +23,7 @@
 // actually needs. So there's no such thing as "extra" subsets in the repo -
 // they only take up space in the commit, not on the client. The Chakra Petch
 // logo uses only Latin capitals; public/brand-mark.css owns its font face.
+// Barlow Semi Condensed letters drawn plates; src/cloud/plate-badge.css owns its faces.
 
 import { mkdir, readdir, unlink, writeFile } from "node:fs/promises";
 import { dirname, resolve } from "node:path";
@@ -36,7 +37,7 @@ const CSS_OUT_PATH = resolve(ROOT, "src", "styles", "fonts.css");
 // Range syntax wght@MIN..MAX triggers a variable response from Google Fonts;
 // a single wght@N (like Chakra Petch) yields the static version.
 const GOOGLE_FONTS_URL =
-    "https://fonts.googleapis.com/css2?family=Chakra+Petch:wght@700&family=Inter:wght@400..900&family=JetBrains+Mono:wght@400..700&display=swap";
+    "https://fonts.googleapis.com/css2?family=Barlow+Semi+Condensed:wght@600&family=Chakra+Petch:wght@700&family=Inter:wght@400..900&family=JetBrains+Mono:wght@400..700&display=swap";
 
 // A modern Chrome UA - needed so Google Fonts serves woff2 instead of legacy
 // woff/eot/ttf for old browsers. Same UA for variable fonts - Google decides
@@ -92,6 +93,8 @@ async function main() {
 
         // The logo uses Latin capitals only; its shared stylesheet owns the font face.
         if (family === "Chakra Petch" && subset !== "latin") continue;
+        const isPlateFace = family === "Barlow Semi Condensed";
+        if (isPlateFace && subset !== "latin" && subset !== "latin-ext") continue;
 
         const slug = family.toLowerCase().replace(/\s+/g, "-");
         // Variable: "400 900" -> "var" in the filename. Without this the
@@ -107,7 +110,7 @@ async function main() {
         const buf = Buffer.from(await woffRes.arrayBuffer());
         await writeFile(localPath, buf);
 
-        if (family === "Chakra Petch") continue;
+        if (family === "Chakra Petch" || isPlateFace) continue;
 
         localCssBlocks.push(
             `/* ${subset} */

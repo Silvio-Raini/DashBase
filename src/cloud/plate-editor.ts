@@ -29,6 +29,7 @@ interface EditorPlateReading {
     number: string;
     country: string | null;
     city: string | null;
+    regionCode?: string | null;
     regionName?: string | null;
     parentRegion?: string | null;
     confidence: number;
@@ -382,6 +383,7 @@ function listedVehicles(current: PlateSession): ListedVehicle[] {
             const reading: EditorPlateReading = {
                 ...lead,
                 city: lead.city ?? readings.find((other) => other.city)?.city ?? null,
+                regionCode: located.regionCode ?? null,
                 regionName: located.regionName ?? null,
                 parentRegion: located.parentRegion ?? null,
                 restorable: readings.some((other) => other.restorable),

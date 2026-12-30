@@ -273,23 +273,9 @@ body.dashbase-pending .dashbase-plate-editor-host {
 }
 
 .dashbase-plate-summary .plate-badge {
+    --plate-width: 164px;
     grid-area: badge;
-    box-sizing: border-box;
-    min-width: 0;
-    min-height: 38px;
-    font-size: var(--dc-text-base);
-}
-
-.dashbase-plate-summary .plate-badge-band {
-    flex: none;
-    width: 20px;
-}
-
-.dashbase-plate-summary .plate-badge-number {
-    min-width: 0;
-    white-space: normal;
-    overflow-wrap: anywhere;
-    text-align: center;
+    justify-self: start;
 }
 
 .dashbase-plate-summary .plate-face-meta {
@@ -634,8 +620,7 @@ body.dashbase-pending .dashbase-plate-editor-host {
     }
 
     .dashbase-plate-summary .plate-badge {
-        width: 100%;
-        max-width: 172px;
+        --plate-width: 172px;
     }
 
     .dashbase-plate-summary .plate-face-meta {
