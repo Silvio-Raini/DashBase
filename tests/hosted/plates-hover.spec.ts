@@ -1,6 +1,7 @@
 import type { Page } from "@playwright/test";
 import { expect, presetLocalStorage, test } from "../e2e/_fixtures.js";
 import { ASSET_ID, CLIP, fulfillVideo, mockApi, waitForCloudPlayback, waitForView } from "./_api.js";
+import { pointOnPlate, waitForVideo } from "./_plates.js";
 
 test.use({ tolerateConsole: [/Failed to load resource: the server responded with a status of (?:401|404)/] });
 
@@ -90,45 +91,6 @@ async function mockPublicPlates(page: Page): Promise<void> {
         }
         return route.fulfill({ status: 404, json: { error: "not_found" } });
     });
-}
-
-async function pointOnPlate(
-    page: Page,
-    videoSelector: string,
-    box: { x: number; y: number; w: number; h: number },
-): Promise<{ x: number; y: number }> {
-    return page.evaluate(
-        ({ videoSelector, box }) => {
-            const video = document.querySelector<HTMLVideoElement>(videoSelector);
-            if (!video) throw new Error("missing video");
-            const host = video.closest(".video-tile") ?? video;
-            const rect = host.getBoundingClientRect();
-            const aspect = video.videoWidth / Math.max(1, video.videoHeight);
-            const tileAspect = rect.width / Math.max(1, rect.height);
-            const disp =
-                aspect >= tileAspect
-                    ? { x: 0, y: (rect.height - rect.width / aspect) / 2, w: rect.width, h: rect.width / aspect }
-                    : { x: (rect.width - rect.height * aspect) / 2, y: 0, w: rect.height * aspect, h: rect.height };
-            const frameW = 640;
-            const frameH = 360;
-            return {
-                x: rect.left + disp.x + ((box.x + box.w / 2) / frameW) * disp.w,
-                y: rect.top + disp.y + ((box.y + box.h / 2) / frameH) * disp.h,
-            };
-        },
-        { videoSelector, box },
-    );
-}
-
-async function waitForVideo(page: Page, selector: string): Promise<void> {
-    await expect
-        .poll(() =>
-            page.evaluate((videoSelector) => {
-                const video = document.querySelector<HTMLVideoElement>(videoSelector);
-                return video && video.readyState >= HTMLMediaElement.HAVE_METADATA ? video.videoWidth : 0;
-            }, selector),
-        )
-        .toBeGreaterThan(0);
 }
 
 async function expectReadableNavLabels(page: Page): Promise<void> {
@@ -222,6 +184,25 @@ test.describe("phone tap", () => {
         expect(await page.evaluate(() => document.querySelector<HTMLVideoElement>("#player")?.paused ?? true)).toBe(
             paused,
         );
+    });
+
+    test("a later phone tap on another plate opens that reading", async ({ page }) => {
+        await page.setViewportSize({ width: 390, height: 844 });
+        await mockOwnerPlates(page);
+        await page.goto(`/en/library?assets=${ASSET_ID}`);
+        await waitForCloudPlayback(page);
+        await waitForVideo(page, "#player");
+        await expect(page.locator("#video-grid .plate-callout").first()).toBeAttached();
+        await page.locator("#player").scrollIntoViewIfNeeded();
+        const callout = page.locator(".plate-callout:not([hidden])");
+        const munich = await pointOnPlate(page, "#player", MUNICH.box);
+        await page.touchscreen.tap(munich.x, munich.y);
+        await expect(callout).toContainText("M XY 987");
+        await page.locator("#dashbase-plate-editor-title").tap();
+        await expect(callout).toBeHidden();
+        const berlin = await pointOnPlate(page, "#player", BERLIN.box);
+        await page.touchscreen.tap(berlin.x, berlin.y);
+        await expect(callout).toContainText("B AB 1234");
     });
 
     test("a phone tap on the public player shows the hit plate", async ({ page }) => {

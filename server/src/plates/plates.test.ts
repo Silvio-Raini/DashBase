@@ -1,9 +1,10 @@
 import { readFile } from "node:fs/promises";
 import path from "node:path";
-import { afterAll, describe, expect, it } from "vitest";
+import { afterAll, beforeEach, describe, expect, it } from "vitest";
 import { createApp } from "../app.js";
 import type { Deps } from "../deps.js";
 import { DEV_COOKIE_SECRET, type Env } from "../env.js";
+import { resetRateLimits } from "../http.js";
 import { runDueJobs } from "../jobs.js";
 import { createMemoryStore } from "../store/memory.js";
 import type { ObjectStorage } from "../storage/s3.js";
@@ -166,7 +167,27 @@ async function readyVideo(bag: Deps, cookie: string, app: ReturnType<typeof crea
     return upload.assetId;
 }
 
+async function storedReading(reading: AutomaticPlateReading) {
+    const bag = deps({ readOriginal: async () => [reading] });
+    const app = createApp(bag);
+    const cookie = await sessionCookie(app);
+    const assetId = await readyVideo(bag, cookie, app);
+    const owner = (await bag.store.findOperator())!.id;
+    await bag.store.replaceAutomaticPlateReadings(owner, assetId, [reading], 1, "2026-06-01T12:00:00.000Z");
+    const stored = async () => (await bag.store.listPlateReadings(owner, assetId))[0]!;
+    const { id } = await stored();
+    const patch = async (body: Record<string, unknown>) =>
+        app.request(`/api/assets/${assetId}/plates/${id}`, {
+            method: "PATCH",
+            headers: origin({ cookie }),
+            body: JSON.stringify(body),
+        });
+    return { stored, patch };
+}
+
 describe("plate storage and owner API", () => {
+    beforeEach(() => resetRateLimits());
+
     it("lists stored plates and the videos of one plate for the owner", async () => {
         const reader: PlateReader = { readOriginal: async () => [SAMPLE] };
         const bag = deps(reader);
@@ -284,7 +305,7 @@ describe("plate storage and owner API", () => {
         const patched = await app.request(`/api/assets/${assetId}/plates/${stored[0]!.id}`, {
             method: "PATCH",
             headers: origin({ cookie }),
-            body: JSON.stringify({ number: "B XY 9999", city: "Berlin", country: "DE", confidence: 1 }),
+            body: JSON.stringify({ number: "B XY 9999", city: "Berlin", country: "DE" }),
         });
         expect(patched.status).toBe(200);
         next = [{ ...SAMPLE, number: "B AB 1234", confidence: 0.5 }];
@@ -306,8 +327,10 @@ describe("plate storage and owner API", () => {
         expect(after).toHaveLength(1);
         expect(after[0]).toMatchObject({
             number: "B XY 9999",
+            confidence: 1,
             corrected: true,
             autoNumber: "B AB 1234",
+            autoConfidence: 0.5,
         });
         const listed = await app.request("/api/plates", { headers: origin({ cookie }) });
         const body = (await listed.json()) as { plates: { number: string }[] };
@@ -338,7 +361,7 @@ describe("plate storage and owner API", () => {
         const patched = await app.request(`/api/assets/${assetId}/plates/${berlin!.id}`, {
             method: "PATCH",
             headers: origin({ cookie }),
-            body: JSON.stringify({ number: "B XY 9999", city: "Berlin", country: "DE", confidence: 1 }),
+            body: JSON.stringify({ number: "B XY 9999", city: "Berlin", country: "DE" }),
         });
         expect(patched.status).toBe(200);
         next = [
@@ -363,9 +386,15 @@ describe("plate storage and owner API", () => {
         expect(after).toHaveLength(2);
         expect(after.find((row) => row.corrected)).toMatchObject({
             number: "B XY 9999",
+            confidence: 1,
             autoNumber: "B AB 1234",
+            autoConfidence: 0.5,
         });
-        expect(after.find((row) => !row.corrected)).toMatchObject({ number: "M XY 987", corrected: false });
+        expect(after.find((row) => !row.corrected)).toMatchObject({
+            number: "M XY 987",
+            confidence: 0.4,
+            corrected: false,
+        });
     });
 
     it("adds a missing reading by hand and keeps it after a re-read", async () => {
@@ -383,7 +412,7 @@ describe("plate storage and owner API", () => {
                 number: "B XY 4242",
                 country: "de",
                 city: "Berlin",
-                confidence: 1,
+                confidence: 0.3,
                 startSec: 0.4,
                 endSec: 1.6,
                 box: { x: 210, y: 225, w: 230, h: 60 },
@@ -393,7 +422,13 @@ describe("plate storage and owner API", () => {
         const createdBody = (await created.json()) as {
             reading: { number: string; country: string; corrected: boolean };
         };
-        expect(createdBody.reading).toMatchObject({ number: "B XY 4242", country: "DE", corrected: true });
+        expect(createdBody.reading).toMatchObject({
+            number: "B XY 4242",
+            country: "DE",
+            confidence: 1,
+            corrected: true,
+            restorable: false,
+        });
         const anonymous = await app.request(`/api/assets/${assetId}/plates`, {
             method: "POST",
             headers: origin(),
@@ -417,7 +452,13 @@ describe("plate storage and owner API", () => {
         await runDueJobs(bag, 1);
         const after = await bag.store.listPlateReadings(owner, assetId);
         expect(after).toHaveLength(1);
-        expect(after[0]).toMatchObject({ number: "B XY 4242", city: "Berlin", corrected: true });
+        expect(after[0]).toMatchObject({
+            number: "B XY 4242",
+            city: "Berlin",
+            confidence: 1,
+            corrected: true,
+            autoConfidence: SAMPLE.confidence,
+        });
     });
 
     it("corrects two plates in one video separately", async () => {
@@ -441,18 +482,59 @@ describe("plate storage and owner API", () => {
         const first = await app.request(`/api/assets/${assetId}/plates/${berlin!.id}`, {
             method: "PATCH",
             headers: origin({ cookie }),
-            body: JSON.stringify({ number: "B XY 1111", city: "Berlin", country: "DE", confidence: 1 }),
+            body: JSON.stringify({ number: "B XY 1111", city: "Berlin", country: "DE" }),
         });
         const second = await app.request(`/api/assets/${assetId}/plates/${munich!.id}`, {
             method: "PATCH",
             headers: origin({ cookie }),
-            body: JSON.stringify({ number: "M ZZ 222", city: "München", country: "DE", confidence: 0.8 }),
+            body: JSON.stringify({ number: "M ZZ 222", city: "München", country: "DE" }),
         });
         expect(first.status).toBe(200);
         expect(second.status).toBe(200);
         const after = await bag.store.listPlateReadings(owner, assetId);
         expect(after.map((row) => row.number).sort()).toEqual(["B XY 1111", "M ZZ 222"]);
         expect(after.every((row) => row.corrected)).toBe(true);
+    });
+
+    it.each([
+        { number: "B XY 9999" },
+        { country: "AT" },
+        { city: "Potsdam" },
+        { city: null },
+        { number: "B XY 9999", confidence: 0.2 },
+        { city: "Potsdam", confidence: "high" },
+    ])("stores a correction of %j as sure", async (body) => {
+        const { stored, patch } = await storedReading({ ...SAMPLE, confidence: 0.42 });
+        expect(await stored(), "before the correction").toMatchObject({ confidence: 0.42, corrected: false });
+        const patched = await patch(body);
+        expect(patched.status).toBe(200);
+        expect(((await patched.json()) as { reading: unknown }).reading).toMatchObject({
+            confidence: 1,
+            corrected: true,
+        });
+        expect(await stored(), "after the correction").toMatchObject({
+            ...body,
+            confidence: 1,
+            corrected: true,
+            autoConfidence: 0.42,
+        });
+    });
+
+    it("leaves the stored reading unchanged when a patch only sends confidence", async () => {
+        const { stored, patch } = await storedReading({ ...SAMPLE, confidence: 0.42 });
+        const before = await stored();
+        expect((await patch({ confidence: 0.9 })).status).toBe(400);
+        expect(await stored()).toEqual(before);
+    });
+
+    it("restores the automatic reading with its confidence", async () => {
+        const automatic = { ...SAMPLE, confidence: 0.42 };
+        const { stored, patch } = await storedReading(automatic);
+        expect((await patch({ number: "W AB 12", country: "AT", city: "Wien" })).status).toBe(200);
+        expect(await stored()).toMatchObject({ confidence: 1, corrected: true });
+        const restored = await patch({ corrected: false, confidence: 1 });
+        expect(restored.status).toBe(200);
+        expect(await stored()).toMatchObject({ ...automatic, corrected: false });
     });
 
     it("stores a plate read failure without the plate text", async () => {

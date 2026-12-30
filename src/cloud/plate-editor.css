@@ -50,6 +50,18 @@
     gap: var(--dc-space-2);
 }
 
+.dashbase-plate-confidence,
+.dashbase-plate-confidence-value {
+    margin: 0;
+}
+
+.dashbase-plate-confidence-value {
+    color: var(--fg);
+    font-size: var(--dc-text-sm);
+    font-variant-numeric: tabular-nums;
+    line-height: 1.4;
+}
+
 .dashbase-plate-editor .dc-btn {
     min-height: 40px;
     width: 100%;

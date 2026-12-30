@@ -1,5 +1,6 @@
 import postgres from "postgres";
 import { assignCorrectionMatches } from "../plates/merge.js";
+import { OWNER_PLATE_CONFIDENCE } from "../plates/types.js";
 import { buildSummary } from "../summary.js";
 import type {
     AssetListQuery,
@@ -7,6 +8,7 @@ import type {
     AutomaticPlateReading,
     CollectionRow,
     JobRow,
+    ManualPlateReading,
     PlateCorrection,
     PlateReadingRow,
     PasskeyChallengeRow,
@@ -1163,7 +1165,7 @@ class PostgresStore implements Store {
             WHERE id = ${assetId} AND user_id = ${userId}`;
     }
 
-    async insertManualPlateReading(userId: string, assetId: string, reading: AutomaticPlateReading, at: string) {
+    async insertManualPlateReading(userId: string, assetId: string, reading: ManualPlateReading, at: string) {
         const asset = await this.sql<{ id: string }[]>`
             SELECT id FROM media_assets
             WHERE id = ${assetId} AND user_id = ${userId} AND deleted_at IS NULL`;
@@ -1176,9 +1178,9 @@ class PostgresStore implements Store {
                 auto_number, auto_country, auto_city, auto_confidence, corrected, created_at, updated_at
             ) VALUES (
                 ${id}, ${userId}, ${assetId}, ${reading.number}, ${reading.country}, ${reading.city},
-                ${reading.confidence}, ${reading.startSec}, ${reading.endSec}, ${reading.boxX}, ${reading.boxY},
+                ${OWNER_PLATE_CONFIDENCE}, ${reading.startSec}, ${reading.endSec}, ${reading.boxX}, ${reading.boxY},
                 ${reading.boxW}, ${reading.boxH}, ${reading.number}, ${reading.country}, ${reading.city},
-                ${reading.confidence}, true, ${at}, ${at}
+                ${OWNER_PLATE_CONFIDENCE}, true, ${at}, ${at}
             )`;
         const rows = await this.sql<Record<string, unknown>[]>`
             SELECT ${this.sql.unsafe(PLATE)} FROM plate_readings r
@@ -1205,7 +1207,7 @@ class PostgresStore implements Store {
                     number = ${patch.number ?? row.number},
                     country = ${patch.country === undefined ? row.country : patch.country},
                     city = ${patch.city === undefined ? row.city : patch.city},
-                    confidence = ${patch.confidence ?? row.confidence},
+                    confidence = ${OWNER_PLATE_CONFIDENCE},
                     corrected = true,
                     updated_at = ${at}
                 WHERE id = ${readingId} AND user_id = ${userId}`;

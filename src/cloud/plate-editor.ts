@@ -23,6 +23,12 @@ interface PlateListResponse {
     readings?: EditorPlateReading[];
 }
 
+interface PlateFields {
+    number: string;
+    country: string | null;
+    city: string | null;
+}
+
 let paintToken = 0;
 let currentId: string | null = null;
 
@@ -113,6 +119,7 @@ function readingCard(assetId: string, reading: EditorPlateReading, status: HTMLE
         head.append(flag);
     }
     const fields = plateFields(reading.id, reading);
+    fields.grid.append(confidenceValue(reading));
     const save = document.createElement("button");
     save.type = "submit";
     save.className = "dc-btn dc-btn--primary";
@@ -163,7 +170,7 @@ function addCard(
     const name = document.createElement("p");
     name.className = "dashbase-plate-card-title";
     name.textContent = ct("addPlate");
-    const fields = plateFields("new", { number: "", country: "", city: "", confidence: 1 });
+    const fields = plateFields("new", { number: "", country: "", city: "" });
     const save = document.createElement("button");
     save.type = "submit";
     save.className = "dc-btn dc-btn--secondary";
@@ -188,13 +195,7 @@ function addCard(
     return card;
 }
 
-function plateFields(
-    key: string,
-    values: { number: string; country: string | null; city: string | null; confidence: number },
-): {
-    grid: HTMLElement;
-    read: () => { number: string; country: string | null; city: string | null; confidence: number } | null;
-} {
+function plateFields(key: string, values: PlateFields): { grid: HTMLElement; read: () => PlateFields | null } {
     const grid = document.createElement("div");
     grid.className = "dashbase-plate-card-grid";
     const number = textInput(`dashbase-plate-number-${key}`, ct("plateNumber"), values.number);
@@ -202,35 +203,38 @@ function plateFields(
     country.placeholder = ct("plateCountryHint");
     country.maxLength = 8;
     const city = textInput(`dashbase-plate-city-${key}`, ct("plateCity"), values.city ?? "");
-    const confidence = document.createElement("input");
-    confidence.id = `dashbase-plate-confidence-${key}`;
-    confidence.type = "number";
-    confidence.min = "0";
-    confidence.max = "100";
-    confidence.step = "1";
-    confidence.inputMode = "numeric";
-    confidence.value = String(Math.round(values.confidence * 100));
     grid.append(
         labeled(ct("plateNumber"), number),
         labeled(ct("plateCountry"), country),
         labeled(ct("plateCity"), city),
-        labeled(ct("plateConfidence"), confidence),
     );
     return {
         grid,
         read: () => {
             const nextNumber = number.value.trim();
             if (!nextNumber) return null;
-            const percent = Number(confidence.value);
-            const nextConfidence = Number.isFinite(percent) ? Math.max(0, Math.min(1, percent / 100)) : 1;
             return {
                 number: nextNumber,
                 country: country.value.trim() ? country.value.trim().toUpperCase() : null,
                 city: city.value.trim() ? city.value.trim() : null,
-                confidence: nextConfidence,
             };
         },
     };
+}
+
+/** Read-only: the server sets the confidence when the owner saves a correction. */
+function confidenceValue(reading: EditorPlateReading): HTMLElement {
+    const wrap = document.createElement("dl");
+    wrap.className = "dashbase-library-detail-field dashbase-plate-confidence";
+    const label = document.createElement("dt");
+    label.className = "dashbase-library-detail-label";
+    label.textContent = ct("plateConfidence");
+    const value = document.createElement("dd");
+    value.id = `dashbase-plate-confidence-${reading.id}`;
+    value.className = "dashbase-plate-confidence-value";
+    value.textContent = String(Math.round(reading.confidence * 100));
+    wrap.append(label, value);
+    return wrap;
 }
 
 function textInput(id: string, label: string, value: string): HTMLInputElement {

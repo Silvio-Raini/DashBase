@@ -4,7 +4,7 @@ import { jsonError, readBody, stringField } from "../http.js";
 import { groupPlates, parsePlateKey, plateKey, presentReading } from "../plates/catalog.js";
 import { compactPlateText } from "../plates/format.js";
 import { defaultManualPlateBox, defaultManualPlateSpan } from "../plates/manual.js";
-import type { AutomaticPlateReading, PlateCorrection } from "../plates/types.js";
+import type { ManualPlateReading, PlateCorrection } from "../plates/types.js";
 import { presentAsset } from "./library.js";
 
 export function registerPlates(app: Hono, deps: Deps): void {
@@ -80,6 +80,7 @@ function userId(c: { get: (key: "userId") => string }): string {
     return c.get("userId");
 }
 
+/** Ignores a client-supplied `confidence`: the store owns it. */
 function correctionFrom(body: Record<string, unknown>): PlateCorrection | null {
     const patch: PlateCorrection = {};
     if (body.corrected === false) {
@@ -93,18 +94,7 @@ function correctionFrom(body: Record<string, unknown>): PlateCorrection | null {
     }
     if ("country" in body) patch.country = optionalText(body.country);
     if ("city" in body) patch.city = optionalText(body.city);
-    if ("confidence" in body) {
-        if (typeof body.confidence !== "number" || !Number.isFinite(body.confidence)) return null;
-        patch.confidence = Math.max(0, Math.min(1, body.confidence));
-    }
-    if (
-        patch.number === undefined &&
-        patch.country === undefined &&
-        patch.city === undefined &&
-        patch.confidence === undefined
-    ) {
-        return null;
-    }
+    if (patch.number === undefined && patch.country === undefined && patch.city === undefined) return null;
     return patch;
 }
 
@@ -119,20 +109,15 @@ function manualFrom(
     body: Record<string, unknown>,
     asset: { width: number | null; height: number | null; durationSec: number | null },
     existingCount: number,
-): AutomaticPlateReading | null {
+): ManualPlateReading | null {
     const number = stringField(body, "number");
     if (!number || !compactPlateText(number)) return null;
-    const confidence =
-        typeof body.confidence === "number" && Number.isFinite(body.confidence)
-            ? Math.max(0, Math.min(1, body.confidence))
-            : 1;
     const span = defaultManualPlateSpan(asset.durationSec, optionalNumber(body.startSec), optionalNumber(body.endSec));
     const box = boxFrom(body.box) ?? defaultManualPlateBox(asset.width, asset.height, existingCount);
     return {
         number,
         country: optionalCountry(body.country),
         city: optionalText(body.city),
-        confidence,
         startSec: span.startSec,
         endSec: span.endSec,
         boxX: box.boxX,
