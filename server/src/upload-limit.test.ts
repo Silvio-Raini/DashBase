@@ -9,7 +9,7 @@ import { createStoragePathConfig } from "./storage-path.js";
 import { DEFAULT_LAN_UPLOAD_LIMIT } from "./upload-limit.js";
 
 const ORIGIN = "https://dashbase.example.com";
-const REMOTE = { limit: 5, isLocal: false };
+const REMOTE = { limit: 3, isLocal: false };
 const closers: (() => void)[] = [];
 
 afterEach(() => {
@@ -75,14 +75,14 @@ async function start(vars: Record<string, string> = {}) {
 describe("GET /api/upload-limit", () => {
     it("raises the limit for a local client behind the proxy", async () => {
         const { ask } = await start();
-        expect(DEFAULT_LAN_UPLOAD_LIMIT).toBeGreaterThan(5);
+        expect(DEFAULT_LAN_UPLOAD_LIMIT).toBeGreaterThan(3);
         expect(await ask({ "x-forwarded-for": "192.168.1.20" })).toEqual({
             limit: DEFAULT_LAN_UPLOAD_LIMIT,
             isLocal: true,
         });
     });
 
-    it("keeps five for tunnel traffic, public clients and unclear requests", async () => {
+    it("keeps three for tunnel traffic, public clients and unclear requests", async () => {
         const { ask } = await start();
         expect(await ask({ "x-forwarded-for": "172.18.0.9", "cf-ray": "8f00aa-FRA" })).toEqual(REMOTE);
         expect(await ask({ "x-forwarded-for": "172.18.0.9", "cf-connecting-ip": "203.0.113.9" })).toEqual(REMOTE);
@@ -90,10 +90,17 @@ describe("GET /api/upload-limit", () => {
         expect(await ask()).toEqual(REMOTE);
     });
 
-    it("applies the configured limit and trusted proxies", async () => {
+    it("applies the configured limits and trusted proxies", async () => {
         const trusted = await start({ DASHBASE_LAN_UPLOAD_LIMIT: "12", DASHBASE_TRUSTED_PROXIES: "127.0.0.0/8" });
         expect(await trusted.ask({ "x-forwarded-for": "10.0.0.7" })).toEqual({ limit: 12, isLocal: true });
         expect(await trusted.ask({ "x-forwarded-for": "203.0.113.9" })).toEqual(REMOTE);
+        const custom = await start({ DASHBASE_UPLOAD_LIMIT: "2" });
+        expect(await custom.ask({ "x-forwarded-for": "203.0.113.9" })).toEqual({ limit: 2, isLocal: false });
+        expect(await custom.ask({ "cf-ray": "8f00aa-FRA" })).toEqual({ limit: 2, isLocal: false });
+        expect(await custom.ask({ "x-forwarded-for": "10.0.0.7" })).toEqual({
+            limit: DEFAULT_LAN_UPLOAD_LIMIT,
+            isLocal: true,
+        });
         const other = await start({ DASHBASE_TRUSTED_PROXIES: "10.9.9.9" });
         expect(await other.ask({ "x-forwarded-for": "10.0.0.7" })).toEqual(REMOTE);
     });
@@ -104,7 +111,7 @@ describe("GET /api/upload-limit", () => {
         expect(response.status).toBe(401);
     });
 
-    it("falls back to five without a socket", async () => {
+    it("falls back to three without a socket", async () => {
         const app = createTestApp({});
         const cookie = await signIn(app);
         const response = await app.request("/api/upload-limit", {

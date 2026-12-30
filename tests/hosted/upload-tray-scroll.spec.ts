@@ -145,7 +145,7 @@ async function startQueue(page: Page) {
     await expect(tray.locator(".dashbase-upload-tray-row")).toHaveCount(30);
     await expect(rowOf(tray, 2)).toHaveAttribute("data-status", "uploading");
     await expect(tray.locator('[data-state="running"]')).toHaveCount(4);
-    await expect.poll(() => [2, 3, 4, 5, 6].every(queue.isHolding)).toBe(true);
+    await expect.poll(() => [2, 3, 4].every(queue.isHolding)).toBe(true);
     return { queue, tray, body: tray.locator(".dashbase-upload-tray-body") };
 }
 

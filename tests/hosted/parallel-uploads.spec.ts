@@ -131,7 +131,7 @@ function rowOf(tray: Locator, name: string): Locator {
 
 const clips = (count: number) => Array.from({ length: count }, (_, index) => `clip${index + 1}`);
 
-test("five uploads run at once, each with its own progress", async ({ page }) => {
+test("three uploads run at once, each with its own progress", async ({ page }) => {
     const server = await mockUploads(page);
     const tray = await openLibrary(page);
     const ids = clips(7);
@@ -139,9 +139,9 @@ test("five uploads run at once, each with its own progress", async ({ page }) =>
         page,
         ids.map((id) => `${id}.mp4`),
     );
-    await expect.poll(server.held).toEqual(ids.slice(0, 5));
-    await expect(tray.locator('[data-status="uploading"]')).toHaveCount(5);
-    await expect(tray.locator('[data-status="queued"]')).toHaveCount(2);
+    await expect.poll(server.held).toEqual(ids.slice(0, 3));
+    await expect(tray.locator('[data-status="uploading"]')).toHaveCount(3);
+    await expect(tray.locator('[data-status="queued"]')).toHaveCount(4);
     const title = tray.locator(".dashbase-upload-tray-head strong");
     await expect(title).toHaveText("Uploading: 0 of 7 done");
 
@@ -151,19 +151,17 @@ test("five uploads run at once, each with its own progress", async ({ page }) =>
                 window.reportUploadProgress(id, (index + 1) / 10);
             });
         },
-        ids.slice(0, 5),
+        ids.slice(0, 3),
     );
     await expect(tray.locator('[data-status="uploading"] .dashbase-upload-tray-meta')).toHaveText([
         "10%",
         "20%",
         "30%",
-        "40%",
-        "50%",
     ]);
 
     server.finish("clip3");
     await expect(title).toHaveText("Uploading: 1 of 7 done");
-    await expect.poll(server.held).toEqual(["clip1", "clip2", "clip4", "clip5", "clip6"]);
+    await expect.poll(server.held).toEqual(["clip1", "clip2", "clip4"]);
     expect(server.completed[0]?.expected, "uploads in flight are still expected").toEqual([
         "clip1.mp4",
         "clip2.mp4",
@@ -207,7 +205,7 @@ test("a failed or duplicate file leaves the others running and can be retried", 
         ids.map((id) => `${id}.mp4`),
     );
     await expect(rowOf(tray, "clip1.mp4")).toHaveAttribute("data-status", "failed");
-    await expect.poll(server.held).toEqual(["clip3", "clip4", "clip5", "clip6"]);
+    await expect.poll(server.held).toEqual(["clip3", "clip4"]);
 
     server.refuse.clear();
     await expect.poll(server.held, "a passing failure is retried").toContain("clip2");
@@ -287,16 +285,16 @@ test("a local connection runs more uploads at once and says so", async ({ page }
     await expect(local).toBeHidden();
 });
 
-test("a remote connection keeps five uploads and shows no marker", async ({ page }) => {
+test("a remote connection uses the server's limit and shows no marker", async ({ page }) => {
     const server = await mockUploads(page);
-    await mockLimit(page, 5, false, "h2");
+    await mockLimit(page, 4, false, "h2");
     const tray = await openLibrary(page);
     await enqueue(
         page,
         clips(7).map((id) => `${id}.mp4`),
     );
-    await expect.poll(() => server.held().length).toBe(5);
-    await expect(tray.locator('[data-status="queued"]')).toHaveCount(2);
+    await expect.poll(() => server.held().length).toBe(4);
+    await expect(tray.locator('[data-status="queued"]')).toHaveCount(3);
     await expect(tray.locator(".dashbase-upload-tray-local")).toBeHidden();
 });
 
