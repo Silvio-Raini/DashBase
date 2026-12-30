@@ -106,8 +106,16 @@ async function seek(page: Page, time: number): Promise<void> {
     }, time);
 }
 
+/** Waits until the estimate is loaded, so that a hidden line is a choice and not a delay. */
+async function expectNoLine(page: Page): Promise<void> {
+    await expect(page.locator(BADGE)).toHaveCount(1);
+    await expect(page.locator(BADGE)).toBeHidden();
+    await expect(page.locator(LABEL)).toBeHidden();
+}
+
 /** The line runs from the bottom middle of the 16:9 picture to `target`, with its label on or beside it. */
 async function expectLine(page: Page, target: { x: number; y: number }): Promise<void> {
+    await expect(page.locator(BADGE)).toBeVisible();
     await expect(page.locator(LINE)).toHaveCSS("stroke", VEHICLE_COLOR);
     const tile = (await page.locator(FRONT).boundingBox())!;
     const w = Math.min(tile.width, (tile.height * 16) / 9);
@@ -141,10 +149,13 @@ async function expectLine(page: Page, target: { x: number; y: number }): Promise
     expect(label.x + label.width).toBeGreaterThan(midX);
 }
 
-test("the player shows the estimated distance only where one is known", async ({ page }) => {
+test("an estimate alone offers the toggle, and the player shows it only where one is known", async ({ page }) => {
     await mockDistance(page, SEGMENTS);
     await open(page);
     await seek(page, 1);
+    await expect(page.locator(TOGGLE)).toHaveAttribute("aria-pressed", "false");
+    await expectNoLine(page);
+    await page.locator(TOGGLE).click();
     await expect(page.locator(BADGE)).toBeVisible();
     await expect(page.locator(BADGE)).toContainText("Distance ahead");
     await expect(page.locator(VALUE)).toHaveText("about 7 m");
@@ -159,11 +170,23 @@ test("the player shows the estimated distance only where one is known", async ({
     await expect(page.locator(VALUE), "playback runs into the next stretch").toHaveText("about 18 m");
     await expect(page.locator(BADGE)).toBeVisible();
     await expectLine(page, FAR);
+
+    await pausePlayback(page);
+    await seek(page, 1);
+    await expectLine(page, NEAR);
+    await page.locator(TOGGLE).click();
+    await expectNoLine(page);
+    await seek(page, 4.5);
+    await expectNoLine(page);
+    await page.locator(TOGGLE).click();
+    await expect(page.locator(VALUE), "switching on again shows the current moment").toHaveText("about 18 m");
+    await expectLine(page, FAR);
 });
 
 test("the estimate follows the saved cut and stays out of the export preview", async ({ page }) => {
     await mockDistance(page, SEGMENTS, { overlay: { trimStartSec: 4, trimEndSec: 6 } });
     await open(page);
+    await page.locator(TOGGLE).click();
     await expect(page.locator(VALUE)).toHaveText("about 18 m");
 
     await page.locator("#player-fullscreen").click();
@@ -184,9 +207,10 @@ test("a pending recording shows the estimate in German", async ({ page }) => {
     await mockAnalysis(page, [], { reviewStatus: "pending" });
     await open(page, "de/pending");
     await seek(page, 1);
+    await expectNoLine(page);
+    await page.locator(TOGGLE).click();
     await expect(page.locator(BADGE)).toContainText("Abstand nach vorn");
     await expect(page.locator(VALUE)).toHaveText("ca. 7 m");
-    await expect(page.locator(TOGGLE)).toBeVisible();
     await expectLine(page, NEAR);
     await shot(page, "following-distance-desktop");
 });
@@ -197,6 +221,7 @@ test("the label of a long line sits on its middle", async ({ page }) => {
     await mockDistance(page, [stretch(0, 5.5, 25, high)]);
     await open(page);
     await seek(page, 1);
+    await page.locator(TOGGLE).click();
     await expectLine(page, high);
     const tile = (await page.locator(FRONT).boundingBox())!;
     const label = (await page.locator(LABEL).boundingBox())!;
@@ -264,6 +289,7 @@ test("only the front camera of a capture carries the estimate", async ({ page })
     await open(page);
     await waitForVideo(page, "#player-rear");
     await seek(page, 1);
+    await page.locator(TOGGLE).click();
     await expect(page.locator(`${FRONT} ${BADGE}`)).toBeVisible();
     await expect(page.locator(BADGE)).toHaveCount(1);
     expect(rearRequests).toBe(0);
@@ -284,7 +310,7 @@ test("a recording without an estimate shows nothing", async ({ page }) => {
     await expect(page.locator(TOGGLE)).toBeHidden();
 });
 
-test("the video analysis toggle outlines vehicles and plates together", async ({ page }) => {
+test("the video analysis toggle shows vehicles, plates and the estimate together", async ({ page }) => {
     await page.setViewportSize({ width: 1440, height: 900 });
     await mockAnalysis(page);
     await open(page, "de/library");
@@ -293,23 +319,46 @@ test("the video analysis toggle outlines vehicles and plates together", async ({
     await expect(toggle).toHaveText("Videoanalyse");
     await expect(toggle.locator("span")).toBeVisible();
     await expect(toggle).toHaveAttribute("aria-pressed", "false");
-    await expect(page.locator(BADGE)).toBeVisible();
+    await expectNoLine(page);
     await expect(page.locator(".analysis-box")).toHaveCount(0);
+    await shot(page, "video-analysis-desktop-off");
 
     await toggle.click();
     await expectBothKinds(page);
+    await expectLine(page, NEAR);
     await page.mouse.move(700, 100);
     await shot(page, "video-analysis-desktop");
 
     await page.locator("#player-export").click();
     await expect(page.locator("body")).toHaveClass(/export-mode/);
     await expect(page.locator(".analysis-box")).toHaveCount(0);
+    await expectNoLine(page);
     await page.locator("#export-panel-close").click();
     await expectBothKinds(page);
+    await expectLine(page, NEAR);
 
     await toggle.click();
     await expect(page.locator(".analysis-box")).toHaveCount(0);
-    await expect(page.locator(BADGE)).toBeVisible();
+    await expectNoLine(page);
+});
+
+test("an estimate that arrives after the toggle was switched on appears at once", async ({ page }) => {
+    await mockAnalysis(page);
+    let release = () => {};
+    const held = new Promise<void>((resolve) => {
+        release = resolve;
+    });
+    await page.route(`**/api/assets/${ASSET_ID}/following-distance`, async (route) => {
+        await held;
+        await route.fulfill({ json: { segments: SEGMENTS, vehicles: VEHICLES } });
+    });
+    await open(page);
+    await seek(page, 1);
+    await page.locator(TOGGLE).click();
+    await expect(page.locator(PLATE)).toHaveCount(1);
+    await expect(page.locator(BADGE)).toHaveCount(0);
+    release();
+    await expectLine(page, NEAR);
 });
 
 test("vehicles alone offer the video analysis toggle", async ({ page }) => {
@@ -342,10 +391,18 @@ test.describe("when the estimate cannot be loaded", () => {
 test.describe("phone", () => {
     test.use({ hasTouch: true, isMobile: true, viewport: { width: 390, height: 844 } });
 
+    async function switchAnalysis(page: Page): Promise<void> {
+        await page.locator("#player-overflow").tap();
+        await page.locator("#player-overflow-menu").getByRole("button", { name: "Videoanalyse" }).tap();
+        await expect(page.locator("#player-overflow-menu")).toBeHidden();
+    }
+
     test("the estimate fits on the picture", async ({ page }) => {
         await mockDistance(page, SEGMENTS);
         await open(page, "de/library");
         await seek(page, 1);
+        await expectNoLine(page);
+        await switchAnalysis(page);
         await expect(page.locator(VALUE)).toHaveText("ca. 7 m");
         await expectLine(page, NEAR);
         await shot(page, "following-distance-phone");
@@ -359,11 +416,15 @@ test.describe("phone", () => {
         await seek(page, 1);
         await expect(page.locator(TOGGLE)).toHaveAttribute("data-overflow-hidden", "true");
         await expect(page.locator(".analysis-box")).toHaveCount(0);
-        await page.locator("#player-overflow").tap();
-        const entry = page.locator("#player-overflow-menu").getByRole("button", { name: "Videoanalyse" });
         await expect(page.locator(TOGGLE)).toHaveAttribute("aria-pressed", "false");
-        await entry.tap();
+        await expectNoLine(page);
+        await switchAnalysis(page);
         await expectBothKinds(page);
+        await expectLine(page, NEAR);
         await shot(page, "video-analysis-phone");
+
+        await switchAnalysis(page);
+        await expect(page.locator(".analysis-box")).toHaveCount(0);
+        await expectNoLine(page);
     });
 });
