@@ -189,8 +189,16 @@ export function registerLibrary(app: Hono, deps: Deps): void {
         if (!Number.isInteger(partNumber) || partNumber < 1 || partNumber > partCount) {
             return jsonError(c, 400, "invalid_part");
         }
-        const bytes = new Uint8Array(await c.req.arrayBuffer());
-        const written = await deps.storage.writePart(upload.s3UploadId, partNumber, bytes);
+        const expected = expectedPartSize(upload, partNumber);
+        if (Number(c.req.header("content-length") ?? 0) > expected) return jsonError(c, 400, "invalid_part");
+        const body = c.req.raw.body ?? [];
+        const written = await deps.storage.writePart(
+            upload.s3UploadId,
+            partNumber,
+            body as AsyncIterable<Uint8Array>,
+            expected,
+        );
+        if (!written) return jsonError(c, 400, "invalid_part");
         return c.json({ etag: written.etag, size: written.size }, 200);
     });
 
@@ -212,9 +220,7 @@ export function registerLibrary(app: Hono, deps: Deps): void {
             etag = remote.find((part) => part.partNumber === partNumber)?.etag ?? "";
         }
         if (!etag) return jsonError(c, 400, "invalid_part");
-        const expected =
-            partNumber === partCount ? upload.byteSize - upload.partSize * (partCount - 1) : upload.partSize;
-        if (size !== expected) return jsonError(c, 400, "invalid_part");
+        if (size !== expectedPartSize(upload, partNumber)) return jsonError(c, 400, "invalid_part");
         await deps.store.savePart(upload.id, { partNumber, etag, size });
         return c.json({ ok: true });
     });
@@ -978,4 +984,8 @@ function settingsDocument(value: unknown): Record<string, string> | null {
 
 function oneOf<T extends string>(value: string | undefined, allowed: readonly T[]): T | null {
     return allowed.includes(value as T) ? (value as T) : null;
+}
+
+function expectedPartSize(upload: { byteSize: number; partSize: number }, partNumber: number): number {
+    return Math.min(upload.partSize, upload.byteSize - upload.partSize * (partNumber - 1));
 }
