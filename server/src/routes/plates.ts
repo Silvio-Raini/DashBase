@@ -20,10 +20,8 @@ import { presentAsset } from "./library.js";
 
 export function registerPlates(app: Hono, deps: Deps): void {
     app.get("/api/plates", async (c) => {
-        const owner = userId(c);
-        const readings = await deps.store.listOwnerPlateReadings(owner);
+        const { readings, captures } = await approvedReadings(deps, userId(c));
         const language = requestRegionLanguage(c.req);
-        const captures = await capturesOfReadings(deps, owner, readings);
         const plates = groupPlates(readings, (id) => captures.get(id)?.key ?? id);
         return c.json({ plates: plates.map((plate) => localizeOrigin(plate, language)) });
     });
@@ -31,13 +29,13 @@ export function registerPlates(app: Hono, deps: Deps): void {
     app.get("/api/plates/:key/assets", async (c) => {
         const parsed = parsePlateKey(c.req.param("key"));
         if (!parsed) return jsonError(c, 404, "not_found");
-        const owner = userId(c);
-        const readings = (await deps.store.listOwnerPlateReadings(owner)).filter(
+        const { readings, captures } = await approvedReadings(
+            deps,
+            userId(c),
             (row) => compactPlateText(row.number) === parsed.compact && (row.country ?? null) === parsed.country,
         );
         if (readings.length === 0) return jsonError(c, 404, "not_found");
         const language = requestRegionLanguage(c.req);
-        const captures = await capturesOfReadings(deps, owner, readings);
         const assets = [...new Set(captures.values())].map((capture) => {
             const seen = capture.members.filter((member) => readings.some((row) => row.assetId === member.id));
             const ids = new Set(seen.map((member) => member.id));
@@ -135,14 +133,21 @@ export function registerPlates(app: Hono, deps: Deps): void {
     });
 }
 
-/** The capture of every asset these readings were found in, in the readings' order. */
-async function capturesOfReadings(
+/**
+ * Readings of approved recordings and the capture of each of those recordings,
+ * in the readings' order. The filter applies on read, so readings of pending
+ * recordings stay stored and follow a later change of the review status.
+ * Each camera counts by its own status: a capture can be approved in part.
+ */
+async function approvedReadings(
     deps: Deps,
     owner: string,
-    readings: readonly PlateReadingRow[],
-): Promise<Map<string, CaptureGroup>> {
-    const ids = [...new Set(readings.map((row) => row.assetId))];
-    if (ids.length === 0) return new Map();
+    matches: (row: PlateReadingRow) => boolean = () => true,
+): Promise<{ readings: PlateReadingRow[]; captures: Map<string, CaptureGroup> }> {
+    const stored = (await deps.store.listOwnerPlateReadings(owner)).filter(matches);
+    const captures = new Map<string, CaptureGroup>();
+    const ids = [...new Set(stored.map((row) => row.assetId))];
+    if (ids.length === 0) return { readings: [], captures };
     const originals = await deps.store.listOriginalVideos(owner);
     const known = new Set(originals.map((row) => row.id));
     const rows: AssetRow[] = [...originals];
@@ -153,12 +158,12 @@ async function capturesOfReadings(
     }
     const byAsset = new Map<string, CaptureGroup>();
     for (const group of captureGroups(rows)) for (const member of group.members) byAsset.set(member.id, group);
-    const found = new Map<string, CaptureGroup>();
+    const approved = new Set(rows.filter((row) => row.reviewStatus === "approved").map((row) => row.id));
     for (const id of ids) {
         const group = byAsset.get(id);
-        if (group) found.set(id, group);
+        if (group && approved.has(id)) captures.set(id, group);
     }
-    return found;
+    return { readings: stored.filter((row) => captures.has(row.assetId)), captures };
 }
 
 const MAX_ALSO_READINGS = 200;
