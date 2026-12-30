@@ -211,6 +211,19 @@ export type CloudKey =
     | "restorePlate"
     | "plateCorrected"
     | "plateNumberRequired"
+    | "editorPlatesLoading"
+    | "editorPlatesFailed"
+    | "emptyEditorPlatesHint"
+    | "editPlate"
+    | "jumpToPlate"
+    | "plateOutsideCut"
+    | "plateNoTime"
+    | "plateUncertainShort"
+    | "cancelPlateEdit"
+    | "addPlateShort"
+    | "plateSaveFailed"
+    | "plateAddedAt"
+    | "plateRestored"
     | "routePlaces"
     | "platePlaces"
     | "placeCities"
@@ -429,7 +442,7 @@ const en: Record<CloudKey, string> = {
     unknownCountry: "Unknown country",
     plateUncertain: "This number is not surely readable.",
     editorPlates: "Plates",
-    editorPlatesHint: "Correct a reading, or add a plate the recording missed.",
+    editorPlatesHint: "Choose a time to see that moment in the video.",
     emptyEditorPlates: "No plates stored for this recording.",
     plateNumber: "Number",
     plateCountry: "Country",
@@ -441,6 +454,19 @@ const en: Record<CloudKey, string> = {
     restorePlate: "Use automatic reading",
     plateCorrected: "Corrected",
     plateNumberRequired: "Enter a plate number.",
+    editorPlatesLoading: "Loading plates…",
+    editorPlatesFailed: "Couldn't load the plates.",
+    emptyEditorPlatesHint: "Add one by hand at the moment shown in the video.",
+    editPlate: "Edit {name}",
+    jumpToPlate: "Show in video at {name}",
+    plateOutsideCut: "Outside the cut",
+    plateNoTime: "No time",
+    plateUncertainShort: "Uncertain",
+    cancelPlateEdit: "Cancel",
+    addPlateShort: "Add",
+    plateSaveFailed: "Couldn't save the plate. Check the entries and try again.",
+    plateAddedAt: "Saved at {name} in the video.",
+    plateRestored: "Automatic reading restored",
     routePlaces: "From the driven route",
     platePlaces: "From recognized plates",
     placeCities: "Cities",
@@ -660,7 +686,7 @@ const de: Record<CloudKey, string> = {
     unknownCountry: "Unbekanntes Land",
     plateUncertain: "Diese Nummer ist nicht sicher lesbar.",
     editorPlates: "Kennzeichen",
-    editorPlatesHint: "Korrigiere eine Lesung oder trage ein Kennzeichen ein, das die Aufnahme übersehen hat.",
+    editorPlatesHint: "Wähle einen Zeitpunkt, um diese Stelle im Video zu sehen.",
     emptyEditorPlates: "Für diese Aufnahme ist noch kein Kennzeichen gespeichert.",
     plateNumber: "Nummer",
     plateCountry: "Land",
@@ -672,6 +698,19 @@ const de: Record<CloudKey, string> = {
     restorePlate: "Automatische Lesung verwenden",
     plateCorrected: "Korrigiert",
     plateNumberRequired: "Trage eine Kennzeichennummer ein.",
+    editorPlatesLoading: "Kennzeichen werden geladen…",
+    editorPlatesFailed: "Die Kennzeichen konnten nicht geladen werden.",
+    emptyEditorPlatesHint: "Trage eines von Hand ein, an der Stelle, die das Video gerade zeigt.",
+    editPlate: "{name} bearbeiten",
+    jumpToPlate: "Im Video bei {name} zeigen",
+    plateOutsideCut: "Außerhalb des Schnitts",
+    plateNoTime: "Ohne Zeitpunkt",
+    plateUncertainShort: "Unsicher",
+    cancelPlateEdit: "Abbrechen",
+    addPlateShort: "Hinzufügen",
+    plateSaveFailed: "Das Kennzeichen konnte nicht gespeichert werden. Prüfe die Eingaben und versuch es noch einmal.",
+    plateAddedAt: "Wird bei {name} im Video gespeichert.",
+    plateRestored: "Automatische Lesung wiederhergestellt",
     routePlaces: "Aus der gefahrenen Route",
     platePlaces: "Aus erkannten Kennzeichen",
     placeCities: "Städte",
@@ -695,7 +734,7 @@ export function ct(key: CloudKey): string {
 
 /** Fills `{name}` in a cloud string, such as a playlist confirmation. */
 export function ctName(key: CloudKey, name: string): string {
-    return ct(key).replaceAll("{name}", name);
+    return ct(key).replaceAll("{name}", () => name);
 }
 
 /** A count with its noun, such as "1 Video" or "3 Videos". */
@@ -770,4 +809,10 @@ export function formatDashboardDuration(seconds: number | null | undefined): str
 export function formatDistanceKm(meters: number | null | undefined): string {
     if (meters == null || !Number.isFinite(meters) || meters < 0) return MISSING_METRIC;
     return `${formatCloudNumber(meters / 1000, 1, 1)} km`;
+}
+
+/** Whole percent in the cloud locale, such as "91%" or "91 %". */
+export function formatPercent(ratio: number): string {
+    if (!Number.isFinite(ratio)) return MISSING_METRIC;
+    return new Intl.NumberFormat(cloudNumberLocale(), { style: "percent", maximumFractionDigits: 0 }).format(ratio);
 }

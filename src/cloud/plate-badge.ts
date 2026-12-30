@@ -30,8 +30,11 @@ export function plateBadge(plate: PlateFace, size: "list" | "detail" = "list"): 
 
 export function plateCountryName(country: string | null): string {
     if (!country) return ct("unknownCountry");
+    const code = country.toUpperCase();
+    // Owners may type any text as the country; Intl throws on all but region codes.
+    if (!/^(?:[A-Z]{2}|\d{3})$/.test(code)) return country;
     const locale = cloudLang() === "de" ? "de" : "en";
-    return new Intl.DisplayNames([locale], { type: "region" }).of(country.toUpperCase()) ?? country;
+    return new Intl.DisplayNames([locale], { type: "region" }).of(code) ?? country;
 }
 
 export function plateFlag(country: string | null): string {

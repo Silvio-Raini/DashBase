@@ -51,7 +51,8 @@ import {
     hideLibraryDetailRail as dropLibraryDetailRail,
     showLibraryDetailRail as paintLibraryDetailRail,
 } from "./library-detail-rail.js";
-import { hideEditorPlateReadings, showEditorPlateReadings } from "./plate-editor.js";
+import { bindEditorPlatePlayer, hideEditorPlateReadings, showEditorPlateReadings } from "./plate-editor.js";
+import { createPlatePlayer } from "./plate-player.js";
 import { bindEditorPlateHover, unbindEditorPlateHover } from "./plate-hover-editor.js";
 import { hidePendingRail as dropPendingRail, showPendingRail as paintPendingRail } from "./pending-rail.js";
 import { ensureProductNav, productNavStatus, removeProductNav } from "./product-nav.js";
@@ -121,7 +122,7 @@ export function hideLibraryDetailRail(): void {
 export async function showLibraryDetailRail(assetId: string): Promise<void> {
     syncTopbarDrawerLabel("topbar.details");
     await paintLibraryDetailRail(assetId);
-    await showEditorPlateReadings(assetId);
+    showEditorPlateReadings(assetId);
 }
 
 /** Stops playback when the cloud editor is covered by Mediathek or another page. */
@@ -175,7 +176,7 @@ export async function showPendingRail(preferred: string | null): Promise<string 
             resetCloudEditor();
         },
     });
-    if (chosen) await showEditorPlateReadings(chosen);
+    if (chosen) showEditorPlateReadings(chosen);
     else hideEditorPlateReadings();
     return chosen;
 }
@@ -229,6 +230,7 @@ export async function activateCloudEditor(assetIds: string[]): Promise<void> {
             return;
         }
         bindEditorPlateHover();
+        bindEditorPlatePlayer(createPlatePlayer(openedAssets));
         seekRequestedMapTime();
         return;
     }
@@ -271,6 +273,7 @@ export async function activateCloudEditor(assetIds: string[]): Promise<void> {
             refreshMap(liveTrip);
         }
         openedKey = key;
+        bindEditorPlatePlayer(createPlatePlayer(openedAssets));
         notifyExportStateChanged();
         seekRequestedMapTime();
     } catch (err: unknown) {
