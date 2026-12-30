@@ -154,7 +154,38 @@ async function harness(reader?: OverlayGpsReader["readOverlay"]) {
     async function overlayJobs(id: string) {
         return (await deps.store.listJobsForAssets([id])).filter((job) => job.kind === OVERLAY_GPS_JOB);
     }
-    return { deps, store, asset, queue, upload, existing, drain, overlayJobs, points: deps.store.gpsPoints };
+    /** Runs jobs until every given asset waits for its overlay read. */
+    async function runUntilOverlay(ids: string[]) {
+        for (let i = 0; i < 20; i += 1) {
+            const jobs = (await Promise.all(ids.map(overlayJobs))).flat();
+            if (jobs.length === ids.length) return;
+            await runDueJobs(deps, 1);
+        }
+        throw new Error("overlay jobs were not queued");
+    }
+    /** Storage keys whose embedded GPS is read from now on; only that read asks for the head. */
+    function watchFileReads(): string[] {
+        const reads: string[] = [];
+        const head = deps.storage.head.bind(deps.storage);
+        deps.storage.head = async (key) => {
+            if (!key.includes(".")) reads.push(key);
+            return head(key);
+        };
+        return reads;
+    }
+    return {
+        deps,
+        store,
+        asset,
+        queue,
+        upload,
+        existing,
+        drain,
+        overlayJobs,
+        runUntilOverlay,
+        watchFileReads,
+        points: deps.store.gpsPoints,
+    };
 }
 
 describe("overlay GPS during processing", () => {
@@ -279,6 +310,66 @@ describe("overlay GPS during processing", () => {
         await h.queue(id, GPS_JOB);
         await h.drain();
         expect(await h.points(id)).toEqual(READ);
+    });
+});
+
+describe("file GPS checked again by the overlay job", () => {
+    it("does not read unchanged files of a capture again", async () => {
+        const reader = vi.fn(async () => []);
+        const h = await harness(reader);
+        const front = await h.upload(FRONT, PLAIN, { batchId: BATCH });
+        const rear = await h.upload(REAR, PLAIN, { batchId: BATCH });
+        await h.runUntilOverlay([front, rear]);
+        const reads = h.watchFileReads();
+        await h.drain();
+        expect(reads).toEqual([]);
+        expect(reader).toHaveBeenCalledTimes(2);
+        expect(await h.asset(rear)).toMatchObject({ status: "ready", processingSteps: { gps: "skipped" } });
+    });
+
+    it("takes a GPS file stored since the first read", async () => {
+        const reader = vi.fn(async () => READ);
+        const h = await harness(reader);
+        const id = await h.upload(FRONT, PLAIN, { batchId: BATCH });
+        await h.runUntilOverlay([id]);
+        await h.store("track.gpx", GPX, { batchId: BATCH, status: "ready" });
+        await h.drain();
+        expect((await h.points(id))[0]?.lat).toBe(52.5);
+        expect(reader).not.toHaveBeenCalled();
+    });
+
+    it("reads a file again that changed since the first read", async () => {
+        const reader = vi.fn(async () => READ);
+        const h = await harness(reader);
+        const front = await h.upload(FRONT, PLAIN, { batchId: BATCH });
+        const rear = await h.upload(REAR, PLAIN, { batchId: BATCH });
+        await h.runUntilOverlay([front, rear]);
+        await h.deps.storage.put(rear, await readFile(path.join(FIXTURES, EMBEDDED)), "video/mp4");
+        const reads = h.watchFileReads();
+        await h.drain();
+        expect(reads).toContain(rear);
+        expect(reads).not.toContain(front);
+        expect(reader).not.toHaveBeenCalled();
+        expect((await h.points(rear)).length).toBeGreaterThan(0);
+    });
+
+    it("reads files again after a restart", async () => {
+        const h = await harness(async () => []);
+        const id = await h.upload(FRONT, PLAIN, { batchId: BATCH });
+        await h.runUntilOverlay([id]);
+        h.deps.storage = { ...h.deps.storage };
+        const reads = h.watchFileReads();
+        await h.drain();
+        expect(reads).toEqual([id]);
+    });
+
+    it("reads a file examined before the overlay reader existed", async () => {
+        const h = await harness(async () => []);
+        const id = await h.existing(FRONT, PLAIN, [], { batchId: BATCH });
+        await backfillGps(h.deps);
+        const reads = h.watchFileReads();
+        await h.drain();
+        expect(reads).toEqual([id]);
     });
 });
 
