@@ -124,12 +124,15 @@ async function main(): Promise<void> {
         void backfillPlayback(deps).catch((err: unknown) => {
             console.error("playback backfill failed", err instanceof Error ? err.message : "error");
         });
-        void backfillPlates(deps).catch((err: unknown) => {
-            console.error("plate backfill failed", err instanceof Error ? err.message : "error");
-        });
-        void backfillDistance(deps).catch((err: unknown) => {
-            console.error("distance backfill failed", err instanceof Error ? err.message : "error");
-        });
+        // The distance estimate uses stored plates, so their backfill is queued first.
+        void backfillPlates(deps)
+            .catch((err: unknown) => {
+                console.error("plate backfill failed", err instanceof Error ? err.message : "error");
+            })
+            .then(() => backfillDistance(deps))
+            .catch((err: unknown) => {
+                console.error("distance backfill failed", err instanceof Error ? err.message : "error");
+            });
         // One tick at a time: overlapping ticks would stack ffmpeg encodes on the host.
         let working = false;
         setInterval(() => {

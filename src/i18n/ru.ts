@@ -251,6 +251,7 @@ export const ruDict = {
     "followingDistance.label": "Дистанция",
     "followingDistance.value": "около {distance}",
     "followingDistance.aria": "Примерная дистанция до машины впереди: около {distance}",
+    "videoAnalysis.toggle": "Анализ видео",
     "readout.note.tooltip": "Прямо из того, что записала камера — часы сбиваются, GPS теряет спутники. Не полагайся на эти цифры там, где ошибка дорого стоит.",
     "units.kb": "КБ",
     "units.mb": "МБ",

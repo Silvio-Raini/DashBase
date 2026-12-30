@@ -245,6 +245,7 @@ export const zhDict = {
     "followingDistance.label": "前车距离",
     "followingDistance.value": "约 {distance}",
     "followingDistance.aria": "与前车的估计距离：约 {distance}",
+    "videoAnalysis.toggle": "视频分析",
     "readout.note.tooltip": "这里显示的是摄像头记录的原始数值。时钟可能有偏差，GPS 也可能丢失信号，重要判断请不要只依赖这些数值。",
     "units.kb": "KB",
     "units.mb": "MB",

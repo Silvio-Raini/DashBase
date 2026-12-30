@@ -246,6 +246,7 @@ export const ptDict = {
     "followingDistance.label": "Distância à frente",
     "followingDistance.value": "cerca de {distance}",
     "followingDistance.aria": "Distância estimada até o veículo à frente: cerca de {distance}",
+    "videoAnalysis.toggle": "Análise de vídeo",
     "readout.note.tooltip": "Os valores vêm diretamente da sua câmera — o relógio pode ficar desajustado e o GPS perder o sinal. Confira esses dados antes de usá-los para uma decisão importante.",
     "units.kb": "KB",
     "units.mb": "MB",

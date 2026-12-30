@@ -299,7 +299,30 @@ describe("processing before review", () => {
         expect(scans).toBe(3);
         expect(await h.pending()).toMatchObject([{ id, status: "ready", failedSteps: ["distance"] }]);
         expect(await h.deps.store.listPlateReadings(h.owner, id)).toHaveLength(1);
-        expect(await (await h.call("GET", `/api/assets/${id}/following-distance`)).json()).toEqual({ segments: [] });
+        expect(await (await h.call("GET", `/api/assets/${id}/following-distance`)).json()).toEqual({ segments: [], vehicles: [] });
+    });
+
+    it("uses the plates read before it to size a vehicle", async () => {
+        const scan = carAhead();
+        // A tall vehicle the detector calls a car has no class width.
+        const w = (960 * 2) / 6.5;
+        const box = { x: 960 - w / 2, y: 500, w, h: w * 1.2, kind: "car" as const, score: 0.8 };
+        const frames = scan.frames.map(({ t }) => ({ t, boxes: [box] }));
+        const plateW = (w * 0.52) / 2;
+        const at = { x: 960 - plateW / 2, y: box.y + box.h * 0.6, w: plateW, h: plateW / 3 };
+        const boxHistory = frames.map(({ t }) => ({ t, ...at }));
+        const h = await harness(
+            async () => [{ ...READING, startSec: 0, endSec: 4, trackId: "t1", boxHistory }],
+            async () => ({ view: scan.view, frames }),
+        );
+        const id = await h.upload("clip.mp4", await clip());
+        await runDueJobs(h.deps, 1);
+        // The test clip is too small to carry a usable plate.
+        await h.deps.store.updateAsset(id, { width: 1920, height: 1080 }, h.deps.now().toISOString());
+        await h.drain();
+        const stored = await h.deps.store.followingDistance(h.owner, id);
+        expect(stored.vehicles).toHaveLength(1);
+        expect(stored.segments[0]![0]).toEqual({ t: 0, meters: 5 });
     });
 
     it("measures the distance although the plate read failed", async () => {
@@ -311,7 +334,7 @@ describe("processing before review", () => {
         );
         const id = await h.upload("clip.mp4", await clip());
         await h.drain();
-        expect(await h.deps.store.followingDistance(h.owner, id)).toHaveLength(1);
+        expect((await h.deps.store.followingDistance(h.owner, id)).segments).toHaveLength(1);
     });
 
     it("measures only the front camera of a capture", async () => {
@@ -322,9 +345,9 @@ describe("processing before review", () => {
         const views = await h.processing([front, rear]);
         expect(states(views.find((view) => view.id === front)).distance).toBe("done");
         expect(states(views.find((view) => view.id === rear)).distance).toBe("skipped");
-        expect(await h.deps.store.followingDistance(h.owner, front)).toHaveLength(1);
-        expect(await h.deps.store.followingDistance(h.owner, rear)).toEqual([]);
-        expect(await h.deps.store.followingDistance(randomUUID(), front), "other accounts see nothing").toEqual([]);
+        expect((await h.deps.store.followingDistance(h.owner, front)).segments).toHaveLength(1);
+        expect((await h.deps.store.followingDistance(h.owner, rear)).segments).toEqual([]);
+        expect((await h.deps.store.followingDistance(randomUUID(), front)).segments, "other accounts see nothing").toEqual([]);
     });
 
     it("retries GPS and releases the recording when it keeps failing", async () => {
@@ -523,14 +546,14 @@ describe("recordings from before tracked steps", () => {
         await backfillDistance(h.deps);
         await h.drain();
         expect(scans).toBe(1);
-        expect(await h.deps.store.followingDistance(h.owner, front.id)).toHaveLength(1);
-        expect(await h.deps.store.followingDistance(h.owner, rear.id)).toEqual([]);
+        expect((await h.deps.store.followingDistance(h.owner, front.id)).segments).toHaveLength(1);
+        expect((await h.deps.store.followingDistance(h.owner, rear.id)).segments).toEqual([]);
         expect(await h.deps.store.getAssetById(front.id)).toMatchObject({ status: "ready", reviewStatus: "approved" });
 
         await backfillDistance(h.deps);
         await h.drain();
         expect(scans).toBe(1);
-        await h.deps.store.putFollowingDistance(h.owner, front.id, [], DISTANCE_VERSION - 1, at);
+        await h.deps.store.putFollowingDistance(h.owner, front.id, { segments: [], vehicles: [] }, DISTANCE_VERSION - 1, at);
         await backfillDistance(h.deps);
         await h.drain();
         expect(scans, "an outdated estimate is measured again").toBe(2);

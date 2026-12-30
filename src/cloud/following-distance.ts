@@ -62,3 +62,61 @@ export function roundedDistance(meters: number, shown: number | null): number {
     if (shown !== null && Math.abs(meters - shown) < 0.75) return shown;
     return Math.max(1, Math.round(meters));
 }
+
+/** `[t, x, y, w, h]`: seconds of the original file and a box in shares of the frame. */
+type VehicleSample = readonly [number, number, number, number, number];
+export type VehicleTrack = readonly VehicleSample[];
+
+export interface VehicleBox {
+    x: number;
+    y: number;
+    w: number;
+    h: number;
+}
+
+/** The server samples at most this far apart, one missed sample included. */
+const MAX_BRIDGE_SEC = 2.5;
+
+/** Narrows the vehicle paths of the same response. */
+export function readVehicleTracks(body: unknown): VehicleTrack[] {
+    const vehicles = (body as { vehicles?: unknown } | null)?.vehicles;
+    if (!Array.isArray(vehicles)) return [];
+    const out: VehicleTrack[] = [];
+    for (const entry of vehicles as unknown[]) {
+        if (!Array.isArray(entry)) continue;
+        const track: VehicleSample[] = [];
+        for (const item of entry as unknown[]) {
+            if (!Array.isArray(item) || item.length !== 5 || !item.every((part) => Number.isFinite(part))) continue;
+            const [t, x, y, w, h] = item as number[];
+            if (w! <= 0 || h! <= 0) continue;
+            if (track.length > 0 && t! <= track[track.length - 1]![0]) continue;
+            track.push([t!, x!, y!, w!, h!]);
+        }
+        if (track.length > 0) out.push(track);
+    }
+    return out;
+}
+
+/** Boxes of the vehicles recognized at `fileSec`. */
+export function vehiclesAt(tracks: readonly VehicleTrack[], fileSec: number): VehicleBox[] {
+    const boxes: VehicleBox[] = [];
+    for (const track of tracks) {
+        const first = track[0];
+        const last = track[track.length - 1];
+        if (!first || !last || fileSec < first[0] || fileSec >= last[0] + HOLD_SEC) continue;
+        let low = 0;
+        let high = track.length - 1;
+        while (low < high) {
+            const middle = (low + high + 1) >> 1;
+            if (track[middle]![0] <= fileSec) low = middle;
+            else high = middle - 1;
+        }
+        const a = track[low]!;
+        const b = track[low + 1];
+        if (b && b[0] - a[0] > MAX_BRIDGE_SEC) continue;
+        const share = b ? (fileSec - a[0]) / (b[0] - a[0]) : 0;
+        const mix = (i: 1 | 2 | 3 | 4) => (b ? a[i] + (b[i] - a[i]) * share : a[i]);
+        boxes.push({ x: mix(1), y: mix(2), w: mix(3), h: mix(4) });
+    }
+    return boxes;
+}

@@ -247,6 +247,7 @@ export const enDict = {
     "followingDistance.label": "Distance ahead",
     "followingDistance.value": "about {distance}",
     "followingDistance.aria": "Estimated distance to the vehicle ahead: about {distance}",
+    "videoAnalysis.toggle": "Video analysis",
     "readout.note.tooltip": "Straight from what your camera recorded — clocks drift and GPS loses its lock, so don't lean on these where it really counts.",
     "units.kb": "KB",
     "units.mb": "MB",

@@ -1,5 +1,11 @@
 import { describe, expect, it } from "vitest";
-import { distanceAt, readDistanceSegments, roundedDistance } from "./following-distance.js";
+import {
+    distanceAt,
+    readDistanceSegments,
+    readVehicleTracks,
+    roundedDistance,
+    vehiclesAt,
+} from "./following-distance.js";
 
 const SEGMENTS = [
     [
@@ -49,5 +55,49 @@ describe("readDistanceSegments", () => {
                 segments: [7, [{ t: "1", meters: 3 }], [{ t: 1, meters: 5 }, { t: 0, meters: 5 }, null]],
             }),
         ).toEqual([[{ t: 1, meters: 5 }]]);
+    });
+});
+
+describe("vehicle tracks", () => {
+    const tracks = readVehicleTracks({
+        vehicles: [
+            [
+                [1, 0.2, 0.4, 0.2, 0.2],
+                [2, 0.4, 0.4, 0.4, 0.2],
+            ],
+            [
+                [10, 0, 0, 0.1, 0.1],
+                [20, 0, 0, 0.1, 0.1],
+            ],
+        ],
+    });
+
+    it("moves a box between samples and holds the last one briefly", () => {
+        const [box] = vehiclesAt(tracks, 1.5);
+        expect(box!.x).toBeCloseTo(0.3);
+        expect(box!.w).toBeCloseTo(0.3);
+        expect(vehiclesAt(tracks, 2.2)).toEqual([{ x: 0.4, y: 0.4, w: 0.4, h: 0.2 }]);
+    });
+
+    it("shows nothing outside a track or across a long gap", () => {
+        for (const t of [0.5, 2.6, 15]) expect(vehiclesAt(tracks, t), `at ${t}`).toEqual([]);
+    });
+
+    it("drops malformed samples", () => {
+        expect(readVehicleTracks({ segments: [] })).toEqual([]);
+        expect(
+            readVehicleTracks({
+                vehicles: [
+                    3,
+                    [[0, 1]],
+                    [
+                        [1, 0, 0, 0.5, 0.5],
+                        [0, 0, 0, 0.5, 0.5],
+                        [2, 0, 0, 0, 1],
+                        [3, "x", 0, 1, 1],
+                    ],
+                ],
+            }),
+        ).toEqual([[[1, 0, 0, 0.5, 0.5]]]);
     });
 });

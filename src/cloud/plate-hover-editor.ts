@@ -1,8 +1,7 @@
 import type { Channel } from "../parsers/types.js";
-import { cameraFlipForChannel } from "../ui/camera-flip-pref.js";
 import { ALL_CHANNELS, channelPlayers, channelTileFor } from "../ui/dom.js";
 import { videoPresentedFrame } from "../ui/player-frame-time.js";
-import { state } from "../ui/state.js";
+import { editorTileGeometry, isTileShowing } from "./editor-tile-view.js";
 import {
     type ContainGeometry,
     framePixelCssSize,
@@ -33,7 +32,7 @@ export function setEditorPlateActions(next: EditorPlateActions | null): void {
     actionsFor = next;
 }
 
-/** Starts plate hover and the plate outline toggle on the signed-in editor tiles. */
+/** Starts plate hover and plate outlines on the signed-in editor tiles. */
 export function bindEditorPlateHover(): void {
     unbindEditorPlateHover();
     for (const channel of ALL_CHANNELS) {
@@ -61,10 +60,7 @@ export function bindEditorPlateHover(): void {
                     load: () => loadChannel(channel),
                     source: () => currentSource(channelPlayers[channel]),
                     geometry: () => editorGeom(channel, channelPlayers[channel]),
-                    isShown: () =>
-                        !tile.hidden &&
-                        !tile.classList.contains("tile-unplayable") &&
-                        !tile.classList.contains("tile-absent"),
+                    isShown: () => isTileShowing(tile),
                     actions: (reading: PlaybackPlateReading) => {
                         const assetId = assetIdOf(channelPlayers[channel]);
                         const { id } = reading;
@@ -137,23 +133,8 @@ function editorCss(channel: Channel): number {
 }
 
 function editorGeom(channel: Channel, video: HTMLVideoElement): ContainGeometry {
-    const tile = channelTileFor(channel);
     const source = currentSource(video);
-    const zoom = state.videoZoom.channel === channel ? state.videoZoom : { scale: 1, offsetX: 0, offsetY: 0 };
-    const flip = cameraFlipForChannel(channel);
-    return {
-        tileW: tile.clientWidth,
-        tileH: tile.clientHeight,
-        videoW: video.videoWidth,
-        videoH: video.videoHeight,
-        frameW: source.width && source.width > 0 ? source.width : video.videoWidth,
-        frameH: source.height && source.height > 0 ? source.height : video.videoHeight,
-        zoomScale: zoom.scale,
-        zoomOffsetX: zoom.offsetX,
-        zoomOffsetY: zoom.offsetY,
-        flipHorizontal: flip.horizontal,
-        flipVertical: flip.vertical,
-    };
+    return editorTileGeometry(channel, source.width, source.height);
 }
 
 function currentSource(video: HTMLVideoElement): PlateHoverSource {

@@ -1,15 +1,28 @@
-// Shows the estimated distance to the vehicle ahead on the front camera.
+// Shows the estimated distance to the vehicle ahead on the front camera and
+// adds the recognized vehicles to the video analysis.
 
 import { t } from "../i18n/index.js";
 import { createLogger } from "../log.js";
 import { channelTileFor, forEachVideoSlot } from "../ui/dom.js";
 import { subscribeExportState } from "../ui/export-state.js";
+import { videoPresentedFrame } from "../ui/player-frame-time.js";
 import { formatNumber } from "../ui/format.js";
 import { state } from "../ui/state.js";
 import { api } from "./api.js";
+import { editorTileGeometry, isTileShowing } from "./editor-tile-view.js";
 import { el, setText } from "./elements.js";
-import { type DistanceSegment, distanceAt, readDistanceSegments, roundedDistance } from "./following-distance.js";
+import {
+    type DistanceSegment,
+    distanceAt,
+    readDistanceSegments,
+    readVehicleTracks,
+    roundedDistance,
+    type VehicleTrack,
+    vehiclesAt,
+} from "./following-distance.js";
+import { shownPlateTime } from "./plate-hit.js";
 import type { PlatePlayer } from "./plate-player.js";
+import { bindAnalysisBoxes } from "./video-analysis.js";
 import "./following-distance.css";
 
 const log = createLogger("following-distance");
@@ -29,6 +42,11 @@ export function unbindFollowingDistance(): void {
     unbind = null;
 }
 
+interface Analysis {
+    segments: DistanceSegment[];
+    vehicles: VehicleTrack[];
+}
+
 /** Loads the estimates of the open recordings. Without one, nothing appears. */
 export function bindFollowingDistance(player: PlatePlayer, assets: readonly MeasuredAsset[]): void {
     unbindFollowingDistance();
@@ -42,21 +60,45 @@ export function bindFollowingDistance(player: PlatePlayer, assets: readonly Meas
         (asset) => (asset.kind ?? "original") === "original" && (asset.channel ?? "front") === "front",
     );
     void Promise.all(candidates.map(async (asset) => [asset.id, await load(asset.id)] as const)).then((loaded) => {
-        const byAsset = new Map(loaded.filter(([, segments]) => segments.length > 0));
-        if (isBound && byAsset.size > 0) cleanups.push(mount(player, byAsset));
+        if (!isBound) return;
+        const segments = new Map<string, DistanceSegment[]>();
+        const vehicles = new Map<string, VehicleTrack[]>();
+        for (const [id, analysis] of loaded) {
+            if (analysis && analysis.segments.length > 0) segments.set(id, analysis.segments);
+            if (analysis && analysis.vehicles.length > 0) vehicles.set(id, analysis.vehicles);
+        }
+        if (segments.size > 0) cleanups.push(mount(player, segments));
+        if (vehicles.size > 0) cleanups.push(mountVehicles(player, vehicles));
     });
 }
 
-async function load(assetId: string): Promise<DistanceSegment[]> {
+async function load(assetId: string): Promise<Analysis | null> {
     try {
-        return readDistanceSegments(
-            await api<unknown>(`/api/assets/${encodeURIComponent(assetId)}/following-distance`),
-        );
+        const body = await api<unknown>(`/api/assets/${encodeURIComponent(assetId)}/following-distance`);
+        return { segments: readDistanceSegments(body), vehicles: readVehicleTracks(body) };
     } catch (err) {
         // Playback stays usable without the estimate.
         log.warn("following distance unavailable", { err: err instanceof Error ? err.message : "error" });
-        return [];
+        return null;
     }
+}
+
+function mountVehicles(player: PlatePlayer, byAsset: ReadonlyMap<string, VehicleTrack[]>): () => void {
+    const tile = channelTileFor("front");
+    return bindAnalysisBoxes("vehicles", [
+        {
+            tile,
+            geometry: () => editorTileGeometry("front", 1, 1),
+            boxes: () => {
+                const playhead = isTileShowing(tile) ? player.playheadOf("front") : null;
+                const tracks = playhead ? byAsset.get(playhead.assetId) : undefined;
+                if (!playhead || !tracks) return [];
+                const clock = playhead.video.currentTime;
+                const lag = clock - shownPlateTime(clock, videoPresentedFrame(playhead.video)?.mediaTime);
+                return vehiclesAt(tracks, Math.max(0, playhead.fileSec - lag));
+            },
+        },
+    ]);
 }
 
 function mount(player: PlatePlayer, byAsset: ReadonlyMap<string, DistanceSegment[]>): () => void {
@@ -117,8 +159,7 @@ function currentDistance(
     byAsset: ReadonlyMap<string, DistanceSegment[]>,
 ): number | null {
     // The export preview shows what the saved file will contain.
-    if (state.exportModeOpen || tile.hidden || tile.dataset.role === "thumb") return null;
-    if (tile.classList.contains("tile-unplayable") || tile.classList.contains("tile-absent")) return null;
+    if (state.exportModeOpen || !isTileShowing(tile) || tile.dataset.role === "thumb") return null;
     const playhead = player.playheadOf("front");
     const segments = playhead ? byAsset.get(playhead.assetId) : undefined;
     return playhead && segments ? distanceAt(segments, playhead.fileSec) : null;

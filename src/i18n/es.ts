@@ -246,6 +246,7 @@ export const esDict = {
     "followingDistance.label": "Distancia delante",
     "followingDistance.value": "aprox. {distance}",
     "followingDistance.aria": "Distancia estimada al vehículo de delante: unos {distance}",
+    "videoAnalysis.toggle": "Análisis de vídeo",
     "readout.note.tooltip": "Tal cual lo grabó tu cámara — los relojes se desajustan y el GPS pierde cobertura. No te fíes de estos números cuando de verdad importa.",
     "units.kb": "KB",
     "units.mb": "MB",

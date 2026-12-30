@@ -246,6 +246,7 @@ export const frDict = {
     "followingDistance.label": "Distance devant",
     "followingDistance.value": "env. {distance}",
     "followingDistance.aria": "Distance estimée jusqu’au véhicule devant : environ {distance}",
+    "videoAnalysis.toggle": "Analyse vidéo",
     "readout.note.tooltip": "Ces valeurs viennent directement de ta caméra. L’horloge peut se décaler et le GPS perdre le signal. Vérifie-les avant de t’y fier pour une décision importante.",
     "units.kb": "Ko",
     "units.mb": "Mo",

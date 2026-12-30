@@ -256,6 +256,7 @@ export const jaDict = {
     "followingDistance.label": "車間距離",
     "followingDistance.value": "約{distance}",
     "followingDistance.aria": "前の車までの推定距離：約{distance}",
+    "videoAnalysis.toggle": "動画解析",
     "readout.note.tooltip": "カメラが記録した値をそのまま表示しています。時計のずれや GPS 信号の途切れがあるため、重要な判断ではこの数値だけを頼りにしないでください。",
     "units.kb": "KB",
     "units.mb": "MB",

@@ -49,6 +49,7 @@
     --dc-green: #1fa463; /* ok, start-marker */
     --dc-blue: #1aa7ec; /* info, low-speed end of gradient */
     --dc-violet: #8b5cf6; /* event-recording spans on the timeline */
+    --dc-cyan: #22d3ee; /* vehicle boxes on footage, far from yellow and bright on asphalt */
 
     /* ----- DRIVING DYNAMICS (lanes under the speed chart) -----
        A warm red/green pair of their own rather than --dc-red/--dc-green:
@@ -196,10 +197,12 @@
        inferred lanes above. */
     --event-brake: var(--dc-red);
 
-    /* Outline around recognized plates on the video. Footage looks the same
-       in both themes; the dark halo keeps the yellow edge visible on bright frames. */
-    --plate-outline: var(--dc-yellow);
-    --plate-outline-halo: color-mix(in srgb, var(--dc-black) 45%, transparent);
+    /* Boxes of the video analysis, one color per kind (src/cloud/video-analysis.ts).
+       Footage looks the same in both themes; the dark halo keeps the edges
+       visible on bright frames. */
+    --analysis-plates: var(--dc-yellow);
+    --analysis-vehicles: var(--dc-cyan);
+    --analysis-halo: color-mix(in srgb, var(--dc-black) 45%, transparent);
 
     /* Readout drawn over the footage, the same in both themes. */
     --video-readout-bg: color-mix(in srgb, var(--dc-black) 65%, transparent);

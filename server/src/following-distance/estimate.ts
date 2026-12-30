@@ -1,4 +1,13 @@
 import { iouOf } from "../plates/geometry.js";
+import {
+    CAMERA_TO_BUMPER_M,
+    CAR_WIDTH_M,
+    FOCAL_PER_WIDTH,
+    HEADING_SHARE,
+    HEAVY_WIDTH_M,
+    MOTORCYCLE_WIDTH_M,
+} from "./calibration.js";
+import { medianOf as median, type PlatePath, PlateScale } from "./plate-scale.js";
 
 /** Estimated distance to the vehicle ahead at `t` seconds of the original file. */
 export interface DistanceSample {
@@ -8,6 +17,17 @@ export interface DistanceSample {
 
 /** An unbroken stretch of reliable estimates. Outside every segment the distance is unknown. */
 export type DistanceSegment = DistanceSample[];
+
+/** `[t, x, y, w, h]`: seconds of the original file and a box in shares of the frame. */
+export type VehicleSample = [t: number, x: number, y: number, w: number, h: number];
+
+/** Path of one recognized vehicle. */
+export type VehicleTrack = VehicleSample[];
+
+export interface VehicleAnalysis {
+    segments: DistanceSegment[];
+    vehicles: VehicleTrack[];
+}
 
 export type VehicleKind = "car" | "motorcycle" | "bus" | "truck";
 
@@ -36,18 +56,6 @@ export interface VehicleView {
     region: Rect;
 }
 
-/**
- * Focal length at the image center as a share of the frame width, typical of
- * wide-angle dashcams. Recordings carry no calibration, so every estimate
- * shares the error of this assumption.
- */
-export const FOCAL_PER_WIDTH = 0.5;
-/** Typical distance from a windscreen camera to the front bumper. */
-export const CAMERA_TO_BUMPER_M = 1.5;
-export const CAR_WIDTH_M = 1.8;
-export const HEAVY_WIDTH_M = 2.5;
-const MOTORCYCLE_WIDTH_M = 0.8;
-
 /** The assumed focal length holds for the usual 16:9 frame only. */
 const MIN_FRAME_ASPECT = 1.7;
 const MAX_FRAME_ASPECT = 1.85;
@@ -61,7 +69,20 @@ const MAX_HEAVY_SHAPE = 1.7;
 const MIN_SHAPE = 0.5;
 const MAX_REGION_SHARE = 0.85;
 
+/** Share of the plate-derived width in the width of a vehicle with a known class. */
+const PLATE_WEIGHT = 0.5;
+/**
+ * Plate-derived widths that fit each class. Outside them the plate is taken
+ * for a shortened one or a wrong match. The car range reaches up to vans.
+ */
+const CAR_RANGE_M = [1.55, 2.2] as const;
+const HEAVY_RANGE_M = [1.9, 2.8] as const;
+/** Widths accepted when only the plate tells the size. */
+const ANY_RANGE_M = [1.55, 2.8] as const;
+
 const MIN_TRACK_SCORE = 0.45;
+/** A vehicle seen once is too likely noise to be outlined. */
+const MIN_OUTLINED_SIGHTINGS = 2;
 /** A faint vehicle seen only briefly is taken for noise and does not block the view. */
 const MIN_FAINT_SIGHTINGS = 3;
 /** Half width of the window that smooths detector noise. */
@@ -112,15 +133,52 @@ export function isMeasurableFrame(width: number, height: number): boolean {
 /**
  * Estimates the following distance over time from the apparent width of the
  * nearest vehicle in the corridor ahead. `frames` come evenly spaced and in
- * order. Stretches without a reliable estimate are left out.
+ * order. Stretches without a reliable estimate are left out. `plates` refine
+ * the assumed width of the vehicles that carry them.
  */
-export function estimateFollowingDistance(frames: readonly VehicleFrame[], view: VehicleView): DistanceSegment[] {
-    if (!isMeasurableFrame(view.width, view.height)) return [];
+export function estimateFollowingDistance(
+    frames: readonly VehicleFrame[],
+    view: VehicleView,
+    plates: readonly PlatePath[] = [],
+): DistanceSegment[] {
+    return analyzeVehicles(frames, view, plates).segments;
+}
+
+/** The following distance together with the paths of all recognized vehicles. */
+export function analyzeVehicles(
+    frames: readonly VehicleFrame[],
+    view: VehicleView,
+    plates: readonly PlatePath[] = [],
+): VehicleAnalysis {
+    if (!isMeasurableFrame(view.width, view.height)) return { segments: [], vehicles: [] };
+    const tracks = trackVehicles(frames, view);
+    const boxesAt: Rect[][] = frames.map(() => []);
+    for (const track of tracks) for (const { index, box } of track) boxesAt[index]!.push(box);
     const byFrame: Point[][] = frames.map(() => []);
-    trackVehicles(frames, view).forEach((track, id) => {
-        for (const point of measureTrack(track, id, view)) byFrame[point.index]!.push(point);
+    const vehicles: VehicleTrack[] = [];
+    tracks.forEach((track, id) => {
+        const isFaint = median(track.map(({ box }) => box.score)) < MIN_TRACK_SCORE;
+        if (!isFaint && track.length >= MIN_OUTLINED_SIGHTINGS) vehicles.push(outlineOf(track, view));
+        if (isFaint && track.length < MIN_FAINT_SIGHTINGS) return;
+        const scale = new PlateScale();
+        if (plates.length > 0 && !isFaint) {
+            for (const { index, t, box } of track) scale.add(plates, t, box, boxesAt[index]!);
+        }
+        const size = fusedSize(sizeOf(track), scale.widthM());
+        for (const point of measureTrack(track, id, view, size, isFaint)) byFrame[point.index]!.push(point);
     });
-    return segmentsOf(byFrame);
+    return { segments: segmentsOf(byFrame), vehicles };
+}
+
+function outlineOf(track: readonly Sighting[], view: VehicleView): VehicleTrack {
+    const share = (value: number, whole: number) => Math.round((value / whole) * 10_000) / 10_000;
+    return track.map(({ t, box }) => [
+        Math.round(t * 100) / 100,
+        share(box.x, view.width),
+        share(box.y, view.height),
+        share(box.w, view.width),
+        share(box.h, view.height),
+    ]);
 }
 
 function isVehicle(box: VehicleBox, region: Rect): boolean {
@@ -169,6 +227,17 @@ function matchCost(a: Rect, b: Rect): number | null {
 interface VehicleSize {
     widthM: number;
     isKnown: boolean;
+    /** Plate-derived widths that may be used; null when the view rules out any measurement. */
+    plateRange: readonly [number, number] | null;
+}
+
+/** Blends the class width with the plate-derived one, or falls back on the latter. */
+function fusedSize(size: VehicleSize, plateM: number | null): VehicleSize {
+    if (plateM === null || !size.plateRange) return size;
+    const [min, max] = size.plateRange;
+    if (plateM < min || plateM > max) return size;
+    const widthM = size.isKnown ? size.widthM + (plateM - size.widthM) * PLATE_WEIGHT : plateM;
+    return { ...size, widthM, isKnown: true };
 }
 
 /** One size for the whole track, so a flickering class does not move the estimate. */
@@ -177,21 +246,32 @@ function sizeOf(track: readonly Sighting[]): VehicleSize {
     for (const { box } of track) votes[box.kind] += box.score;
     const kind = (Object.keys(votes) as VehicleKind[]).reduce((a, b) => (votes[b] > votes[a] ? b : a));
     const shape = median(track.map(({ box }) => box.h / box.w));
-    if (kind === "motorcycle") return { widthM: MOTORCYCLE_WIDTH_M, isKnown: false };
-    if (kind !== "car" && shape > MAX_CAR_SHAPE) return { widthM: HEAVY_WIDTH_M, isKnown: shape <= MAX_HEAVY_SHAPE };
-    return { widthM: CAR_WIDTH_M, isKnown: kind !== "bus" && shape >= MIN_CAR_SHAPE && shape <= MAX_CAR_SHAPE };
+    if (kind === "motorcycle") return { widthM: MOTORCYCLE_WIDTH_M, isKnown: false, plateRange: null };
+    const isRearView = shape >= MIN_CAR_SHAPE && shape <= MAX_HEAVY_SHAPE;
+    if (kind !== "car" && shape > MAX_CAR_SHAPE) {
+        return { widthM: HEAVY_WIDTH_M, isKnown: isRearView, plateRange: isRearView ? HEAVY_RANGE_M : null };
+    }
+    // The detector has no class for vans. A tall "car" or a low bus has no
+    // class width of its own, so only its plate can size it.
+    if (kind !== "bus" && shape >= MIN_CAR_SHAPE && shape <= MAX_CAR_SHAPE) {
+        return { widthM: CAR_WIDTH_M, isKnown: true, plateRange: CAR_RANGE_M };
+    }
+    return { widthM: CAR_WIDTH_M, isKnown: false, plateRange: isRearView ? ANY_RANGE_M : null };
 }
 
-function measureTrack(track: readonly Sighting[], id: number, view: VehicleView): Point[] {
-    const size = sizeOf(track);
-    const isFaint = median(track.map(({ box }) => box.score)) < MIN_TRACK_SCORE;
-    if (isFaint && track.length < MIN_FAINT_SIGHTINGS) return [];
+function measureTrack(
+    track: readonly Sighting[],
+    id: number,
+    view: VehicleView,
+    size: VehicleSize,
+    isFaint: boolean,
+): Point[] {
     const isSure = size.isKnown && !isFaint;
     const focalPx = FOCAL_PER_WIDTH * view.width;
     const times = track.map((sighting) => sighting.t);
     const ranges = track.map(({ box }) => (focalPx * size.widthM) / box.w);
     // The offset in meters does not depend on the focal length.
-    const offsets = track.map(({ box }) => ((box.x + box.w / 2 - view.width / 2) / box.w) * size.widthM);
+    const offsets = track.map(({ box }) => ((box.x + box.w / 2 - view.width * HEADING_SHARE) / box.w) * size.widthM);
     const edge = view.region.w * EDGE_SHARE;
     const first = times[0]!;
     const last = times[times.length - 1]!;
@@ -301,10 +381,4 @@ function coveredShare(box: Rect, other: Rect): number {
     const w = Math.min(box.x + box.w, other.x + other.w) - Math.max(box.x, other.x);
     const h = Math.min(box.y + box.h, other.y + other.h) - Math.max(box.y, other.y);
     return w > 0 && h > 0 ? (w * h) / (box.w * box.h) : 0;
-}
-
-function median(values: readonly number[]): number {
-    const sorted = [...values].sort((a, b) => a - b);
-    const middle = sorted.length >> 1;
-    return sorted.length % 2 === 1 ? sorted[middle]! : (sorted[middle - 1]! + sorted[middle]!) / 2;
 }

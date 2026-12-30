@@ -244,6 +244,7 @@ export const deDict = {
     "followingDistance.label": "Abstand nach vorn",
     "followingDistance.value": "ca. {distance}",
     "followingDistance.aria": "Geschätzter Abstand zum Fahrzeug vor dir: etwa {distance}",
+    "videoAnalysis.toggle": "Videoanalyse",
     "readout.note.tooltip": "Direkt aus dem, was deine Kamera aufgezeichnet hat — Uhren gehen falsch und GPS verliert den Empfang. Verlass dich nicht darauf, wo es wirklich zählt.",
     "units.kb": "KB",
     "units.mb": "MB",

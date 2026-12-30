@@ -3,7 +3,8 @@ import type { Deps } from "../deps.js";
 import { canRunFollowUp, queuedJob } from "../processing-state.js";
 import type { AssetRow, JobRow, ProcessingStepState } from "../store/types.js";
 import { localVehicleScanner } from "./detect.js";
-import { estimateFollowingDistance, isMeasurableFrame } from "./estimate.js";
+import { analyzeVehicles, isMeasurableFrame } from "./estimate.js";
+import { type PlatePath, platePaths } from "./plate-scale.js";
 
 export const DISTANCE_JOB = "distance";
 /** Bump when existing recordings should be measured again. */
@@ -80,7 +81,18 @@ export async function distanceJob(deps: Deps, job: JobRow): Promise<ProcessingSt
         height: asset.height!,
         durationSec: asset.durationSec,
     });
-    const segments = estimateFollowingDistance(frames, view);
-    await deps.store.putFollowingDistance(asset.userId, asset.id, segments, DISTANCE_VERSION, deps.now().toISOString());
+    const plates = frames.length > 0 ? await storedPlates(deps, asset, view.width / asset.width!) : [];
+    const analysis = analyzeVehicles(frames, view, plates);
+    await deps.store.putFollowingDistance(asset.userId, asset.id, analysis, DISTANCE_VERSION, deps.now().toISOString());
     return "done";
+}
+
+/** The worker reads plates first. Without them the class widths alone size the vehicles. */
+async function storedPlates(deps: Deps, asset: AssetRow, scale: number): Promise<PlatePath[]> {
+    try {
+        return platePaths(await deps.store.listPlateReadings(asset.userId, asset.id), scale);
+    } catch (err) {
+        console.error("plates for distance unavailable", asset.id, err instanceof Error ? err.message : "error");
+        return [];
+    }
 }

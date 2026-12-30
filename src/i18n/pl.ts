@@ -246,6 +246,7 @@ export const plDict = {
     "followingDistance.label": "Odstęp z przodu",
     "followingDistance.value": "ok. {distance}",
     "followingDistance.aria": "Szacowany odstęp od pojazdu z przodu: około {distance}",
+    "videoAnalysis.toggle": "Analiza wideo",
     "readout.note.tooltip": "Prosto z tego, co nagrała twoja kamera — zegary się rozjeżdżają, a GPS gubi sygnał. Nie polegaj na tych liczbach tam, gdzie naprawdę się liczą.",
     "units.kb": "KB",
     "units.mb": "MB",

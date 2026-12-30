@@ -296,6 +296,7 @@
 @container pbar (max-width: 900px) {
     .player-export-btn__label,
     .view-menu-button__label,
+    .video-analysis-button__label,
     .view-menu-button__chevron,
     .player-bar-divider {
         display: none;
@@ -498,7 +499,8 @@
     position: relative;
     display: inline-flex;
 }
-.view-menu-button {
+.view-menu-button,
+.video-analysis-button {
     display: inline-flex;
     align-items: center;
     gap: var(--dc-space-1);
@@ -506,6 +508,9 @@
     border-radius: var(--dc-radius-sm);
     font-family: var(--dc-font-ui);
     font-size: var(--dc-text-xs);
+}
+.video-analysis-button__label {
+    white-space: nowrap;
 }
 .view-menu-button.is-open {
     background: color-mix(in srgb, var(--accent) 16%, var(--bg-elev));
@@ -1198,13 +1203,15 @@
        and they are hidden by the universal rule in overflow.css. */
     /* View-menu button - on mobile we show only the icon (label/chevron
        are dropped); this fits it into the 40x40 touch-target like the rest. */
-    .view-menu-button {
+    .view-menu-button,
+    .video-analysis-button {
         padding: 0;
         width: var(--dc-iconbtn-touch);
         height: var(--dc-iconbtn-touch);
         justify-content: center;
     }
     .view-menu-button__label,
+    .video-analysis-button__label,
     .view-menu-button__chevron {
         display: none;
     }

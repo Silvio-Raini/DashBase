@@ -1,6 +1,6 @@
 import postgres from "postgres";
-import type { DistanceSegment } from "../following-distance/estimate.js";
-import { readSegments } from "../following-distance/segments.js";
+import type { VehicleAnalysis } from "../following-distance/estimate.js";
+import { readSegments, readVehicles } from "../following-distance/segments.js";
 import { pickRegion, storedDetails } from "../plates/details.js";
 import { correctVehicle, manualRow, planReread, vehicleSightings } from "../plates/rows.js";
 import { suppressionOf } from "../plates/suppress.js";
@@ -1364,24 +1364,25 @@ class PostgresStore implements Store {
     async putFollowingDistance(
         userId: string,
         assetId: string,
-        segments: DistanceSegment[],
+        { segments, vehicles }: VehicleAnalysis,
         version: number,
         at: string,
     ) {
         await this.sql`
-            INSERT INTO following_distances (asset_id, user_id, version, segments, updated_at)
-            SELECT a.id, a.user_id, ${version}::smallint, ${this.sql.json(asJson(segments))}::jsonb, ${at}::timestamptz
+            INSERT INTO following_distances (asset_id, user_id, version, segments, vehicles, updated_at)
+            SELECT a.id, a.user_id, ${version}::smallint, ${this.sql.json(asJson(segments))}::jsonb,
+                ${this.sql.json(asJson(vehicles))}::jsonb, ${at}::timestamptz
             FROM media_assets a WHERE a.id = ${assetId} AND a.user_id = ${userId} AND a.deleted_at IS NULL
             ON CONFLICT (asset_id) DO UPDATE SET version = EXCLUDED.version, segments = EXCLUDED.segments,
-                updated_at = EXCLUDED.updated_at`;
+                vehicles = EXCLUDED.vehicles, updated_at = EXCLUDED.updated_at`;
     }
 
     async followingDistance(userId: string, assetId: string) {
-        const rows = await this.sql<{ segments: unknown }[]>`
-            SELECT d.segments FROM following_distances d
+        const rows = await this.sql<{ segments: unknown; vehicles: unknown }[]>`
+            SELECT d.segments, d.vehicles FROM following_distances d
             JOIN media_assets a ON a.id = d.asset_id
             WHERE d.user_id = ${userId} AND d.asset_id = ${assetId} AND a.deleted_at IS NULL`;
-        return readSegments(rows[0]?.segments);
+        return { segments: readSegments(rows[0]?.segments), vehicles: readVehicles(rows[0]?.vehicles) };
     }
 
     async listVideosNeedingDistance(version: number) {

@@ -50,7 +50,7 @@ export function createMemoryStore(): Store {
     const plateReadings: PlateReadingRow[] = [];
     const plateSuppressions: PlateSuppression[] = [];
     const plateVersions = new Map<string, number>();
-    const distances = new Map<string, { version: number; segments: Awaited<ReturnType<Store["followingDistance"]>> }>();
+    const distances = new Map<string, { version: number; analysis: Awaited<ReturnType<Store["followingDistance"]>> }>();
     const settings = new Map<string, Record<string, string>>();
     const instanceSettings = new Map<string, string>();
     const uploads: UploadRow[] = [];
@@ -690,13 +690,13 @@ export function createMemoryStore(): Store {
                     (plateVersions.get(row.id) ?? 0) < platesVersion,
             );
         },
-        async putFollowingDistance(userId, assetId, segments, version) {
+        async putFollowingDistance(userId, assetId, analysis, version) {
             if (!visibleAsset(userId, assetId)) return;
-            distances.set(assetId, { version, segments: structuredClone(segments) });
+            distances.set(assetId, { version, analysis: structuredClone(analysis) });
         },
         async followingDistance(userId, assetId) {
-            if (!visibleAsset(userId, assetId)) return [];
-            return structuredClone(distances.get(assetId)?.segments ?? []);
+            const stored = visibleAsset(userId, assetId) ? distances.get(assetId) : undefined;
+            return stored ? structuredClone(stored.analysis) : { segments: [], vehicles: [] };
         },
         async listVideosNeedingDistance(version) {
             return assets.filter(

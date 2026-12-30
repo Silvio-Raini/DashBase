@@ -1,15 +1,16 @@
 import { describe, expect, it } from "vitest";
+import { automaticRow } from "../plates/rows.js";
+import type { AutomaticPlateReading } from "../plates/types.js";
+import { CAMERA_TO_BUMPER_M, CAR_WIDTH_M, FOCAL_PER_WIDTH, HEAVY_WIDTH_M, PLATE_WIDTH_M } from "./calibration.js";
 import {
-    CAMERA_TO_BUMPER_M,
-    CAR_WIDTH_M,
+    analyzeVehicles,
     estimateFollowingDistance,
-    FOCAL_PER_WIDTH,
-    HEAVY_WIDTH_M,
     type VehicleBox,
     type VehicleFrame,
     type VehicleView,
 } from "./estimate.js";
-import { readSegments } from "./segments.js";
+import { platePaths } from "./plate-scale.js";
+import { readSegments, readVehicles } from "./segments.js";
 
 const VIEW: VehicleView = { width: 1920, height: 1080, region: { x: 384, y: 158.4, w: 1152, h: 921.6 } };
 
@@ -118,6 +119,133 @@ describe("estimateFollowingDistance", () => {
                 view,
             ),
         ).toEqual([]);
+    });
+});
+
+/** A plate on `box` whose size says the vehicle is `widthM` wide. */
+function plateOn(
+    box: VehicleBox,
+    widthM: number,
+    patch: Partial<AutomaticPlateReading> = {},
+    seconds = 6,
+): AutomaticPlateReading {
+    const w = (box.w * PLATE_WIDTH_M) / widthM;
+    const at = { x: box.x + (box.w - w) / 2, y: box.y + box.h * 0.6, w, h: w / 3 };
+    return {
+        number: "B AB 1234",
+        country: "DE",
+        city: null,
+        confidence: 0.95,
+        startSec: 0,
+        endSec: seconds,
+        boxX: at.x,
+        boxY: at.y,
+        boxW: at.w,
+        boxH: at.h,
+        trackId: "t1",
+        boxHistory: Array.from({ length: seconds * 2 + 1 }, (_, i) => ({ t: i / 2, ...at })),
+        ...patch,
+    };
+}
+
+const row = (reading: AutomaticPlateReading) => automaticRow("u", "a", reading, "2026-01-01T00:00:00Z");
+
+function withPlate(box: VehicleBox, ...readings: AutomaticPlateReading[]): number | undefined {
+    const segments = estimateFollowingDistance(
+        frames(() => [box]),
+        VIEW,
+        platePaths(readings.map(row), 1),
+    );
+    return segments[0]?.[0]?.meters;
+}
+
+describe("fusion with the license plate", () => {
+    // Close enough for a usable plate in a 1920 px frame.
+    const car = vehicle({ meters: 5 });
+
+    it("blends the class width with the width the plate implies", () => {
+        const expected = ((5 + CAMERA_TO_BUMPER_M) * (CAR_WIDTH_M + 2)) / 2 / CAR_WIDTH_M - CAMERA_TO_BUMPER_M;
+        expect(withPlate(car, plateOn(car, 2))).toBeCloseTo(expected, 1);
+        expect(withPlate(car, plateOn(car, 2, {}, 2.5)), "a plate seen for part of the way").toBeCloseTo(expected, 1);
+    });
+
+    it("sizes a tall vehicle without a class width from its plate alone", () => {
+        const van = vehicle({ meters: 5, widthM: 2, shape: 1.2 });
+        expect(withPlate(van)).toBeUndefined();
+        expect(withPlate(van, plateOn(van, 2))).toBeCloseTo(5, 1);
+        expect(withPlate(van, plateOn(van, 4)), "an implausible width").toBeUndefined();
+    });
+
+    it("keeps the class width when the plate cannot be trusted", () => {
+        const square = plateOn(car, 2);
+        const cases: [string, AutomaticPlateReading][] = [
+            ["short registration", plateOn(car, 2, { number: "B A 12" })],
+            ["uncertain reading", plateOn(car, 2, { confidence: 0.6 })],
+            ["other plate size", plateOn(car, 2, { country: "US" })],
+            ["unknown country", plateOn(car, 2, { country: null })],
+            ["no path", plateOn(car, 2, { boxHistory: [] })],
+            ["too few matches", plateOn(car, 2, {}, 1)],
+            ["implausible width", plateOn(car, 2.6)],
+            ["another vehicle", plateOn(vehicle({ meters: 5, offsetM: 4 }), 2)],
+            ["two lines", { ...square, boxHistory: square.boxHistory!.map((s) => ({ ...s, h: s.w / 1.5 })) }],
+            [
+                "unsteady width",
+                {
+                    ...square,
+                    boxHistory: square.boxHistory!.map((s, i) => ({ ...s, w: s.w * (i % 2 ? 0.9 : 1.25) })),
+                },
+            ],
+        ];
+        for (const [name, reading] of cases) expect(withPlate(car, reading), name).toBeCloseTo(5, 1);
+    });
+
+    it("still gives no estimate for a side view or a motorcycle", () => {
+        const side = vehicle({ meters: 5, shape: 0.53 });
+        expect(withPlate(side, plateOn(side, 1.8))).toBeUndefined();
+        const bike = vehicle({ meters: 5, kind: "motorcycle", shape: 1.5 });
+        expect(withPlate(bike, plateOn(bike, 1.8))).toBeUndefined();
+    });
+
+    it("maps plate boxes from the original's pixels", () => {
+        const [path] = platePaths([row(plateOn(car, 2))], 0.5);
+        expect(path!.samples[0]!.w).toBeCloseTo(((car.w * PLATE_WIDTH_M) / 2) * 0.5);
+    });
+});
+
+describe("vehicle paths", () => {
+    it("keeps every recognized vehicle in shares of the frame", () => {
+        const ahead = vehicle();
+        const beside = vehicle({ offsetM: 3.5 });
+        const { vehicles } = analyzeVehicles(
+            frames((_, i) => [
+                ahead,
+                beside,
+                vehicle({ offsetM: -3.5, score: 0.35 }),
+                ...(i === 3 ? [vehicle({ offsetM: 6 })] : []),
+            ]),
+            VIEW,
+        );
+        expect(vehicles).toHaveLength(2);
+        const [t, x, y, w, h] = vehicles[0]![1]!;
+        expect(t).toBe(0.5);
+        expect(x).toBeCloseTo(ahead.x / VIEW.width, 3);
+        expect(y).toBeCloseTo(ahead.y / VIEW.height, 3);
+        expect(w).toBeCloseTo(ahead.w / VIEW.width, 3);
+        expect(h).toBeCloseTo(ahead.h / VIEW.height, 3);
+    });
+
+    it("drops malformed stored samples", () => {
+        expect(readVehicles(null)).toEqual([]);
+        expect(
+            readVehicles([
+                "x",
+                [[0, 1]],
+                [
+                    [0, 0.1, 0.2, 0.3, 0.4],
+                    [1, "a", 0, 0, 0],
+                ],
+            ]),
+        ).toEqual([[[0, 0.1, 0.2, 0.3, 0.4]]]);
     });
 });
 

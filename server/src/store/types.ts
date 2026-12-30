@@ -305,7 +305,7 @@ export interface NewAsset {
     batchId?: string | null;
 }
 
-type DistanceSegments = import("../following-distance/estimate.js").DistanceSegment[];
+type VehicleAnalysis = import("../following-distance/estimate.js").VehicleAnalysis;
 
 export interface Store {
     /** Throws `email_taken`, or `setup_done` for a second operator. */
@@ -486,12 +486,12 @@ export interface Store {
     putFollowingDistance(
         userId: string,
         assetId: string,
-        segments: DistanceSegments,
+        analysis: VehicleAnalysis,
         version: number,
         at: string,
     ): Promise<void>;
-    /** Empty when the recording has no estimate. */
-    followingDistance(userId: string, assetId: string): Promise<DistanceSegments>;
+    /** Empty lists when the recording has no analysis. */
+    followingDistance(userId: string, assetId: string): Promise<VehicleAnalysis>;
     /** Ready originals whose estimate is missing or older than `version`. */
     listVideosNeedingDistance(version: number): Promise<AssetRow[]>;
     listApprovedTracks(userId: string): Promise<{ assetId: string; filename: string; points: GpsPoint[] }[]>;

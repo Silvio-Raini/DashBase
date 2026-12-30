@@ -5,7 +5,7 @@ import { ASSET_ID, CLIP, fulfillVideo, mockApi, waitForCloudPlayback } from "./_
 import { pointOnPlate, waitForVideo } from "./_plates.js";
 
 const REAR_ID = "7c9e6679-7425-40de-944b-e07fc1f90ae7";
-const TOGGLE = "#player-plate-outlines";
+const TOGGLE = "#player-video-analysis";
 const FRONT = '.video-tile[data-channel="front"]';
 const REAR = '.video-tile[data-channel="rear"]';
 
@@ -96,10 +96,10 @@ test("the toggle outlines every plate on screen and leaves hover working", async
     await mockPlates(page, [LEFT, RIGHT, LATER]);
     await open(page);
     await seek(page, 0.5);
-    const toggle = page.getByRole("button", { name: "Highlight plates" });
+    const toggle = page.getByRole("button", { name: "Video analysis" });
     const outlines = page.locator(".plate-outline");
     await expect(toggle).toHaveAttribute("aria-pressed", "false");
-    await expect(toggle).toHaveAttribute("title", "Highlight plates");
+    await expect(toggle).toHaveAttribute("title", "Video analysis");
     await expect(outlines).toHaveCount(0);
 
     await toggle.click();
@@ -254,7 +254,7 @@ test.describe("phone", () => {
         const toggle = page.locator(TOGGLE);
         const more = page.locator("#player-overflow");
         const menu = page.locator("#player-overflow-menu");
-        const entry = menu.getByRole("button", { name: "Kennzeichen hervorheben" });
+        const entry = menu.getByRole("button", { name: "Videoanalyse" });
         await expect(toggle, "the toggle folds into the overflow menu on a phone").toHaveAttribute(
             "data-overflow-hidden",
             "true",
@@ -277,7 +277,7 @@ test.describe("phone", () => {
         await mockPlates(page, [PASSING]);
         await open(page, "de");
         await page.locator("#player-overflow").tap();
-        await page.locator("#player-overflow-menu").getByRole("button", { name: "Kennzeichen hervorheben" }).tap();
+        await page.locator("#player-overflow-menu").getByRole("button", { name: "Videoanalyse" }).tap();
         await seek(page, 0.725);
         await expectAligned(page, FRONT, [passingAt(0.7)]);
         await seek(page, 1.2);
