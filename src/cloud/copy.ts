@@ -211,6 +211,7 @@ export type CloudKey =
     | "restorePlate"
     | "plateCorrected"
     | "plateNumberRequired"
+    | "plateOutlines"
     | "routePlaces"
     | "platePlaces"
     | "placeCities"
@@ -441,6 +442,7 @@ const en: Record<CloudKey, string> = {
     restorePlate: "Use automatic reading",
     plateCorrected: "Corrected",
     plateNumberRequired: "Enter a plate number.",
+    plateOutlines: "Highlight plates",
     routePlaces: "From the driven route",
     platePlaces: "From recognized plates",
     placeCities: "Cities",
@@ -672,6 +674,7 @@ const de: Record<CloudKey, string> = {
     restorePlate: "Automatische Lesung verwenden",
     plateCorrected: "Korrigiert",
     plateNumberRequired: "Trage eine Kennzeichennummer ein.",
+    plateOutlines: "Kennzeichen hervorheben",
     routePlaces: "Aus der gefahrenen Route",
     platePlaces: "Aus erkannten Kennzeichen",
     placeCities: "Städte",

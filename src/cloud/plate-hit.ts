@@ -28,9 +28,12 @@ export interface FramePoint {
     y: number;
 }
 
-export interface ContainMap {
+export interface ContainMap extends ContainGeometry {
     localX: number;
     localY: number;
+}
+
+export interface ContainGeometry {
     tileW: number;
     tileH: number;
     videoW: number;
@@ -62,12 +65,11 @@ export function plateIsUncertain(reading: PlaybackPlateReading): boolean {
  * Zoom uses the editor transform `translate(offset) scale(scale)` with origin 0 0.
  */
 export function framePointFromContain(input: ContainMap): FramePoint | null {
-    if (!(input.tileW > 0) || !(input.tileH > 0) || !(input.videoW > 0) || !(input.videoH > 0)) return null;
-    if (!(input.frameW > 0) || !(input.frameH > 0)) return null;
-    const scale = input.zoomScale && input.zoomScale > 0 ? input.zoomScale : 1;
-    const unzoomedX = (input.localX - (input.zoomOffsetX ?? 0)) / scale;
-    const unzoomedY = (input.localY - (input.zoomOffsetY ?? 0)) / scale;
-    const disp = containSize(input.videoW / input.videoH, input.tileW, input.tileH);
+    const view = viewOf(input);
+    if (!view) return null;
+    const { disp, scale, offsetX, offsetY } = view;
+    const unzoomedX = (input.localX - offsetX) / scale;
+    const unzoomedY = (input.localY - offsetY) / scale;
     if (unzoomedX < disp.x || unzoomedY < disp.y || unzoomedX > disp.x + disp.w || unzoomedY > disp.y + disp.h) {
         return null;
     }
@@ -78,8 +80,44 @@ export function framePointFromContain(input: ContainMap): FramePoint | null {
     return { x: nx * input.frameW, y: ny * input.frameH };
 }
 
+/** Inverse of `framePointFromContain`: where a plate box lands in tile pixels. */
+export function tileBoxFromFrame(input: ContainGeometry, box: PlateBox): PlateBox | null {
+    const view = viewOf(input);
+    if (!view) return null;
+    const { disp, scale, offsetX, offsetY } = view;
+    let nx = box.x / input.frameW;
+    let ny = box.y / input.frameH;
+    const nw = box.w / input.frameW;
+    const nh = box.h / input.frameH;
+    if (input.flipHorizontal) nx = 1 - nx - nw;
+    if (input.flipVertical) ny = 1 - ny - nh;
+    return {
+        x: offsetX + (disp.x + nx * disp.w) * scale,
+        y: offsetY + (disp.y + ny * disp.h) * scale,
+        w: nw * disp.w * scale,
+        h: nh * disp.h * scale,
+    };
+}
+
+/** True when the reading has a usable position in the frame. */
+export function hasPlateLocation(reading: PlaybackPlateReading): boolean {
+    const { x, y, w, h } = reading.box;
+    return Number.isFinite(x) && Number.isFinite(y) && Number.isFinite(w) && Number.isFinite(h) && w > 0 && h > 0;
+}
+
+function viewOf(input: ContainGeometry): { disp: PlateBox; scale: number; offsetX: number; offsetY: number } | null {
+    if (!(input.tileW > 0) || !(input.tileH > 0) || !(input.videoW > 0) || !(input.videoH > 0)) return null;
+    if (!(input.frameW > 0) || !(input.frameH > 0)) return null;
+    return {
+        disp: containSize(input.videoW / input.videoH, input.tileW, input.tileH),
+        scale: input.zoomScale && input.zoomScale > 0 ? input.zoomScale : 1,
+        offsetX: input.zoomOffsetX ?? 0,
+        offsetY: input.zoomOffsetY ?? 0,
+    };
+}
+
 /** CSS pixels of one original-frame pixel after contain-fit and zoom. */
-export function framePixelCssSize(input: Omit<ContainMap, "localX" | "localY">): number {
+export function framePixelCssSize(input: ContainGeometry): number {
     if (!(input.tileW > 0) || !(input.tileH > 0) || !(input.videoW > 0) || !(input.videoH > 0)) return 1;
     if (!(input.frameW > 0)) return 1;
     const disp = containSize(input.videoW / input.videoH, input.tileW, input.tileH);
@@ -126,7 +164,7 @@ export function tapPadFramePx(cssPerFramePx: number, box: PlateBox): number {
     return Math.max(extraW, extraH);
 }
 
-function containSize(aspect: number, tw: number, th: number): { x: number; y: number; w: number; h: number } {
+function containSize(aspect: number, tw: number, th: number): PlateBox {
     const tileAspect = tw / Math.max(1, th);
     if (aspect >= tileAspect) {
         const w = tw;

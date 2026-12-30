@@ -196,6 +196,11 @@
        inferred lanes above. */
     --event-brake: var(--dc-red);
 
+    /* Outline around recognized plates on the video. Footage looks the same
+       in both themes; the dark halo keeps the yellow edge visible on bright frames. */
+    --plate-outline: var(--dc-yellow);
+    --plate-outline-halo: color-mix(in srgb, var(--dc-black) 45%, transparent);
+
     /* ----- EXPORT RANGE PULL-TABS -----
        Green start / red end mirrors the map's start/end trip markers
        (theme.ts markerStart/markerEnd) and, critically, is DISTINCT from
