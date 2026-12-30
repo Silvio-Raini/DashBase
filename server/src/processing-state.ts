@@ -22,7 +22,12 @@ const ORPHAN_GRACE_MS = 60_000;
 
 const MAX_EXPECTED_FILES = 5000;
 
-const JOB_STEPS: Record<string, ProcessingStep> = { [GPS_JOB]: "gps", playback: "playback", plates: "plates" };
+const JOB_STEPS: Record<string, ProcessingStep> = {
+    [GPS_JOB]: "gps",
+    playback: "playback",
+    plates: "plates",
+    distance: "distance",
+};
 
 export function stepOfJob(kind: string): ProcessingStep | null {
     return JOB_STEPS[kind] ?? null;
@@ -38,7 +43,7 @@ export function isHeldForProcessing(asset: AssetRow): boolean {
     return asset.status === "processing" && asset.processingSteps != null;
 }
 
-/** GPS, playback and plate jobs run on ready assets and on held ones past their check. */
+/** GPS, playback, plate and distance jobs run on ready assets and on held ones past their check. */
 export function canRunFollowUp(asset: AssetRow): boolean {
     return asset.status === "ready" || (isHeldForProcessing(asset) && asset.error == null);
 }
@@ -299,7 +304,11 @@ function viewOf(asset: AssetRow, group: string, waitingFor: ProcessingView["wait
         channel: channelOf(asset),
         group,
         waitingFor,
-        steps: stored ? PROCESSING_STEPS.map((step) => ({ step, state: stored[step] ?? "waiting" })) : [],
+        steps: stored
+            ? PROCESSING_STEPS.filter((step) => asset.status === "processing" || stored[step] !== undefined).map(
+                  (step) => ({ step, state: stored[step] ?? "waiting" }),
+              )
+            : [],
     };
 }
 

@@ -4,7 +4,7 @@ export type ReviewStatus = "pending" | "approved";
 export type Visibility = "private" | "unlisted" | "public";
 
 /** Processing steps of an uploaded recording, in the order they are shown. */
-export const PROCESSING_STEPS = ["probe", "poster", "gps", "playback", "plates"] as const;
+export const PROCESSING_STEPS = ["probe", "poster", "gps", "playback", "plates", "distance"] as const;
 export type ProcessingStep = (typeof PROCESSING_STEPS)[number];
 /** `skipped` means the step does not apply to this file. */
 export type ProcessingStepState = "waiting" | "running" | "retrying" | "done" | "skipped" | "failed";
@@ -304,6 +304,8 @@ export interface NewAsset {
     batchId?: string | null;
 }
 
+type DistanceSegments = import("../following-distance/estimate.js").DistanceSegment[];
+
 export interface Store {
     /** Throws `email_taken`, or `setup_done` for a second operator. */
     insertUser(input: {
@@ -474,6 +476,17 @@ export interface Store {
         at: string,
     ): Promise<import("../plates/types.js").PlateReadingRow | null>;
     listVideosNeedingPlates(platesVersion: number): Promise<AssetRow[]>;
+    putFollowingDistance(
+        userId: string,
+        assetId: string,
+        segments: DistanceSegments,
+        version: number,
+        at: string,
+    ): Promise<void>;
+    /** Empty when the recording has no estimate. */
+    followingDistance(userId: string, assetId: string): Promise<DistanceSegments>;
+    /** Ready originals whose estimate is missing or older than `version`. */
+    listVideosNeedingDistance(version: number): Promise<AssetRow[]>;
     listApprovedTracks(userId: string): Promise<{ assetId: string; filename: string; points: GpsPoint[] }[]>;
     /** Ready videos without a track or with one older than `telemetryVersion`. Originals come before their clips. */
     listVideosNeedingGps(telemetryVersion: number): Promise<AssetRow[]>;
@@ -493,7 +506,7 @@ export interface Store {
 
     enqueueJob(row: JobRow): Promise<boolean>;
     /**
-     * Takes ingest and GPS jobs first, then playback and plate jobs of assets
+     * Takes ingest and GPS jobs first, then playback, plate and distance jobs of assets
      * still in `processing`, oldest asset first. Backfills come last.
      */
     claimJob(workerId: string, now: string): Promise<JobRow | null>;

@@ -47,6 +47,7 @@ export function createMemoryStore(): Store {
     const trackVersions = new Map<string, number>();
     const plateReadings: PlateReadingRow[] = [];
     const plateVersions = new Map<string, number>();
+    const distances = new Map<string, { version: number; segments: Awaited<ReturnType<Store["followingDistance"]>> }>();
     const settings = new Map<string, Record<string, string>>();
     const instanceSettings = new Map<string, string>();
     const uploads: UploadRow[] = [];
@@ -674,6 +675,24 @@ export function createMemoryStore(): Store {
                     (plateVersions.get(row.id) ?? 0) < platesVersion,
             );
         },
+        async putFollowingDistance(userId, assetId, segments, version) {
+            if (!visibleAsset(userId, assetId)) return;
+            distances.set(assetId, { version, segments: structuredClone(segments) });
+        },
+        async followingDistance(userId, assetId) {
+            if (!visibleAsset(userId, assetId)) return [];
+            return structuredClone(distances.get(assetId)?.segments ?? []);
+        },
+        async listVideosNeedingDistance(version) {
+            return assets.filter(
+                (row) =>
+                    !row.deletedAt &&
+                    row.status === "ready" &&
+                    row.contentType.startsWith("video/") &&
+                    row.kind === "original" &&
+                    (distances.get(row.id)?.version ?? 0) < version,
+            );
+        },
         async listVideosWithoutPlayback(jobKind) {
             return assets.filter(
                 (row) =>
@@ -760,6 +779,7 @@ export function createMemoryStore(): Store {
             for (const row of doomed) {
                 tracks.delete(row.id);
                 plateVersions.delete(row.id);
+                distances.delete(row.id);
             }
             removeWhere(plateReadings, (row) => ids.has(row.assetId));
             return doomed.map((row) => ({ ...row }));
@@ -791,8 +811,9 @@ export function createMemoryStore(): Store {
             return true;
         },
         async claimJob(workerId, now) {
+            const order = (item: JobRow): number => ["playback", "plates", "distance"].indexOf(item.kind);
             const rank = (item: JobRow): { tier: number; since: string } => {
-                if (item.kind !== "plates" && item.kind !== "playback") return { tier: 0, since: "" };
+                if (order(item) < 0) return { tier: 0, since: "" };
                 const asset = assets.find((candidate) => candidate.id === item.assetId);
                 return asset?.status === "processing" ? { tier: 1, since: asset.createdAt } : { tier: 2, since: "" };
             };
@@ -804,7 +825,7 @@ export function createMemoryStore(): Store {
                     return (
                         left.tier - right.tier ||
                         left.since.localeCompare(right.since) ||
-                        Number(a.kind === "plates") - Number(b.kind === "plates") ||
+                        order(a) - order(b) ||
                         a.runAfter.localeCompare(b.runAfter)
                     );
                 })[0];

@@ -127,6 +127,7 @@ export type CloudKey =
     | "processingStepGps"
     | "processingStepPlayback"
     | "processingStepPlates"
+    | "processingStepDistance"
     | "processingStateWaiting"
     | "processingStateRunning"
     | "processingStateRetrying"
@@ -320,6 +321,7 @@ const en: Record<CloudKey, string> = {
     processingStepGps: "GPS track",
     processingStepPlayback: "Playback copy",
     processingStepPlates: "Plates",
+    processingStepDistance: "Distance ahead",
     processingStateWaiting: "Waiting",
     processingStateRunning: "In progress…",
     processingStateRetrying: "Trying again",
@@ -600,6 +602,7 @@ const de: Record<CloudKey, string> = {
     processingStepGps: "GPS-Track",
     processingStepPlayback: "Wiedergabekopie",
     processingStepPlates: "Kennzeichen",
+    processingStepDistance: "Abstand nach vorn",
     processingStateWaiting: "Wartet",
     processingStateRunning: "Läuft…",
     processingStateRetrying: "Neuer Versuch",

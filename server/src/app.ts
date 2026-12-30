@@ -4,6 +4,7 @@ import { hashToken } from "./crypto.js";
 import { readCookie, sameOrigin } from "./http.js";
 import { registerAccount } from "./routes/account.js";
 import { registerAuth } from "./routes/auth.js";
+import { registerFollowingDistance } from "./routes/following-distance.js";
 import { registerLibrary } from "./routes/library.js";
 import { registerPlates } from "./routes/plates.js";
 import { registerPublicGallery } from "./routes/public-gallery.js";
@@ -64,6 +65,7 @@ export function createApp(deps: Deps): Hono {
     registerAccount(app, deps);
     registerLibrary(app, deps);
     registerPlates(app, deps);
+    registerFollowingDistance(app, deps);
     registerOwnerShares(app, deps);
     return app;
 }

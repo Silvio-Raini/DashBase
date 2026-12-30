@@ -201,6 +201,10 @@
     --plate-outline: var(--dc-yellow);
     --plate-outline-halo: color-mix(in srgb, var(--dc-black) 45%, transparent);
 
+    /* Readout drawn over the footage, the same in both themes. */
+    --video-readout-bg: color-mix(in srgb, var(--dc-black) 65%, transparent);
+    --video-readout-fg: var(--dc-bone);
+
     /* ----- EXPORT RANGE PULL-TABS -----
        Green start / red end mirrors the map's start/end trip markers
        (theme.ts markerStart/markerEnd) and, critically, is DISTINCT from

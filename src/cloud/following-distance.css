@@ -1,0 +1,54 @@
+/* Top left: the camera label sits bottom left, handles and fullscreen actions top right. */
+.following-distance {
+    position: absolute;
+    top: var(--dc-space-2);
+    left: var(--dc-space-2);
+    z-index: 3;
+    display: flex;
+    flex-direction: column;
+    gap: 1px;
+    max-width: calc(100% - 2 * var(--dc-space-2));
+    padding: var(--dc-space-1) var(--dc-space-2);
+    border-radius: var(--dc-radius-sm);
+    background: var(--video-readout-bg);
+    color: var(--video-readout-fg);
+    font-family: var(--dc-font-ui);
+    line-height: 1.25;
+    pointer-events: none;
+    user-select: none;
+}
+
+.following-distance[hidden] {
+    display: none;
+}
+
+.following-distance__label {
+    font-size: var(--dc-text-xs);
+    opacity: 0.85;
+}
+
+.following-distance__value {
+    font-size: var(--dc-text-lg);
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+}
+
+.following-distance__spoken {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+}
+
+@media (max-width: 600px) {
+    .following-distance__label {
+        font-size: var(--dc-text-2xs);
+    }
+
+    .following-distance__value {
+        font-size: var(--dc-text-base);
+    }
+}
