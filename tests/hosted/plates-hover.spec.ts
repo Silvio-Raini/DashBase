@@ -200,6 +200,8 @@ test.describe("phone tap", () => {
         await expect(callout).toContainText("M XY 987");
         await page.locator("#dashbase-plate-editor-title").tap();
         await expect(callout).toBeHidden();
+        // Reaching that title below the recording details scrolls the player away.
+        await page.locator("#player").scrollIntoViewIfNeeded();
         const berlin = await pointOnPlate(page, "#player", BERLIN.box);
         await page.touchscreen.tap(berlin.x, berlin.y);
         await expect(callout).toContainText("B AB 1234");

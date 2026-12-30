@@ -88,17 +88,18 @@ export async function showEditorPlateReadings(assetId: string): Promise<void> {
     section.append(addCard(assetId, listed, readings.length, status, token));
 }
 
+/** Own container, so clearing it keeps the recording details above it in the library rail. */
 function ensureHost(): HTMLElement {
-    const rail = document.querySelector<HTMLElement>("#dashbase-library-detail .dashbase-library-detail-scroll");
-    if (rail) return rail;
-    const sidebar = document.getElementById("sidebar");
+    const parent =
+        document.querySelector<HTMLElement>("#dashbase-library-detail .dashbase-library-detail-scroll") ??
+        document.getElementById("sidebar");
     let host = document.getElementById("dashbase-plate-editor-host");
     if (!host) {
         host = document.createElement("div");
         host.id = "dashbase-plate-editor-host";
         host.className = "dashbase-plate-editor-host";
-        sidebar?.append(host);
     }
+    if (host.parentElement !== parent) parent?.append(host);
     return host;
 }
 
