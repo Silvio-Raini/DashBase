@@ -5,7 +5,7 @@ import { afterAll, describe, expect, it } from "vitest";
 import { decodeFrames, probeFrameRate } from "./decode.js";
 import { localPerception } from "./local-perception.js";
 import { analysisModelPath, assertAnalysisModels, closeAnalysisModels, MODEL_FILES, type ModelName } from "./models.js";
-import { analyzeFrames, localVideoAnalyzer } from "./pipeline.js";
+import { analyzeFrames, localVideoAnalyzer, sourceFrames } from "./pipeline.js";
 import { checkAnalysis } from "./validate.js";
 
 const FIXTURE = resolve("../tests/testdata/following-distance/vehicle-ahead.mp4");
@@ -36,6 +36,16 @@ describe("analysis models", () => {
     it("fail on a file that cannot be decoded", async () => {
         const run = localVideoAnalyzer.analyze({ ...SIZE, path: resolve("missing.mp4"), durationSec: 1 });
         await expect(run).rejects.toThrow("video decode failed");
+    });
+
+    it("decode the original at full size and fall back on the lighter copy", async () => {
+        const input = { ...SIZE, width: 2560, height: 1440, path: FIXTURE, fallbackPath: FIXTURE, durationSec: 6 };
+        const first = async (path: string) => {
+            for await (const frame of sourceFrames({ ...input, path }, 2)) return [frame.width, frame.height];
+            return null;
+        };
+        expect(await first(FIXTURE)).toEqual([2560, 1440]);
+        expect(await first(resolve("missing.mp4"))).toEqual([1280, 720]);
     });
 });
 

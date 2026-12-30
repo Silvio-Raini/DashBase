@@ -3,6 +3,7 @@ import { iouOf } from "../plates/geometry.js";
 import type { AnalyzerInput, VideoAnalyzer } from "./analyzer.js";
 import { decodeFrames, probeFrameRate } from "./decode.js";
 import { type Detection, sortScene } from "./detect.js";
+import { addZoomed, DETAIL_SIDE, type FrameView, viewOf, zoomRegion } from "./detail.js";
 import { type AreaOutline, areaPoints, outlineOf, steadyOutlines } from "./drivable-area.js";
 import { hasMoved, smoothMotion, thumbnail } from "./ego-motion.js";
 import { overlapArea, type Rect, type RgbImage } from "./image.js";
@@ -27,7 +28,7 @@ const SAMPLE_FPS = 2;
 const MIN_SAMPLE_FPS = 1;
 /** Longer recordings are sampled less often, and only up to this many frames. */
 const MAX_SAMPLES = 1200;
-/** The sign detector is the costliest model; once a second is enough for things that stand still. */
+/** The sign detector is the costliest model per look; once a second is enough for things that stand still. */
 const SIGN_FPS = 1;
 /** Longer side of the frames the pipeline works on. */
 const WORK_SIDE = 1280;
@@ -61,22 +62,40 @@ export function analysisSampleRate(durationSec: number | null): number {
     return Math.max(MIN_SAMPLE_FPS, Math.min(SAMPLE_FPS, MAX_SAMPLES / durationSec));
 }
 
-export function workingSize(width: number, height: number): { width: number; height: number } {
-    const scale = Math.min(1, WORK_SIDE / Math.max(width, height));
+export function workingSize(width: number, height: number, maxSide = WORK_SIDE): { width: number; height: number } {
+    const scale = Math.min(1, maxSide / Math.max(width, height));
     const even = (side: number) => Math.max(2, Math.round((side * scale) / 2) * 2);
     return { width: even(width), height: even(height) };
 }
 
 export const localVideoAnalyzer: VideoAnalyzer = {
     async analyze(input) {
-        const size = workingSize(input.width, input.height);
         const rate = analysisSampleRate(input.durationSec);
         const fps = (await probeFrameRate(input.path)) ?? rate;
-        const frames = decodeFrames(input.path, size.width, size.height, rate, MAX_SAMPLES);
-        return { ...(await analyzeFrames(frames, input, rate, localPerception)), fps };
+        return { ...(await analyzeFrames(sourceFrames(input, rate), input, rate, localPerception)), fps };
     },
 };
 
+/** Frames of the original at its full size, or smaller ones of the fallback copy. */
+export async function* sourceFrames(input: AnalyzerInput, rate: number): AsyncGenerator<RgbImage> {
+    const decode = (path: string, maxSide: number) => {
+        const { width, height } = workingSize(input.width, input.height, maxSide);
+        return decodeFrames(path, width, height, rate, MAX_SAMPLES);
+    };
+    let hasFrames = false;
+    try {
+        for await (const frame of decode(input.path, DETAIL_SIDE)) {
+            hasFrames = true;
+            yield frame;
+        }
+        if (hasFrames || !input.fallbackPath) return;
+    } catch (err) {
+        if (hasFrames || !input.fallbackPath) throw err;
+    }
+    yield* decode(input.fallbackPath, WORK_SIDE);
+}
+
+/** Frames larger than the working size lend their detail to small objects. */
 export async function analyzeFrames(
     source: AsyncIterable<RgbImage> | Iterable<RgbImage>,
     input: Pick<AnalyzerInput, "width" | "height" | "facing">,
@@ -112,8 +131,11 @@ export async function analyzeFrames(
     let previous: Float32Array | null = null;
     let size = { width: 1, height: 1 };
     let count = 0;
+    let horizon: number | null = null;
 
-    for await (const image of source) {
+    for await (const decoded of source) {
+        const view = viewOf(decoded, work);
+        const { image } = view;
         const index = count;
         count += 1;
         size = { width: image.width, height: image.height };
@@ -132,7 +154,7 @@ export async function analyzeFrames(
         previous = small;
 
         const cars = moving.filter((d) => d.kind !== "person" && d.kind !== "cyclist");
-        keepCrops(vehicles.add(index, cars), cars, index, image, see.vehicleType);
+        keepCrops(vehicles.add(index, cars), cars, index, view, see.vehicleType);
         if (index % PRUNE_EVERY === PRUNE_EVERY - 1) pruneCrops(vehicles.tracks, VEHICLE_RULES);
         people.add(
             index,
@@ -141,18 +163,23 @@ export async function analyzeFrames(
 
         if (index % signEvery === 0) {
             const step = index / signEvery;
-            const found = mergeSignals(await see.signs(image), scene, cars, image);
+            let signals = await see.signs(image);
+            const region = zoomRegion(view, horizon);
+            if (region) signals = addZoomed(signals, await see.signs(view.detail, region), region, view);
+            const found = mergeSignals(signals, scene, cars, image);
             const signBoxes = found.filter((d) => d.kind === "sign");
             signs.add(step, signBoxes);
             const lightBoxes = found.filter((d) => d.kind === "light").sort((a, b) => b.w * b.h - a.w * a.h);
             for (const [i, light] of lightBoxes.entries()) {
-                light.state = i < MAX_LIGHTS ? await see.lightState(image, light) : "unknown";
+                light.state = i < MAX_LIGHTS ? await see.lightState(view.detail, view.inDetail(light)) : "unknown";
             }
             lights.add(step, lightBoxes);
         }
 
         const masks = await see.road(image);
-        road.push({ index, scene: compactScene(readRoadScene(masks, image, moving)) });
+        const surface = readRoadScene(masks, image, moving);
+        horizon = surface.horizon ?? horizon;
+        road.push({ index, scene: compactScene(surface) });
         outlines.push(outlineOf(masks));
     }
 
@@ -294,7 +321,7 @@ function keepCrops(
     tracks: readonly Track<Seen>[],
     boxes: readonly Seen[],
     index: number,
-    image: RgbImage,
+    { image, detail, inDetail }: FrameView,
     judge: Pick<CropJudge<unknown, unknown>, "minSize" | "cut"> | undefined,
 ): void {
     if (!judge) return;
@@ -302,7 +329,7 @@ function keepCrops(
         if (box.kind === "motorcycle" || Math.min(box.w, box.h) < judge.minSize) return;
         const isCut = box.x < 2 || box.x + box.w > image.width - 2;
         const quality = Math.sqrt(box.w * box.h) * box.score * (isCut ? 0.5 : 1);
-        offerCrop(tracks[i]!, index, quality, CROPS_PER_TRACK, () => judge.cut(image, box));
+        offerCrop(tracks[i]!, index, quality, CROPS_PER_TRACK, () => judge.cut(detail, inDetail(box)));
     });
 }
 

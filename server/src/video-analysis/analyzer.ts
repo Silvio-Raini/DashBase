@@ -3,9 +3,11 @@ import type { VideoAnalysis } from "./types.js";
 export type CameraFacing = "front" | "rear";
 
 export interface AnalyzerInput {
-    /** Local path or URL of the recording. */
+    /** Local path or URL of the original recording. */
     path: string;
-    /** Size of the original; the file at `path` may be a smaller copy. */
+    /** A lighter copy to read when the original cannot be decoded. */
+    fallbackPath?: string;
+    /** Size of the original; a fallback copy may be smaller. */
     width: number;
     height: number;
     durationSec: number | null;

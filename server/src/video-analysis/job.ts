@@ -64,15 +64,15 @@ export async function analysisJob(deps: Deps, job: JobRow): Promise<ProcessingSt
     const facing = await cameraFacing(deps, asset);
     if (!facing) return "skipped";
     if ((await deps.store.videoAnalysis(asset.userId, asset.id))?.origin === "import") return "done";
-    // The lighter copy keeps the original's timing and is large enough for the models.
-    const key = asset.playbackStorageKey ?? asset.storageKey;
-    const path =
+    const mediaPath = async (key: string) =>
         (deps.storage.localPath ? await deps.storage.localPath(key) : null) ??
         // The decoder reads while the models run, which can take many minutes.
         (await deps.storage.presignGet(key, 3600));
     const analyzer: VideoAnalyzer = deps.analyzer ?? localVideoAnalyzer;
     const result = await analyzer.analyze({
-        path,
+        // Small signs and lights need the full resolution of the original.
+        path: await mediaPath(asset.storageKey),
+        ...(asset.playbackStorageKey ? { fallbackPath: await mediaPath(asset.playbackStorageKey) } : {}),
         width: asset.width!,
         height: asset.height!,
         durationSec: asset.durationSec,

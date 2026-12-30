@@ -15,7 +15,8 @@ export interface CropJudge<C, R> {
 /** What the models see in single frames. `pipeline.ts` joins it over time. */
 export interface Perception {
     roadUsers(image: RgbImage): Promise<Detection<RoadClass>[]>;
-    signs(image: RgbImage): Promise<Detection<"sign" | "light">[]>;
+    /** Looks at the whole image or only at `region` of it. Boxes are in pixels of the image. */
+    signs(image: RgbImage, region?: Rect): Promise<Detection<"sign" | "light">[]>;
     road(image: RgbImage): Promise<RoadMasks>;
     lightState(image: RgbImage, box: Rect): Promise<LightState>;
     vehicleType?: CropJudge<VehicleType, VehicleType>;

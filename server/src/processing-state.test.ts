@@ -796,6 +796,24 @@ describe("recordings from before tracked steps", () => {
         expect(seen, "only the outdated automatic analysis runs again").toEqual(["front", "rear", "front"]);
     });
 
+    it("analyzes the original and keeps the playback copy in reserve", async () => {
+        const seen: { path: string; fallbackPath?: string }[] = [];
+        const h = await harness(undefined, undefined, async (input) => {
+            seen.push(input);
+            return oneCar();
+        });
+        const asset = await stored(h, "clip.mp4", "ready", 1);
+        const copy = `${asset.id}.playback.mp4`;
+        await h.deps.storage.put(copy, await clip(2), "video/mp4");
+        const patch = { width: 3840, height: 2160, durationSec: 60, playbackStorageKey: copy };
+        await h.deps.store.updateAsset(asset.id, patch, h.deps.now().toISOString());
+        await backfillAnalysis(h.deps);
+        await h.drain();
+        expect(seen).toHaveLength(1);
+        expect(seen[0]!.path).toBe(await h.deps.storage.localPath!(asset.storageKey));
+        expect(seen[0]!.fallbackPath).toBe(await h.deps.storage.localPath!(copy));
+    });
+
     it("finishes recordings stuck in processing", async () => {
         const h = await harness();
         const at = h.deps.now().toISOString();

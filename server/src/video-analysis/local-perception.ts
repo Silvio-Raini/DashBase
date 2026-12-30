@@ -23,9 +23,9 @@ export const localPerception: Perception = {
         const output = await runModel("road", "image", { type: "uint8", data, dims: [1, height, width, 3] });
         return decodeRoadUsers(outputOf(output, "detections").data, image.width, image.height);
     },
-    async signs(image) {
+    async signs(image, region = wholeOf(image)) {
         const { width, height } = SIGN_INPUT;
-        const pixels = resample(image, wholeOf(image), width, height);
+        const pixels = resample(image, region, width, height);
         const plane = width * height;
         const data = new Float32Array(plane * 3);
         for (let i = 0; i < plane; i += 1) {
@@ -34,7 +34,8 @@ export const localPerception: Perception = {
             data[2 * plane + i] = pixels[i * 3 + 2]! / 255;
         }
         const output = await runModel("signs", "pixel_values", { type: "float32", data, dims: [1, 3, height, width] });
-        return decodeSigns(outputOf(output, "scores").data, outputOf(output, "boxes").data, image.width, image.height);
+        const found = decodeSigns(outputOf(output, "scores").data, outputOf(output, "boxes").data, region.w, region.h);
+        return found.map((d) => ({ ...d, x: d.x + region.x, y: d.y + region.y }));
     },
     async road(image) {
         const { width, height } = LANE_INPUT;
