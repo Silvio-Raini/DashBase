@@ -467,6 +467,8 @@ export const frDict = {
     "player.preview.useCamera": "Use {camera} as preview image", // TODO i18n:
     "player.preview.saved": "Preview image saved", // TODO i18n:
     "player.preview.failed": "Couldn't save the preview image. Try again.", // TODO i18n:
+    "player.plate.deleted": "Plaque supprimée",
+    "player.plate.deleteFailed": "Impossible de supprimer la plaque. Réessaie.",
     "player.loop.off": "Boucler le trajet",
     "player.loop.on": "Boucle activée",
     "player.loop.advance": "Lire tous les trajets",

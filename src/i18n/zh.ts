@@ -465,6 +465,8 @@ export const zhDict = {
     "player.preview.useCamera": "Use {camera} as preview image", // TODO i18n:
     "player.preview.saved": "Preview image saved", // TODO i18n:
     "player.preview.failed": "Couldn't save the preview image. Try again.", // TODO i18n:
+    "player.plate.deleted": "车牌已删除",
+    "player.plate.deleteFailed": "无法删除车牌。请重试。",
     "player.loop.off": "循环播放行程",
     "player.loop.on": "循环已开",
     "player.loop.advance": "播放所有行程",

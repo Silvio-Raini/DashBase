@@ -247,6 +247,7 @@ export type {
     PlateCorrection,
     PlateReader,
     PlateReadingRow,
+    PlateSuppression,
 } from "../plates/types.js";
 
 export interface AssetListQuery {
@@ -469,6 +470,12 @@ export interface Store {
         patch: import("../plates/types.js").PlateCorrection,
         at: string,
     ): Promise<import("../plates/types.js").PlateReadingRow | null>;
+    /**
+     * Removes the reading and every other sighting of the same plate in its
+     * recording, and keeps later re-reads from adding them again. Returns the
+     * removed ids; empty when the reading is not in that recording.
+     */
+    deletePlateReading(userId: string, assetId: string, readingId: string, at: string): Promise<string[]>;
     insertManualPlateReading(
         userId: string,
         assetId: string,

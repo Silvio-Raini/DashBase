@@ -79,7 +79,7 @@ and OCR files; it does not call a recognition service. The worker loads the
 hashed plate model from `DASHBASE_STATIC_DIR` and refuses to start when that
 file is missing. The OCR models and the region index ship with the server,
 and the worker refuses to start without them too.
-A later re-read keeps owner corrections. See [request path](dashbase-architecture.md#request-path).
+A later re-read keeps owner corrections and leaves out deleted plates. See [request path](dashbase-architecture.md#request-path).
 
 ## Checks
 

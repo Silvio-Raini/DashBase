@@ -174,13 +174,17 @@ export function activateModal(
     target.focus?.({ preventScroll: true });
 }
 
+/** Parent for a fixed overlay that must stay visible in full screen. */
+export function modalHost(): HTMLElement {
+    const fullscreen = document.fullscreenElement ?? document.querySelector(".player-expanded");
+    return fullscreen instanceof HTMLElement && !(fullscreen instanceof HTMLMediaElement) ? fullscreen : document.body;
+}
+
 /** Keeps fixed dialog roots in one stacking context and paints equal layers in
  *  opening order. Media fullscreen takes no children; other fullscreen modes
  *  host dialogs inside the player's visible and interactive subtree. */
 function adoptIntoModalHost(el: HTMLElement): ModalEntry["home"] {
-    const fullscreen = document.fullscreenElement ?? document.querySelector(".player-expanded");
-    const host =
-        fullscreen instanceof HTMLElement && !(fullscreen instanceof HTMLMediaElement) ? fullscreen : document.body;
+    const host = modalHost();
     if (!el.parentNode || (el.parentNode === host && el.nextSibling === null)) return null;
     const home = { parent: el.parentNode, next: el.nextSibling };
     host.appendChild(el);
@@ -196,9 +200,7 @@ function restoreModalHome(entry: ModalEntry): void {
 }
 
 function syncModalParents(): void {
-    const fullscreen = document.fullscreenElement ?? document.querySelector(".player-expanded");
-    const host =
-        fullscreen instanceof HTMLElement && !(fullscreen instanceof HTMLMediaElement) ? fullscreen : document.body;
+    const host = modalHost();
     const focused = document.activeElement;
     for (const entry of stack) {
         if (entry.el.parentNode === host) continue;

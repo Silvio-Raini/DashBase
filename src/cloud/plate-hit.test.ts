@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
     framePointFromContain,
     hasPlateLocation,
+    hitPlateOutline,
     hitPlateReading,
     plateIsUncertain,
     readingsAtTime,
@@ -200,5 +201,28 @@ describe("plate outlines", () => {
     it("accepts only readings with a real box", () => {
         expect(hasPlateLocation(BERLIN)).toBe(true);
         expect(hasPlateLocation({ ...BERLIN, box: { x: 10, y: 10, w: 0, h: 20 } })).toBe(false);
+    });
+});
+
+describe("plate outline hits", () => {
+    const view: ContainGeometry = { tileW: 640, tileH: 360, videoW: 640, videoH: 360, frameW: 640, frameH: 360 };
+    const both = [BERLIN, MUNICH];
+
+    it("hits the outlined plate under the pointer", () => {
+        expect(hitPlateOutline(both, 1, view, { x: 80, y: 92 }, false)?.number).toBe("B AB 1234");
+        expect(hitPlateOutline(both, 1, view, { x: 440, y: 92 }, false)?.number).toBe("M XY 987");
+        expect(hitPlateOutline(both, 3, view, { x: 80, y: 92 }, false), "after the sighting").toBeNull();
+    });
+
+    it("keeps a mouse to the box and its line and gives a finger more room", () => {
+        expect(hitPlateOutline(both, 1, view, { x: 80, y: 78 }, false)).not.toBeNull();
+        expect(hitPlateOutline(both, 1, view, { x: 80, y: 72 }, false)).toBeNull();
+        expect(hitPlateOutline(both, 1, view, { x: 80, y: 72 }, true)).not.toBeNull();
+    });
+
+    it("follows zoom and ignores a box zoomed out of the tile", () => {
+        const zoomed = { ...view, zoomScale: 2, zoomOffsetX: -100, zoomOffsetY: 0 };
+        expect(hitPlateOutline(both, 1, zoomed, { x: 60, y: 184 }, false)?.number).toBe("B AB 1234");
+        expect(hitPlateOutline(both, 1, zoomed, { x: 780, y: 184 }, false)).toBeNull();
     });
 });

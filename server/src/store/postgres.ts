@@ -2,7 +2,8 @@ import postgres from "postgres";
 import type { DistanceSegment } from "../following-distance/estimate.js";
 import { readSegments } from "../following-distance/segments.js";
 import { pickRegion, storedDetails } from "../plates/details.js";
-import { correctVehicle, manualRow, planReread } from "../plates/rows.js";
+import { correctVehicle, manualRow, planReread, vehicleSightings } from "../plates/rows.js";
+import { suppressionOf } from "../plates/suppress.js";
 import type { PlateBoxSample, PlateRegionFields } from "../plates/types.js";
 import { buildSummary } from "../summary.js";
 import type {
@@ -14,6 +15,7 @@ import type {
     ManualPlateReading,
     PlateCorrection,
     PlateReadingRow,
+    PlateSuppression,
     PasskeyChallengeRow,
     PasskeyRow,
     ProcessingSteps,
@@ -24,6 +26,7 @@ import type {
 } from "./types.js";
 
 type Sql = ReturnType<typeof postgres>;
+type PlateSql = Sql | postgres.TransactionSql;
 
 function iso(value: Date | string | null | undefined): string | null {
     if (value == null) return null;
@@ -1218,19 +1221,56 @@ class PostgresStore implements Store {
         version: number,
         at: string,
     ) {
-        const kept = await this.sql<Record<string, unknown>[]>`
-            SELECT ${this.sql.unsafe(PLATE)} FROM plate_readings r
-            WHERE r.user_id = ${userId} AND r.asset_id = ${assetId} AND r.corrected = true`;
-        const corrected = kept.map(plateOf);
-        await this.sql`
-            DELETE FROM plate_readings
-            WHERE user_id = ${userId} AND asset_id = ${assetId} AND corrected = false`;
-        const plan = planReread(userId, assetId, corrected, readings, at);
-        for (const row of plan.updated) await this.updatePlateRow(row);
-        for (const row of plan.inserted) await this.insertPlateRow(row);
-        await this.sql`
-            UPDATE media_assets SET plates_version = ${version}, updated_at = ${at}
-            WHERE id = ${assetId} AND user_id = ${userId}`;
+        await this.sql.begin(async (tx) => {
+            await lockPlates(tx, assetId);
+            const kept = await tx<Record<string, unknown>[]>`
+                SELECT ${tx.unsafe(PLATE)} FROM plate_readings r
+                WHERE r.user_id = ${userId} AND r.asset_id = ${assetId} AND r.corrected = true`;
+            const suppressed = await tx<Record<string, unknown>[]>`
+                SELECT id, user_id AS "userId", asset_id AS "assetId", texts,
+                    start_sec AS "startSec", end_sec AS "endSec",
+                    box_x AS "boxX", box_y AS "boxY", box_w AS "boxW", box_h AS "boxH",
+                    box_history AS "boxHistory", has_location AS "hasLocation", created_at AS "createdAt"
+                FROM plate_suppressions WHERE user_id = ${userId} AND asset_id = ${assetId}`;
+            await tx`
+                DELETE FROM plate_readings
+                WHERE user_id = ${userId} AND asset_id = ${assetId} AND corrected = false`;
+            const plan = planReread(userId, assetId, kept.map(plateOf), readings, at, suppressed.map(suppressionRow));
+            for (const row of plan.updated) await this.updatePlateRow(row, tx);
+            for (const row of plan.inserted) await this.insertPlateRow(row, tx);
+            await tx`
+                UPDATE media_assets SET plates_version = ${version}, updated_at = ${at}
+                WHERE id = ${assetId} AND user_id = ${userId}`;
+        });
+    }
+
+    async deletePlateReading(userId: string, assetId: string, readingId: string, at: string) {
+        return this.sql.begin(async (tx) => {
+            await lockPlates(tx, assetId);
+            const rows = await tx<Record<string, unknown>[]>`
+                SELECT ${tx.unsafe(PLATE)} FROM plate_readings r
+                JOIN media_assets a ON a.id = r.asset_id
+                WHERE r.user_id = ${userId} AND r.asset_id = ${assetId} AND a.deleted_at IS NULL
+                ORDER BY r.start_sec, r.number`;
+            const siblings = rows.map(plateOf);
+            const row = siblings.find((item) => item.id === readingId);
+            if (!row) return [];
+            const doomed = vehicleSightings(row, siblings);
+            for (const item of doomed) {
+                const gone = suppressionOf(item, at);
+                await tx`
+                    INSERT INTO plate_suppressions (
+                        id, user_id, asset_id, texts, start_sec, end_sec,
+                        box_x, box_y, box_w, box_h, box_history, has_location, created_at
+                    ) VALUES (
+                        ${gone.id}, ${gone.userId}, ${gone.assetId}, ${tx.json(asJson(gone.texts))},
+                        ${gone.startSec}, ${gone.endSec}, ${gone.boxX}, ${gone.boxY}, ${gone.boxW}, ${gone.boxH},
+                        ${tx.json(asJson(gone.boxHistory))}, ${gone.hasLocation}, ${gone.createdAt}
+                    )`;
+                await tx`DELETE FROM plate_readings WHERE id = ${item.id} AND user_id = ${userId}`;
+            }
+            return doomed.map((item) => item.id);
+        });
     }
 
     async insertManualPlateReading(userId: string, assetId: string, reading: ManualPlateReading, at: string) {
@@ -1260,9 +1300,9 @@ class PostgresStore implements Store {
         return updated[0] ? plateOf(updated[0]) : null;
     }
 
-    private async insertPlateRow(row: PlateReadingRow) {
+    private async insertPlateRow(row: PlateReadingRow, sql: PlateSql = this.sql) {
         const details = storedDetails(row);
-        await this.sql`
+        await sql`
             INSERT INTO plate_readings (
                 id, user_id, asset_id, number, country, city, confidence,
                 start_sec, end_sec, box_x, box_y, box_w, box_h,
@@ -1276,13 +1316,13 @@ class PostgresStore implements Store {
                 ${row.autoConfidence}, ${row.corrected}, ${row.createdAt}, ${row.updatedAt},
                 ${details.countryCode}, ${details.regionCode}, ${details.regionName}, ${details.parentRegion},
                 ${details.isActiveCode}, ${details.rawPlate}, ${details.trackId},
-                ${this.sql.json(asJson(details.boxHistory))}, ${this.sql.json(asJson(pickRegion(row.autoRegion ?? {})))}
+                ${sql.json(asJson(details.boxHistory))}, ${sql.json(asJson(pickRegion(row.autoRegion ?? {})))}
             )`;
     }
 
-    private async updatePlateRow(row: PlateReadingRow) {
+    private async updatePlateRow(row: PlateReadingRow, sql: PlateSql = this.sql) {
         const details = storedDetails(row);
-        await this.sql`
+        await sql`
             UPDATE plate_readings SET
                 number = ${row.number},
                 country = ${row.country},
@@ -1307,8 +1347,8 @@ class PostgresStore implements Store {
                 is_active_code = ${details.isActiveCode},
                 raw_plate = ${details.rawPlate},
                 track_id = ${details.trackId},
-                box_history = ${this.sql.json(asJson(details.boxHistory))},
-                auto_region = ${this.sql.json(asJson(pickRegion(row.autoRegion ?? {})))}
+                box_history = ${sql.json(asJson(details.boxHistory))},
+                auto_region = ${sql.json(asJson(pickRegion(row.autoRegion ?? {})))}
             WHERE id = ${row.id} AND user_id = ${row.userId}`;
     }
 
@@ -1649,6 +1689,29 @@ const PLATE = `
     r.created_at AS "createdAt",
     r.updated_at AS "updatedAt"
 `;
+
+/** Held until commit, so a deletion and a re-read of one recording never interleave. */
+async function lockPlates(tx: postgres.TransactionSql, assetId: string): Promise<void> {
+    await tx`SELECT pg_advisory_xact_lock(hashtextextended(${`plates:${assetId}`}, 0))`;
+}
+
+function suppressionRow(row: Record<string, unknown>): PlateSuppression {
+    return {
+        id: String(row.id),
+        userId: String(row.userId),
+        assetId: String(row.assetId),
+        texts: Array.isArray(row.texts) ? row.texts.filter((text): text is string => typeof text === "string") : [],
+        startSec: num(row.startSec) ?? 0,
+        endSec: num(row.endSec) ?? 0,
+        boxX: num(row.boxX) ?? 0,
+        boxY: num(row.boxY) ?? 0,
+        boxW: num(row.boxW) ?? 0,
+        boxH: num(row.boxH) ?? 0,
+        boxHistory: Array.isArray(row.boxHistory) ? (row.boxHistory as PlateBoxSample[]) : [],
+        hasLocation: Boolean(row.hasLocation),
+        createdAt: iso(row.createdAt as Date) ?? "",
+    };
+}
 
 function plateOf(row: Record<string, unknown>): PlateReadingRow {
     return {

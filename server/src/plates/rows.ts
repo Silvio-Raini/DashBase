@@ -1,6 +1,7 @@
 import { correctedRegion, isoCountry, ownerRegion, pickRegion, storedCity, storedDetails } from "./details.js";
 import { compactPlateText } from "./format.js";
 import { assignCorrectionMatches } from "./merge.js";
+import { claimsSuppressed, suppressedReadings } from "./suppress.js";
 import {
     type AutomaticPlateReading,
     type ManualPlateReading,
@@ -8,6 +9,7 @@ import {
     type PlateCorrection,
     type PlateReadingRow,
     type PlateRegionFields,
+    type PlateSuppression,
 } from "./types.js";
 
 export interface RereadPlan {
@@ -102,17 +104,9 @@ export function vehicleKey(row: { country: string | null; number: string }): str
     return `${(row.country ?? "").trim().toUpperCase()}\n${compact}`;
 }
 
-/** Applies a correction to every sighting of the vehicle `row` belongs to. */
-export function correctVehicle(
-    row: PlateReadingRow,
-    siblings: readonly PlateReadingRow[],
-    patch: PlateCorrection,
-    at: string,
-): PlateReadingRow[] {
+/** `row` followed by every other sighting of its vehicle in the same recording. */
+export function vehicleSightings(row: PlateReadingRow, siblings: readonly PlateReadingRow[]): PlateReadingRow[] {
     const key = vehicleKey(row);
-    const corrected = patch.shared
-        ? adoptCorrection(row, patch.shared, at)
-        : correctVehicleRow(row, siblings, patch, at);
     const others = siblings.filter(
         (other) =>
             other.id !== row.id &&
@@ -120,6 +114,20 @@ export function correctVehicle(
             other.userId === row.userId &&
             vehicleKey(other) === key,
     );
+    return [row, ...others];
+}
+
+/** Applies a correction to every sighting of the vehicle `row` belongs to. */
+export function correctVehicle(
+    row: PlateReadingRow,
+    siblings: readonly PlateReadingRow[],
+    patch: PlateCorrection,
+    at: string,
+): PlateReadingRow[] {
+    const corrected = patch.shared
+        ? adoptCorrection(row, patch.shared, at)
+        : correctVehicleRow(row, siblings, patch, at);
+    const others = vehicleSightings(row, siblings).slice(1);
     return [
         corrected,
         ...others.map((other) => {
@@ -165,23 +173,32 @@ function adoptCorrection(
     };
 }
 
-/** Splits a re-read into refreshed corrections and new automatic rows. */
+/** Splits a re-read into refreshed corrections and new automatic rows, without deleted plates. */
 export function planReread(
     userId: string,
     assetId: string,
     kept: readonly PlateReadingRow[],
-    readings: readonly AutomaticPlateReading[],
+    found: readonly AutomaticPlateReading[],
     at: string,
+    suppressions: readonly PlateSuppression[] = [],
 ): RereadPlan {
+    const suppressed = suppressedReadings(found, suppressions);
+    // A suppressed reading may refresh a correction of that plate, never stand alone.
+    const readings = found.filter(
+        (reading) => !suppressed.has(reading) || kept.some((row) => claimsSuppressed(row, reading)),
+    );
     const matches = assignCorrectionMatches(kept, readings);
     const updated: PlateReadingRow[] = [];
     const inserted: PlateReadingRow[] = [];
+    const suppressedInserted = new Set<PlateReadingRow>();
     const matched = new Set<string>();
     const correctedTracks = new Map<string, PlateReadingRow>();
     readings.forEach((reading, index) => {
         const match = matches[index];
         if (!match) {
-            inserted.push(automaticRow(userId, assetId, reading, at));
+            const row = automaticRow(userId, assetId, reading, at);
+            inserted.push(row);
+            if (suppressed.has(reading)) suppressedInserted.add(row);
             return;
         }
         matched.add(match.id);
@@ -221,9 +238,11 @@ export function planReread(
         }
     });
     // A sighting the re-read adds to a corrected vehicle takes the correction too.
-    for (const [index, row] of inserted.entries()) {
+    const added: PlateReadingRow[] = [];
+    for (const row of inserted) {
         const from = row.trackId ? correctedTracks.get(row.trackId) : undefined;
-        if (from) inserted[index] = adoptCorrection(row, from, at);
+        if (from) added.push(adoptCorrection(row, from, at));
+        else if (!suppressedInserted.has(row)) added.push(row);
     }
     for (const row of kept) {
         if (matched.has(row.id)) continue;
@@ -239,7 +258,7 @@ export function planReread(
         // Track ids count per scan, so an old one could name another vehicle.
         updated.push({ ...row, ...region, trackId: null, autoRegion });
     }
-    return { updated, inserted };
+    return { updated, inserted: added };
 }
 
 /** Corrections stored before regions existed get one from their text. */

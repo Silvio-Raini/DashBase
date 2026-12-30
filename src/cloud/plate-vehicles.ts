@@ -46,13 +46,16 @@ export function groupPlateVehicles<T extends VehicleReading>(
 }
 
 /**
- * One sighting id for each recording besides the lead's. The server applies a
- * correction to every sighting within a recording by itself.
+ * One sighting id for each recording besides `except`, the lead's by default.
+ * The server applies a change to every sighting within a recording by itself.
  */
-export function otherRecordingIds<T extends VehicleReading>(vehicle: PlateVehicle<T>): string[] {
+export function otherRecordingIds<T extends VehicleReading>(
+    vehicle: PlateVehicle<T>,
+    except = vehicle.lead.assetId,
+): string[] {
     const ids = new Map<string, string>();
     for (const { assetId, reading } of vehicle.sightings) {
-        if (assetId !== vehicle.lead.assetId && !ids.has(assetId)) ids.set(assetId, reading.id);
+        if (assetId !== except && !ids.has(assetId)) ids.set(assetId, reading.id);
     }
     return [...ids.values()];
 }

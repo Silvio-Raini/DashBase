@@ -467,6 +467,8 @@ export const ptDict = {
     "player.preview.useCamera": "Use {camera} as preview image", // TODO i18n:
     "player.preview.saved": "Preview image saved", // TODO i18n:
     "player.preview.failed": "Couldn't save the preview image. Try again.", // TODO i18n:
+    "player.plate.deleted": "Placa excluída",
+    "player.plate.deleteFailed": "Não foi possível excluir a placa. Tente novamente.",
     "player.loop.off": "Repetir viagem",
     "player.loop.on": "Repetição ligada",
     "player.loop.advance": "Reproduzir todas as viagens",
