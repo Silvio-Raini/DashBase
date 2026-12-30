@@ -374,7 +374,12 @@ export interface Store {
     savePart(uploadId: string, part: UploadPartRow): Promise<void>;
     listParts(uploadId: string): Promise<UploadPartRow[]>;
     markUpload(id: string, status: "completed" | "aborted", at: string): Promise<void>;
-    commitUpload(userId: string, uploadId: string, at: string): Promise<AssetRow | null>;
+    /**
+     * With `sha256`, stores that hash and commits only when no other original
+     * of the user has it. Check and commit are one step, so of several copies
+     * completing together exactly one is kept.
+     */
+    commitUpload(userId: string, uploadId: string, at: string, sha256?: string): Promise<AssetRow | "duplicate" | null>;
     abortUpload(userId: string, uploadId: string, at: string): Promise<UploadRow | null>;
     listExpiredUploads(now: string): Promise<UploadRow[]>;
 

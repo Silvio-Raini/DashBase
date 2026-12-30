@@ -341,12 +341,25 @@ export function createMemoryStore(): Store {
             row.status = status;
             if (status === "completed") row.completedAt = at;
         },
-        async commitUpload(userId, uploadId, at) {
+        async commitUpload(userId, uploadId, at, sha256) {
             const upload = uploads.find((row) => row.id === uploadId && row.userId === userId);
             if (!upload || upload.status === "aborted") return null;
             const asset = assets.find((row) => row.id === upload.assetId && row.userId === userId && !row.deletedAt);
             if (!asset) return null;
             if (upload.status === "open") {
+                if (sha256) {
+                    const isTaken = assets.some(
+                        (row) =>
+                            row.userId === userId &&
+                            row.id !== asset.id &&
+                            !row.deletedAt &&
+                            row.kind === "original" &&
+                            row.sha256 === sha256 &&
+                            (row.status === "processing" || row.status === "ready"),
+                    );
+                    if (isTaken) return "duplicate";
+                    asset.sha256 = sha256;
+                }
                 upload.status = "completed";
                 upload.completedAt = at;
                 asset.status = "processing";

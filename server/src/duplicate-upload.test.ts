@@ -71,12 +71,12 @@ async function sessionCookie(app: ReturnType<typeof createApp>): Promise<string>
     return (setup.headers.get("set-cookie") ?? "").split(";")[0] ?? "";
 }
 
-async function uploadBytes(
+async function sendBytes(
     app: ReturnType<typeof createApp>,
     cookie: string,
     filename: string,
     bytes: Uint8Array,
-): Promise<{ status: number; assetId: string; uploadId: string; body: unknown }> {
+): Promise<{ assetId: string; uploadId: string }> {
     const created = await app.request("/api/uploads", {
         method: "POST",
         headers: origin({ cookie, "content-type": "application/json" }),
@@ -102,6 +102,14 @@ async function uploadBytes(
         body: JSON.stringify({ partNumber: 1, etag: part.etag, size: bytes.byteLength }),
     });
     expect(saved.status).toBe(200);
+    return upload;
+}
+
+async function completeUpload(
+    app: ReturnType<typeof createApp>,
+    cookie: string,
+    upload: { assetId: string; uploadId: string },
+): Promise<{ status: number; assetId: string; uploadId: string; body: unknown }> {
     const completed = await app.request(`/api/uploads/${upload.uploadId}/complete`, {
         method: "POST",
         headers: origin({ cookie, "content-type": "application/json" }),
@@ -113,6 +121,15 @@ async function uploadBytes(
         uploadId: upload.uploadId,
         body: await completed.json(),
     };
+}
+
+async function uploadBytes(
+    app: ReturnType<typeof createApp>,
+    cookie: string,
+    filename: string,
+    bytes: Uint8Array,
+): Promise<{ status: number; assetId: string; uploadId: string; body: unknown }> {
+    return completeUpload(app, cookie, await sendBytes(app, cookie, filename, bytes));
 }
 
 async function originalIds(app: ReturnType<typeof createApp>, cookie: string): Promise<string[]> {
@@ -135,6 +152,38 @@ describe("duplicate uploads", () => {
         expect(second.body).toEqual({ error: "duplicate_asset" });
         expect(await originalIds(app, cookie)).toEqual([first.assetId]);
         expect(await bag.store.getAssetById(second.assetId)).toBeNull();
+    });
+
+    it("keeps one original when copies of the same bytes complete at the same time", async () => {
+        const bag = await readyDeps();
+        const app = createApp(bag);
+        const cookie = await sessionCookie(app);
+        const bytes = new Uint8Array(await readFile(CLIP));
+        const sent = await Promise.all(
+            [1, 2, 3, 4, 5].map((copy) => sendBytes(app, cookie, `copy-${copy}.mp4`, bytes)),
+        );
+        // Every copy has its hash before any of them is committed.
+        const hash = bag.storage.sha256.bind(bag.storage);
+        let hashed = 0;
+        let release = (): void => undefined;
+        const allHashed = new Promise<void>((resolve) => {
+            release = resolve;
+        });
+        bag.storage.sha256 = async (key) => {
+            const sha256 = await hash(key);
+            hashed += 1;
+            if (hashed === sent.length) release();
+            await allHashed;
+            return sha256;
+        };
+        const results = await Promise.all(sent.map((upload) => completeUpload(app, cookie, upload)));
+        expect(results.map((result) => result.status).sort()).toEqual([200, 409, 409, 409, 409]);
+        const kept = results.find((result) => result.status === 200)!;
+        expect(await originalIds(app, cookie)).toEqual([kept.assetId]);
+        expect((await bag.store.getAssetById(kept.assetId))?.sha256).toMatch(/^[a-f0-9]{64}$/);
+        for (const result of results) {
+            if (result !== kept) expect(result.body).toEqual({ error: "duplicate_asset" });
+        }
     });
 
     it("keeps two originals when the name matches and the bytes differ", async () => {

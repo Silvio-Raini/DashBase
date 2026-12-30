@@ -580,7 +580,7 @@ class PostgresStore implements Store {
             WHERE id = ${id}`;
     }
 
-    async commitUpload(userId: string, uploadId: string, at: string) {
+    async commitUpload(userId: string, uploadId: string, at: string, sha256?: string) {
         return this.sql.begin(async (tx) => {
             const uploads = await tx<Record<string, unknown>[]>`
                 SELECT id, user_id AS "userId", asset_id AS "assetId", s3_upload_id AS "s3UploadId",
@@ -590,6 +590,18 @@ class PostgresStore implements Store {
             const upload = uploads[0] ? uploadOf(uploads[0]) : null;
             if (!upload || upload.status === "aborted") return null;
             if (upload.status === "open") {
+                if (sha256) {
+                    // Held until commit, so the next copy sees this one in processing.
+                    await tx`SELECT pg_advisory_xact_lock(hashtextextended(${`${userId}:${sha256}`}, 0))`;
+                    const taken = await tx`
+                        SELECT 1 FROM media_assets
+                        WHERE user_id = ${userId} AND id <> ${upload.assetId} AND deleted_at IS NULL
+                          AND kind = 'original' AND sha256 = ${sha256}
+                          AND status IN ('processing', 'ready')
+                        LIMIT 1`;
+                    if (taken.length > 0) return "duplicate" as const;
+                    await tx`UPDATE media_assets SET sha256 = ${sha256} WHERE id = ${upload.assetId}`;
+                }
                 await tx`UPDATE upload_sessions SET status = 'completed', completed_at = ${at} WHERE id = ${upload.id}`;
                 await tx`UPDATE media_assets SET status = 'processing', updated_at = ${at} WHERE id = ${upload.assetId}`;
                 const jobId = crypto.randomUUID();

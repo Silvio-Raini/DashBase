@@ -15,6 +15,11 @@ export function el<K extends keyof HTMLElementTagNameMap>(
     return node;
 }
 
+/** Leaves unchanged text alone, so a selection inside it survives. */
+export function setText(node: HTMLElement, value: string): void {
+    if (node.textContent !== value) node.textContent = value;
+}
+
 export type ButtonVariant = "primary" | "secondary";
 
 export function button(
