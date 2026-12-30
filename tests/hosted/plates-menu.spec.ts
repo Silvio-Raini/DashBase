@@ -49,7 +49,10 @@ async function expectReadableNavLabels(page: Page): Promise<void> {
     expect(visibleCount).toBeGreaterThan(1);
 }
 
-async function mockPlates(page: Page, plates = [BERLIN, MUNICH]): Promise<void> {
+async function mockPlates(
+    page: Page,
+    plates: Array<typeof BERLIN & { regionName?: string; parentRegion?: string }> = [BERLIN, MUNICH],
+): Promise<void> {
     await mockApi(page, true, true);
     await page.route("**/api/plates", (route) => route.fulfill({ json: { plates } }));
     await page.route("**/api/plates/*/assets", (route) => {
@@ -119,6 +122,19 @@ test("plate search finds a number, a country and a city alone", async ({ page })
     await search.fill("BAB1234");
     await expect(view.getByRole("link", { name: "B AB 1234, Germany, Berlin" })).toBeVisible();
     await expect(view.getByRole("link", { name: "M XY 987, Germany, München" })).toHaveCount(0);
+});
+
+test("plate search finds a region and a parent region", async ({ page }) => {
+    await mockPlates(page, [BERLIN, { ...MUNICH, regionName: "City of Munich", parentRegion: "Bavaria" }]);
+    await page.goto("/en/plates");
+    await waitForView(page);
+    const view = page.locator("#dashbase-platform .plates-page");
+    const search = view.getByRole("searchbox", { name: "Search plates" });
+    for (const query of ["Bavaria", "City of Munich"]) {
+        await search.fill(query);
+        await expect(view.getByRole("link", { name: "M XY 987, Germany, München" })).toBeVisible();
+        await expect(view.getByRole("link", { name: "B AB 1234, Germany, Berlin" })).toHaveCount(0);
+    }
 });
 
 test("two plates from the same video stay separate entries", async ({ page }) => {

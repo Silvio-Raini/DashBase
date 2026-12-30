@@ -13,6 +13,11 @@ export interface PlateBox {
     h: number;
 }
 
+/** Position of a plate at `t` seconds of the original file. */
+export interface PlateBoxSample extends PlateBox {
+    t: number;
+}
+
 export interface PlaybackPlateReading {
     number: string;
     country: string | null;
@@ -21,6 +26,8 @@ export interface PlaybackPlateReading {
     startSec: number;
     endSec: number;
     box: PlateBox;
+    /** Samples in time order. Absent for readings with one fixed box. */
+    boxHistory?: PlateBoxSample[];
 }
 
 export interface FramePoint {
@@ -52,8 +59,41 @@ export function readingCoversTime(reading: PlaybackPlateReading, timeSec: number
     return timeSec + TIME_SLACK_SEC >= reading.startSec && timeSec - TIME_SLACK_SEC <= reading.endSec;
 }
 
+/** Readings on screen at `timeSec`, each with its box moved along its history. */
 export function readingsAtTime(readings: readonly PlaybackPlateReading[], timeSec: number): PlaybackPlateReading[] {
-    return readings.filter((reading) => readingCoversTime(reading, timeSec));
+    return readings
+        .filter((reading) => readingCoversTime(reading, timeSec))
+        .map((reading) => {
+            const box = plateBoxAt(reading, timeSec);
+            return box === reading.box ? reading : { ...reading, box };
+        });
+}
+
+/** Interpolates between the samples around `timeSec` and holds the outer ones. */
+export function plateBoxAt(reading: PlaybackPlateReading, timeSec: number): PlateBox {
+    const history = reading.boxHistory;
+    if (!Array.isArray(history) || history.length === 0) return reading.box;
+    let low = 0;
+    let high = history.length - 1;
+    while (low < high) {
+        const middle = (low + high) >> 1;
+        if (history[middle]!.t < timeSec) low = middle + 1;
+        else high = middle;
+    }
+    const next = history[low]!;
+    const previous = history[low - 1];
+    if (!next || !isUsableBox(next)) return reading.box;
+    if (!previous || !isUsableBox(previous) || timeSec >= next.t) {
+        return { x: next.x, y: next.y, w: next.w, h: next.h };
+    }
+    const share = (timeSec - previous.t) / (next.t - previous.t);
+    const mix = (from: number, to: number) => from + (to - from) * share;
+    return {
+        x: mix(previous.x, next.x),
+        y: mix(previous.y, next.y),
+        w: mix(previous.w, next.w),
+        h: mix(previous.h, next.h),
+    };
 }
 
 export function plateIsUncertain(reading: PlaybackPlateReading): boolean {
@@ -101,7 +141,10 @@ export function tileBoxFromFrame(input: ContainGeometry, box: PlateBox): PlateBo
 
 /** True when the reading has a usable position in the frame. */
 export function hasPlateLocation(reading: PlaybackPlateReading): boolean {
-    const { x, y, w, h } = reading.box;
+    return isUsableBox(reading.box);
+}
+
+function isUsableBox({ x, y, w, h }: PlateBox): boolean {
     return Number.isFinite(x) && Number.isFinite(y) && Number.isFinite(w) && Number.isFinite(h) && w > 0 && h > 0;
 }
 

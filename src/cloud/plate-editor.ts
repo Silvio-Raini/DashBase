@@ -18,6 +18,8 @@ interface EditorPlateReading {
     number: string;
     country: string | null;
     city: string | null;
+    regionName?: string | null;
+    parentRegion?: string | null;
     confidence: number;
     startSec?: number | null;
     endSec?: number | null;
@@ -415,11 +417,16 @@ function plateRow(current: PlateSession, plate: ListedPlate): HTMLElement {
     const row = el("li", "dashbase-plate-row");
     row.dataset.readingId = reading.id;
     const summary = el("div", "dashbase-plate-summary");
-    const face = plateBadge(reading);
+    // The region line below already names a city taken from the region.
+    const face = plateBadge(
+        reading.regionName && reading.city === reading.regionName ? { ...reading, city: null } : reading,
+    );
     // The drawn plate is hidden from assistive technology.
     face.prepend(el("span", "dashbase-plate-sr", reading.number));
 
     const facts = el("div", "dashbase-plate-facts");
+    const origin = regionValues(reading);
+    if (origin) facts.append(origin);
     facts.append(confidenceValue(reading));
     if (reading.corrected) {
         const flag = el("span", "dashbase-plate-chip dashbase-plate-chip--corrected");
@@ -438,6 +445,19 @@ function plateRow(current: PlateSession, plate: ListedPlate): HTMLElement {
     summary.append(face, facts, actions);
     row.append(summary);
     return row;
+}
+
+function regionValues(reading: EditorPlateReading): HTMLElement | null {
+    if (!reading.regionName) return null;
+    const list = el("dl", "dashbase-plate-origin");
+    const add = (label: string, value: string, name: string): void => {
+        const item = el("div", `dashbase-plate-origin-item dashbase-plate-${name}`);
+        item.append(el("dt", "dashbase-plate-origin-label", label), el("dd", "dashbase-plate-origin-value", value));
+        list.append(item);
+    };
+    add(ct("plateRegion"), reading.regionName, "region");
+    if (reading.parentRegion) add(ct("plateParentRegion"), reading.parentRegion, "parent-region");
+    return list;
 }
 
 function cameraLabel(current: PlateSession, assetId: string): string | null {

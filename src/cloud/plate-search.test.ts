@@ -25,6 +25,19 @@ describe("plateMatchesQuery", () => {
         expect(plateMatchesQuery(berlin, "France")).toBe(false);
     });
 
+    it("finds plates by region and parent region", () => {
+        const plate = {
+            number: "NI SH 2004",
+            country: "DE",
+            city: null,
+            regionName: "Landkreis Nienburg/Weser",
+            parentRegion: "Niedersachsen",
+        };
+        expect(plateMatchesQuery(plate, "nienburg")).toBe(true);
+        expect(plateMatchesQuery(plate, "Niedersachsen")).toBe(true);
+        expect(plateMatchesQuery(plate, "Bayern")).toBe(false);
+    });
+
     it("finds plates by city alone, including umlauts", () => {
         expect(plateMatchesQuery(berlin, "Berlin")).toBe(true);
         expect(plateMatchesQuery(munich, "munchen")).toBe(true);

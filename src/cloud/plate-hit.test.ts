@@ -44,6 +44,36 @@ describe("plate hover hits", () => {
         expect(readingsAtTime([BERLIN], 1).map((reading) => reading.number)).toEqual(["B AB 1234"]);
     });
 
+    it("moves the box along the stored history", () => {
+        const moving: PlaybackPlateReading = {
+            ...BERLIN,
+            startSec: 0,
+            endSec: 3,
+            boxHistory: [
+                { t: 0.5, x: 40, y: 80, w: 80, h: 24 },
+                { t: 1.5, x: 240, y: 100, w: 120, h: 36 },
+                { t: 2.5, x: 340, y: 100, w: 120, h: 36 },
+            ],
+        };
+        const at = (t: number) => readingsAtTime([moving], t)[0]!.box;
+        expect(at(0.2)).toEqual({ x: 40, y: 80, w: 80, h: 24 });
+        expect(at(1)).toEqual({ x: 140, y: 90, w: 100, h: 30 });
+        expect(at(1.5)).toEqual({ x: 240, y: 100, w: 120, h: 36 });
+        expect(at(2).x).toBeCloseTo(290);
+        expect(at(2.9)).toEqual({ x: 340, y: 100, w: 120, h: 36 });
+        expect(moving.box).toEqual(BERLIN.box);
+
+        const live = readingsAtTime([moving], 2.5);
+        expect(hitPlateReading(live, { x: 400, y: 110 }, () => 0)?.number).toBe("B AB 1234");
+        expect(hitPlateReading(live, { x: 70, y: 90 }, () => 0)).toBeNull();
+    });
+
+    it("keeps the fixed box without a usable history", () => {
+        expect(readingsAtTime([{ ...BERLIN, boxHistory: [] }], 1)[0]!.box).toEqual(BERLIN.box);
+        const broken = { ...BERLIN, boxHistory: [{ t: 1, x: 0, y: 0, w: 0, h: 0 }] };
+        expect(readingsAtTime([broken], 1)[0]!.box).toEqual(BERLIN.box);
+    });
+
     it("marks a weak reading uncertain and a strong one sure", () => {
         expect(plateIsUncertain(MUNICH)).toBe(true);
         expect(plateIsUncertain(BERLIN)).toBe(false);

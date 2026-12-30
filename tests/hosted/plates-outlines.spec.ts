@@ -108,6 +108,31 @@ test("the toggle outlines every plate on screen and leaves hover working", async
     await expect(outlines).toHaveCount(0);
 });
 
+test("outline and hover move along the stored box history", async ({ page }) => {
+    const moving = {
+        ...LEFT,
+        boxHistory: [
+            { t: 0, ...LEFT.box },
+            { t: 2, ...RIGHT.box },
+        ],
+    };
+    await mockPlates(page, [moving]);
+    await open(page);
+    await seek(page, 1);
+    await page.locator(TOGGLE).click();
+    await expectAligned(page, FRONT, [{ x: 230, y: 160, w: 160, h: 50 }]);
+
+    await seek(page, 2.5);
+    await expectAligned(page, FRONT, [RIGHT.box]);
+    const callout = page.locator(".plate-callout:not([hidden])");
+    const now = await pointOnPlate(page, "#player", RIGHT.box);
+    await page.mouse.move(now.x, now.y);
+    await expect(callout).toContainText("B AB 1234");
+    const before = await pointOnPlate(page, "#player", LEFT.box);
+    await page.mouse.move(before.x, before.y);
+    await expect(callout).toHaveCount(0);
+});
+
 test("outlines follow zoom and full screen and stay out of the export preview", async ({ page }) => {
     await mockPlates(page, [LEFT, RIGHT]);
     await open(page);
