@@ -1164,4 +1164,15 @@ export const plDict = {
     "account.error.passkeyFailed": "Klucz dostępu nie zadziałał. Spróbuj ponownie lub użyj hasła.",
     "account.error.unreachable": "Nie można połączyć się z serwerem. Spróbuj ponownie za chwilę.",
     "account.error.unknown": "Coś poszło nie tak. Spróbuj ponownie.",
+
+    // Confirmation before deleting (src/ui/confirm-delete-modal.ts).
+    "confirmDelete.cancel": "Anuluj",
+    "confirmDelete.marker.title": "Usunąć znacznik?",
+    "confirmDelete.marker.body": "Ten znacznik zniknie z osi czasu. Tej operacji nie da się cofnąć.",
+    "confirmDelete.notifications.title": "Wyczyścić {n, plural, one {# powiadomienie} few {# powiadomienia} other {# powiadomień}}?",
+    "confirmDelete.notifications.body": "Wszystkie powiadomienia z tej listy zostaną usunięte.",
+    "confirmDelete.cache.title": "Usunąć zapisane informacje o nagraniach?",
+    "confirmDelete.cache.confirm": "Usuń",
+    "confirmDelete.passkey.title": "Usunąć klucz dostępu?",
+    "confirmDelete.passkey.body": "Nie zalogujesz się już tym kluczem dostępu. Hasło nadal działa.",
 } satisfies Record<I18nKey, string>;

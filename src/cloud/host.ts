@@ -1,6 +1,7 @@
 import "./product.css";
 import "./public-landing.css";
 import { createLogger } from "../log.js";
+import { cancelDeleteConfirmation } from "../ui/confirm-delete-modal.js";
 import { isForeignPageOverlay, setBaseInert } from "../ui/inert-background.js";
 import { discardLanding } from "../ui/landing-removal.js";
 import { initLandingTopbar } from "../ui/landing-topbar.js";
@@ -65,6 +66,8 @@ export function refreshHostInert(): void {
 }
 
 function sync(): void {
+    // The confirmation sits outside the page that this route change replaces.
+    cancelDeleteConfirmation();
     syncQueue = syncQueue.then(syncRoute).catch((err: unknown) => {
         log.error("route sync failed", err);
         markViewReady();

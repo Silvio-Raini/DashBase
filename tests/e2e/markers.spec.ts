@@ -2,7 +2,17 @@
 // and delete it through the marker list. The list is the only surface that
 // works on touch (a pin needs contextmenu), so it is the one under a gate.
 
-import { DESKTOP, boxOf, expect, gotoApp, loadTrip, pausePlayback, presetLocalStorage, test } from "./_fixtures.js";
+import {
+    acceptDelete,
+    DESKTOP,
+    boxOf,
+    expect,
+    gotoApp,
+    loadTrip,
+    pausePlayback,
+    presetLocalStorage,
+    test,
+} from "./_fixtures.js";
 
 const MASTER_VIDEO = ".video-tile.active video:not(.preload-slot)";
 
@@ -176,6 +186,7 @@ test.describe("timeline markers", () => {
         await addMarker(page, "gone soon");
         await openMarkerList(page);
         await page.locator("#marker-list-items .marker-list-delete").first().click();
+        await acceptDelete(page);
 
         await expect(page.locator("#marker-list-items .marker-list-row")).toHaveCount(0);
         await expect(page.locator("#marker-list-empty")).toBeVisible();

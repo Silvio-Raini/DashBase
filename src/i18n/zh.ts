@@ -1163,4 +1163,15 @@ export const zhDict = {
     "account.error.passkeyFailed": "通行密钥未能使用，请重试或改用密码。",
     "account.error.unreachable": "无法连接服务器，请稍后重试。",
     "account.error.unknown": "出了点问题，请重试。",
+
+    // Confirmation before deleting (src/ui/confirm-delete-modal.ts).
+    "confirmDelete.cancel": "取消",
+    "confirmDelete.marker.title": "删除标记？",
+    "confirmDelete.marker.body": "此标记将从时间轴上移除。此操作无法撤销。",
+    "confirmDelete.notifications.title": "清除 {n, plural, other {# 条通知}}？",
+    "confirmDelete.notifications.body": "此列表中的所有通知都将被移除。",
+    "confirmDelete.cache.title": "清除已保存的录像信息？",
+    "confirmDelete.cache.confirm": "清除",
+    "confirmDelete.passkey.title": "移除通行密钥？",
+    "confirmDelete.passkey.body": "之后将无法使用此通行密钥登录。你的密码仍然有效。",
 } satisfies Record<I18nKey, string>;

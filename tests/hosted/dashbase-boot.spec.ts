@@ -3,7 +3,7 @@ import path from "node:path";
 import type { Page } from "@playwright/test";
 
 import { highestPeak, installAudioProbe, QUIET_THEN_LOUD, toggleAutoVolume } from "../e2e/_auto-volume.js";
-import { expect, presetLocalStorage, test } from "../e2e/_fixtures.js";
+import { acceptDelete, expect, presetLocalStorage, test } from "../e2e/_fixtures.js";
 import { ASSET_ID, mockApi, waitForView } from "./_api.js";
 
 const EDITOR_CHUNK = /\/assets\/(?:app|editor-bridge|cloud-trip-open|export)-[^/?]+\.js$/;
@@ -346,7 +346,17 @@ for (const mode of ["List", "Grid"]) {
         await waitForView(page);
         const view = page.locator("#dashbase-platform .playlists-page");
         await view.getByRole("button", { name: mode, exact: true }).click();
-        await view.getByRole("button", { name: "Remove from playlist" }).click();
+        const remove = view.getByRole("button", { name: "Remove from playlist" });
+        await remove.click();
+        const dialog = page.getByRole("dialog", { name: "Remove from playlist?" });
+        await expect(dialog).toContainText("clip-no-gps.mp4");
+        await expect(dialog).toContainText("Alps");
+        await page.keyboard.press("Escape");
+        await expect(dialog).toHaveCount(0);
+        await expect(remove).toBeFocused();
+        expect(server.removed).toEqual([]);
+        await remove.click();
+        await acceptDelete(page);
         await expect(view.getByText("This playlist is empty")).toBeVisible();
         expect(server.removed).toEqual([`/api/collections/alps/assets/${ASSET_ID}`]);
         expect(server.deletedRecordings).toBe(0);
@@ -363,7 +373,7 @@ test("deleting a playlist asks first and then shows another playlist or the empt
     await remove.click();
     await expect(dialog).toBeVisible();
     await expect(dialog.getByText("The videos stay in the library. The share link stops working.")).toBeVisible();
-    await dialog.getByRole("button", { name: "Close" }).click();
+    await dialog.getByRole("button", { name: "Cancel" }).click();
     await expect(dialog).toHaveCount(0);
     await expect(view.getByRole("heading", { level: 2 })).toHaveText("Alps");
     expect(server.deleted).toEqual([]);

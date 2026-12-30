@@ -1164,4 +1164,15 @@ export const frDict = {
     "account.error.passkeyFailed": "La clé d’accès n’a pas fonctionné. Réessaie ou utilise ton mot de passe.",
     "account.error.unreachable": "Le serveur est injoignable. Réessaie dans un instant.",
     "account.error.unknown": "Un problème est survenu. Réessaie.",
+
+    // Confirmation before deleting (src/ui/confirm-delete-modal.ts).
+    "confirmDelete.cancel": "Annuler",
+    "confirmDelete.marker.title": "Supprimer le marqueur ?",
+    "confirmDelete.marker.body": "Ce marqueur sera retiré de la chronologie. Cette action est irréversible.",
+    "confirmDelete.notifications.title": "Effacer {n, plural, one {# notification} other {# notifications}} ?",
+    "confirmDelete.notifications.body": "Toutes les notifications de cette liste seront supprimées.",
+    "confirmDelete.cache.title": "Effacer les infos mémorisées ?",
+    "confirmDelete.cache.confirm": "Effacer",
+    "confirmDelete.passkey.title": "Supprimer la clé d’accès ?",
+    "confirmDelete.passkey.body": "Tu ne pourras plus te connecter avec cette clé d’accès. Ton mot de passe fonctionne toujours.",
 } satisfies Record<I18nKey, string>;

@@ -1168,4 +1168,15 @@ export const ruDict = {
     "account.error.passkeyFailed": "Ключ доступа не сработал. Попробуй ещё раз или используй пароль.",
     "account.error.unreachable": "Сервер недоступен. Попробуй ещё раз чуть позже.",
     "account.error.unknown": "Что-то пошло не так. Попробуй ещё раз.",
+
+    // Confirmation before deleting (src/ui/confirm-delete-modal.ts).
+    "confirmDelete.cancel": "Отмена",
+    "confirmDelete.marker.title": "Удалить маркер?",
+    "confirmDelete.marker.body": "Этот маркер исчезнет со шкалы времени. Это действие нельзя отменить.",
+    "confirmDelete.notifications.title": "Очистить {n, plural, one {# уведомление} few {# уведомления} other {# уведомлений}}?",
+    "confirmDelete.notifications.body": "Все уведомления в этом списке будут удалены.",
+    "confirmDelete.cache.title": "Удалить сохранённые сведения?",
+    "confirmDelete.cache.confirm": "Удалить",
+    "confirmDelete.passkey.title": "Удалить ключ доступа?",
+    "confirmDelete.passkey.body": "Войти с этим ключом доступа больше не получится. Пароль продолжит работать.",
 } satisfies Record<I18nKey, string>;

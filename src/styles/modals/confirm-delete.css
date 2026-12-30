@@ -1,0 +1,96 @@
+/* Confirmation before deleting (src/ui/confirm-delete-modal.ts). */
+.confirm-delete {
+    z-index: var(--dc-z-confirm);
+}
+
+.confirm-delete-card {
+    width: min(460px, 100%);
+    padding: var(--dc-space-5);
+    box-shadow: var(--dc-shadow-sheet);
+}
+
+.confirm-delete-title {
+    margin-top: 0;
+    font-size: var(--dc-text-xl);
+    line-height: var(--dc-leading-snug);
+    overflow-wrap: anywhere;
+}
+
+.confirm-delete-content {
+    display: grid;
+    gap: var(--dc-space-3);
+    margin-bottom: var(--dc-space-5);
+    font-size: var(--dc-text-base);
+    line-height: var(--dc-leading-normal);
+    overflow-wrap: anywhere;
+}
+
+.confirm-delete-subject {
+    display: grid;
+    gap: 2px;
+    padding: var(--dc-space-2) var(--dc-space-3);
+    border: 1px solid var(--border);
+    border-radius: var(--dc-radius-md);
+    background: var(--bg-elev-2);
+}
+
+.confirm-delete-name,
+.confirm-delete-detail {
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 3;
+    line-clamp: 3;
+    overflow: hidden;
+}
+
+.confirm-delete-name {
+    color: var(--fg);
+    font-weight: 600;
+}
+
+.confirm-delete-detail {
+    color: var(--fg-mute);
+    font-size: var(--dc-text-md);
+}
+
+.confirm-delete-body {
+    margin: 0;
+    color: var(--fg-dim);
+}
+
+.confirm-delete-actions {
+    flex-wrap: wrap;
+}
+
+/* Filled, because here the destructive action is the dialog's main action. */
+.confirm-delete .confirm-delete-confirm {
+    background: var(--err-ink);
+    border-color: var(--err-ink);
+    color: var(--bg);
+}
+
+.confirm-delete .confirm-delete-confirm:hover:not(:disabled) {
+    background: color-mix(in srgb, var(--err-ink) 85%, var(--fg));
+    border-color: color-mix(in srgb, var(--err-ink) 85%, var(--fg));
+}
+
+.confirm-delete .confirm-delete-confirm:focus-visible {
+    outline-color: var(--fg);
+}
+
+@media (pointer: coarse), (max-width: 767px), (max-height: 500px) and (orientation: landscape) {
+    .confirm-delete-actions .dc-btn {
+        min-height: 44px;
+        min-width: 44px;
+    }
+}
+
+@media (max-width: 767px) {
+    .confirm-delete-card {
+        padding: var(--dc-space-4);
+    }
+
+    .confirm-delete-actions {
+        flex-direction: column-reverse;
+    }
+}

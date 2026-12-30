@@ -66,6 +66,7 @@ import {
     subscribeTripMapPreferences,
     type TripMapPreferences,
 } from "./trip-map-pref.js";
+import { confirmDelete } from "./confirm-delete-modal.js";
 import { activateModal, deactivateModal, wireBackdropDismiss } from "./modal-helper.js";
 import { notify } from "./notifications.js";
 import { resetAllAppState } from "./reset.js";
@@ -705,9 +706,22 @@ export function initSettingsModal(): void {
             });
     });
 
-    document.getElementById("settings-cache-clear-btn")?.addEventListener("click", () => {
-        const btn = document.getElementById("settings-cache-clear-btn") as HTMLButtonElement | null;
-        if (btn) btn.disabled = true;
+    const clearCacheBtn = document.getElementById("settings-cache-clear-btn") as HTMLButtonElement | null;
+    clearCacheBtn?.addEventListener("click", () => {
+        const btn = clearCacheBtn;
+        void confirmDelete({
+            title: t("confirmDelete.cache.title"),
+            subject: t("settings.cache.usage.label"),
+            detail: document.getElementById("settings-cache-usage-value")?.textContent ?? undefined,
+            body: t("settings.cache.clear.description"),
+            confirmLabel: t("confirmDelete.cache.confirm"),
+            opener: btn,
+        }).then((isConfirmed) => {
+            if (isConfirmed) clearCache(btn);
+        });
+    });
+    const clearCache = (btn: HTMLButtonElement): void => {
+        btn.disabled = true;
         clearIndexCache()
             .then(() => {
                 notify({ severity: "info", messageKey: "settings.cache.clear.done" });
@@ -719,10 +733,10 @@ export function initSettingsModal(): void {
                 log.warn("clear index cache failed", { err: err instanceof Error ? err.message : String(err) });
             })
             .finally(() => {
-                if (btn) btn.disabled = false;
+                btn.disabled = false;
                 refreshCacheUsageValue();
             });
-    });
+    };
 
     // --- About & diagnostics ---
 

@@ -10,7 +10,7 @@ import { enDict } from "../../src/i18n/en.js";
 import { LANGS } from "../../src/i18n/languages.js";
 
 import { openFeedbackModal } from "./_feedback-structure.js";
-import { expect, gotoApp, loadTrip, presetLocalStorage, shot, test } from "./_fixtures.js";
+import { acceptDelete, expect, gotoApp, loadTrip, presetLocalStorage, shot, test } from "./_fixtures.js";
 import { DESKTOP } from "./_fixtures.js";
 
 test.describe("navigation & shell", () => {
@@ -123,6 +123,7 @@ test.describe("navigation & shell", () => {
 
         const clearBtn = page.locator("#settings-cache-clear-btn");
         await clearBtn.click();
+        await acceptDelete(page);
         await expect(usage, "the readout drops to empty after the wipe").toContainText(/· 0 clips/);
         await expect(clearBtn, "re-enabled once the wipe settles").toBeEnabled();
         expect(await storedIndexCacheEntryCount(page), "the store itself is empty").toBe(0);

@@ -1176,4 +1176,15 @@ export const jaDict = {
     "account.error.passkeyFailed": "パスキーを使えませんでした。もう一度試すか、パスワードを使ってください。",
     "account.error.unreachable": "サーバーに接続できませんでした。しばらくしてからもう一度お試しください。",
     "account.error.unknown": "問題が発生しました。もう一度お試しください。",
+
+    // Confirmation before deleting (src/ui/confirm-delete-modal.ts).
+    "confirmDelete.cancel": "キャンセル",
+    "confirmDelete.marker.title": "マーカーを削除しますか？",
+    "confirmDelete.marker.body": "このマーカーはタイムラインから削除されます。この操作は元に戻せません。",
+    "confirmDelete.notifications.title": "{n} 件の通知をクリアしますか？",
+    "confirmDelete.notifications.body": "このリストの通知はすべて削除されます。",
+    "confirmDelete.cache.title": "保存済みの録画情報を消去しますか？",
+    "confirmDelete.cache.confirm": "消去",
+    "confirmDelete.passkey.title": "パスキーを削除しますか？",
+    "confirmDelete.passkey.body": "このパスキーではログインできなくなります。パスワードは引き続き使えます。",
 } satisfies Record<I18nKey, string>;

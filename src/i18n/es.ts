@@ -1164,4 +1164,15 @@ export const esDict = {
     "account.error.passkeyFailed": "La llave de acceso no funcionó. Inténtalo de nuevo o usa tu contraseña.",
     "account.error.unreachable": "No se pudo conectar con el servidor. Inténtalo de nuevo en un momento.",
     "account.error.unknown": "Algo salió mal. Inténtalo de nuevo.",
+
+    // Confirmation before deleting (src/ui/confirm-delete-modal.ts).
+    "confirmDelete.cancel": "Cancelar",
+    "confirmDelete.marker.title": "¿Eliminar marcador?",
+    "confirmDelete.marker.body": "Este marcador se quitará de la línea de tiempo. Esto no se puede deshacer.",
+    "confirmDelete.notifications.title": "¿Borrar {n, plural, one {# notificación} other {# notificaciones}}?",
+    "confirmDelete.notifications.body": "Se eliminarán todas las notificaciones de esta lista.",
+    "confirmDelete.cache.title": "¿Borrar los datos guardados de las grabaciones?",
+    "confirmDelete.cache.confirm": "Borrar",
+    "confirmDelete.passkey.title": "¿Eliminar llave de acceso?",
+    "confirmDelete.passkey.body": "Ya no podrás iniciar sesión con esta llave de acceso. Tu contraseña sigue funcionando.",
 } satisfies Record<I18nKey, string>;

@@ -1013,7 +1013,7 @@ export const enDict = {
     "settings.danger.description": "Erases DashBase data saved in this browser: settings, language, theme, privacy choices, trip names, notes, favorites and markers. Your recordings stay unchanged.",
     "settings.danger.cta": "Reset everything",
     "settings.danger.confirm.title": "Reset all local data?",
-    "settings.danger.confirm.body": "All saved settings, cookies, offline data and everything you saved about your trips will be cleared, then the page will reload. This can't be undone.",
+    "settings.danger.confirm.body": "All saved settings, cookies, offline data and everything you saved about your trips will be cleared, then the page will reload. This can’t be undone.",
     "settings.danger.confirm.note": "An installed app shortcut, browser permissions and your notes backups aren't touched — remove those from your system, browser settings or the files themselves.",
     "settings.danger.confirm.cta": "Reset everything",
     "settings.danger.confirm.cancel": "Cancel",
@@ -1168,4 +1168,15 @@ export const enDict = {
     "account.error.passkeyFailed": "The passkey didn’t work. Try again or use your password.",
     "account.error.unreachable": "Couldn’t reach the server. Try again in a moment.",
     "account.error.unknown": "Something went wrong. Try again.",
+
+    // Confirmation before deleting (src/ui/confirm-delete-modal.ts).
+    "confirmDelete.cancel": "Cancel",
+    "confirmDelete.marker.title": "Delete marker?",
+    "confirmDelete.marker.body": "This marker will be removed from the timeline. This can’t be undone.",
+    "confirmDelete.notifications.title": "Clear {n, plural, one {# notification} other {# notifications}}?",
+    "confirmDelete.notifications.body": "Every notification in this list will be removed.",
+    "confirmDelete.cache.title": "Clear saved recording info?",
+    "confirmDelete.cache.confirm": "Clear",
+    "confirmDelete.passkey.title": "Remove passkey?",
+    "confirmDelete.passkey.body": "You won’t be able to sign in with this passkey anymore. Your password still works.",
 } satisfies Record<string, string>;

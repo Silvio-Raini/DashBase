@@ -17,10 +17,14 @@ export function el<K extends keyof HTMLElementTagNameMap>(
 
 export type ButtonVariant = "primary" | "secondary";
 
-export function button(label: string, onClick: () => void, variant: ButtonVariant = "secondary"): HTMLButtonElement {
+export function button(
+    label: string,
+    onClick: (self: HTMLButtonElement) => void,
+    variant: ButtonVariant = "secondary",
+): HTMLButtonElement {
     const node = el("button", `dc-btn dc-btn--${variant}`, label);
     node.type = "button";
-    node.addEventListener("click", onClick);
+    node.addEventListener("click", () => onClick(node));
     return node;
 }
 
@@ -58,7 +62,11 @@ export const ICONS = {
     playlist: ["M12 12H3", "M16 6H3", "M12 18H3", "m16 12 5 3-5 3v-6Z"],
 } as const;
 
-export function iconAction(label: string, paths: readonly string[], onClick: () => void): HTMLButtonElement {
+export function iconAction(
+    label: string,
+    paths: readonly string[],
+    onClick: (self: HTMLButtonElement) => void,
+): HTMLButtonElement {
     const node = document.createElement("button");
     node.type = "button";
     node.className = "icon-action";
@@ -67,7 +75,7 @@ export function iconAction(label: string, paths: readonly string[], onClick: () 
     node.append(lucide(paths, paths === ICONS.play));
     node.addEventListener("click", (event) => {
         event.stopPropagation();
-        onClick();
+        onClick(node);
     });
     return node;
 }

@@ -251,7 +251,19 @@ export type CloudKey =
     | "placeCities"
     | "placeCountries"
     | "emptyRoutePlaces"
-    | "emptyPlatePlaces";
+    | "emptyPlatePlaces"
+    | "confirmCancel"
+    | "confirmRemove"
+    | "deleteRecordingTitle"
+    | "deleteRecordingBody"
+    | "removeFromPlaylistTitle"
+    | "removeFromPlaylistBody"
+    | "clearTrimTitle"
+    | "clearTrimBody"
+    | "restorePlateTitle"
+    | "restorePlateBody"
+    | "revokeSessionTitle"
+    | "revokeSessionBody";
 
 const en: Record<CloudKey, string> = {
     product: "DashBase",
@@ -517,6 +529,20 @@ const en: Record<CloudKey, string> = {
     placeCountries: "Countries",
     emptyRoutePlaces: "No cities or countries from the driven route yet.",
     emptyPlatePlaces: "No cities or countries from recognized plates yet.",
+    confirmCancel: "Cancel",
+    confirmRemove: "Remove",
+    deleteRecordingTitle: "Delete recording?",
+    deleteRecordingBody:
+        "This recording and every camera view that belongs to it will be deleted for good. This can't be undone.",
+    removeFromPlaylistTitle: "Remove from playlist?",
+    removeFromPlaylistBody: "The video will be removed from the playlist “{name}”. It stays in your library.",
+    clearTrimTitle: "Remove cut?",
+    clearTrimBody:
+        "The saved cut will be removed. The whole recording will show everywhere again, including on shared links.",
+    restorePlateTitle: "Delete correction?",
+    restorePlateBody: "Your correction of this plate will be deleted. DashBase then uses the automatic reading again.",
+    revokeSessionTitle: "Revoke session?",
+    revokeSessionBody: "This device will be signed out. To sign in there again, you need your password or a passkey.",
 };
 
 const de: Record<CloudKey, string> = {
@@ -783,6 +809,22 @@ const de: Record<CloudKey, string> = {
     placeCountries: "Länder",
     emptyRoutePlaces: "Noch keine Städte oder Länder aus der gefahrenen Route.",
     emptyPlatePlaces: "Noch keine Städte oder Länder aus erkannten Kennzeichen.",
+    confirmCancel: "Abbrechen",
+    confirmRemove: "Entfernen",
+    deleteRecordingTitle: "Aufnahme löschen?",
+    deleteRecordingBody:
+        "Diese Aufnahme wird mit allen zugehörigen Kameraansichten endgültig gelöscht. Das lässt sich nicht rückgängig machen.",
+    removeFromPlaylistTitle: "Aus Playlist entfernen?",
+    removeFromPlaylistBody:
+        "Das Video wird aus der Playlist „{name}“ entfernt. In deiner Mediathek bleibt es erhalten.",
+    clearTrimTitle: "Schnitt entfernen?",
+    clearTrimBody:
+        "Der gespeicherte Schnitt wird entfernt. Überall ist dann wieder die ganze Aufnahme zu sehen, auch über geteilte Links.",
+    restorePlateTitle: "Korrektur löschen?",
+    restorePlateBody: "Deine Korrektur dieses Kennzeichens wird gelöscht. Danach gilt wieder die automatische Lesung.",
+    revokeSessionTitle: "Sitzung widerrufen?",
+    revokeSessionBody:
+        "Dieses Gerät wird abgemeldet. Um dich dort wieder anzumelden, brauchst du dein Passwort oder einen Passkey.",
 };
 
 export function cloudLang(): "de" | "en" {

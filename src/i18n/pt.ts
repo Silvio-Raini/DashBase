@@ -1164,4 +1164,15 @@ export const ptDict = {
     "account.error.passkeyFailed": "A chave de acesso não funcionou. Tente novamente ou use sua senha.",
     "account.error.unreachable": "Não foi possível acessar o servidor. Tente novamente em instantes.",
     "account.error.unknown": "Algo deu errado. Tente novamente.",
+
+    // Confirmation before deleting (src/ui/confirm-delete-modal.ts).
+    "confirmDelete.cancel": "Cancelar",
+    "confirmDelete.marker.title": "Excluir marcador?",
+    "confirmDelete.marker.body": "Este marcador será removido da linha do tempo. Não dá para desfazer.",
+    "confirmDelete.notifications.title": "Limpar {n, plural, one {# notificação} other {# notificações}}?",
+    "confirmDelete.notifications.body": "Todas as notificações desta lista serão removidas.",
+    "confirmDelete.cache.title": "Apagar informações salvas das gravações?",
+    "confirmDelete.cache.confirm": "Apagar",
+    "confirmDelete.passkey.title": "Remover chave de acesso?",
+    "confirmDelete.passkey.body": "Você não poderá mais entrar com esta chave de acesso. Sua senha continua funcionando.",
 } satisfies Record<I18nKey, string>;

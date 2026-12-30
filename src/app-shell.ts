@@ -1,7 +1,7 @@
 // Shared application shell: locale, diagnostics, theme and topbar chrome.
 // The hosted entry runs it before routing; the portable entry runs it from app.ts.
 
-import { applyStaticI18n, getCurrentLang } from "./i18n/index.js";
+import { applyStaticI18n, getCurrentLang, t } from "./i18n/index.js";
 import { createLogger, downloadLogBuffer, getLogBuffer, setLogRules } from "./log.js";
 import { initSentry } from "./sentry.js";
 import { APP_VERSION } from "./version.js";
@@ -12,6 +12,7 @@ import { initLandingTopbar } from "./ui/landing-topbar.js";
 import { initLangSwitcher } from "./ui/lang-switcher.js";
 import { forceMapProvider, type MapProvider } from "./ui/map-provider.js";
 import { getSharedMapTileCacheStats, type SharedTileCacheStats } from "./ui/map-tile-cache.js";
+import { confirmDelete } from "./ui/confirm-delete-modal.js";
 import { initNotifications } from "./ui/notifications.js";
 import { state, type AppState } from "./ui/state.js";
 import { initThemeToggle } from "./ui/theme-toggle.js";
@@ -301,7 +302,14 @@ function wireAppShell(): boolean {
     initTopbarOverflow();
     // Notifications: wires up the bell button + toast container. Safe to call
     // before any notify() - the store buffers entries and the UI catches up.
-    initNotifications();
+    initNotifications((count, opener) =>
+        confirmDelete({
+            title: t("confirmDelete.notifications.title", { n: count }),
+            body: t("confirmDelete.notifications.body"),
+            confirmLabel: t("notif.drawer.clear"),
+            opener,
+        }),
+    );
     // Connectivity tracking for map recovery and asset downloads.
     initConnectivity();
 

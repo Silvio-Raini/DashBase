@@ -1,5 +1,7 @@
+import { cancelDeleteConfirmation } from "../ui/confirm-delete-modal.js";
 import { activateModal, deactivateModal } from "../ui/modal-helper.js";
 import { api } from "./api.js";
+import { confirmCloudDelete } from "./confirm-delete.js";
 import { cloudLang, ct, ctName } from "./copy.js";
 import { NAVIGATE_EVENT } from "./navigation.js";
 
@@ -60,6 +62,7 @@ export function askPlaylistName(
 ): Promise<string | null> {
     return new Promise((resolve) => {
         closeOpenDialog?.();
+        cancelDeleteConfirmation();
         const overlay = document.createElement("div");
         overlay.className = "dashbase-storage-path-overlay";
         const panel = document.createElement("form");
@@ -117,51 +120,13 @@ export function askPlaylistName(
 }
 
 /** Confirms deleting a playlist. Returns false when cancelled. */
-export function askDeletePlaylist(name: string): Promise<boolean> {
-    return new Promise((resolve) => {
-        closeOpenDialog?.();
-        const overlay = document.createElement("div");
-        overlay.className = "dashbase-storage-path-overlay";
-        const panel = document.createElement("div");
-        panel.className = "dashbase-storage-path-panel";
-        panel.setAttribute("role", "dialog");
-        panel.setAttribute("aria-modal", "true");
-        panel.setAttribute("aria-labelledby", "dashbase-playlist-delete-title");
-        const heading = document.createElement("h2");
-        heading.id = "dashbase-playlist-delete-title";
-        heading.textContent = ctName("deletePlaylistTitle", name);
-        const hint = document.createElement("p");
-        hint.textContent = ct("deletePlaylistHint");
-        const actions = document.createElement("div");
-        actions.className = "dashbase-storage-path-actions";
-        const finish = (confirmed: boolean): void => {
-            closeOpenDialog = null;
-            stopRouteCancel(cancelDelete);
-            deactivateModal(overlay);
-            overlay.remove();
-            resolve(confirmed);
-        };
-        const cancelDelete = (): void => finish(false);
-        const cancel = document.createElement("button");
-        cancel.type = "button";
-        cancel.className = "dc-btn dc-btn--secondary";
-        cancel.textContent = ct("close");
-        cancel.addEventListener("click", cancelDelete);
-        const confirm = document.createElement("button");
-        confirm.type = "button";
-        confirm.className = "dc-btn dc-btn--primary";
-        confirm.textContent = ct("deletePlaylist");
-        confirm.addEventListener("click", () => finish(true));
-        actions.append(cancel, confirm);
-        panel.append(heading, hint, actions);
-        overlay.append(panel);
-        overlay.addEventListener("click", (event) => {
-            if (event.target === overlay) cancelDelete();
-        });
-        listenRouteCancel(cancelDelete);
-        closeOpenDialog = cancelDelete;
-        document.body.append(overlay);
-        activateModal(overlay, { onClose: cancelDelete, initialFocus: cancel });
+export function askDeletePlaylist(name: string, opener?: HTMLElement): Promise<boolean> {
+    closeOpenDialog?.();
+    return confirmCloudDelete({
+        title: ctName("deletePlaylistTitle", name),
+        body: ct("deletePlaylistHint"),
+        confirmLabel: ct("deletePlaylist"),
+        opener,
     });
 }
 

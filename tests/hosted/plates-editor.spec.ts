@@ -1,5 +1,5 @@
 import type { Locator, Page } from "@playwright/test";
-import { expect, presetLocalStorage, test } from "../e2e/_fixtures.js";
+import { acceptDelete, expect, presetLocalStorage, test } from "../e2e/_fixtures.js";
 import { ASSET_ID, CLIP, mockApi, waitForCloudPlayback, waitForView } from "./_api.js";
 import { closePlateDialog, editPlate, openPlateDialog, pointOnPlate, waitForVideo } from "./_plates.js";
 
@@ -271,7 +271,17 @@ test("a correction clears the uncertain hint and restoring brings it back", asyn
 
     await openPlateDialog(page);
     await editPlate(munich);
-    await afterPlatesReload(page, () => munich.getByRole("button", { name: "Use automatic reading" }).click());
+    const restore = munich.getByRole("button", { name: "Use automatic reading" });
+    await restore.click();
+    const dialog = page.getByRole("dialog", { name: "Delete correction?" });
+    await expect(dialog).toContainText(MUNICH.number);
+    await page.keyboard.press("Escape");
+    await expect(dialog).toHaveCount(0);
+    await expect(restore).toBeFocused();
+    await afterPlatesReload(page, async () => {
+        await restore.click();
+        await acceptDelete(page);
+    });
     await expectReadOnlyConfidence(munich, MUNICH_ID, "Read confidence", "42%");
     await editPlate(munich);
     await expect(munich.locator(`#dashbase-plate-city-${MUNICH_ID}`)).toHaveValue("München");
@@ -394,9 +404,11 @@ test.describe("phone editor plates", () => {
 
         await openPlateDialog(page);
         await editPlate(munich);
-        await afterPlatesReload(page, () =>
-            munich.getByRole("button", { name: "Automatische Lesung verwenden" }).click(),
-        );
+        await afterPlatesReload(page, async () => {
+            await munich.getByRole("button", { name: "Automatische Lesung verwenden" }).click();
+            await expect(page.getByRole("dialog", { name: "Korrektur löschen?" })).toBeVisible();
+            await acceptDelete(page);
+        });
         await expectReadOnlyConfidence(munich, MUNICH_ID, "Lesesicherheit", "42 %");
         await closePlateDialog(page);
         await showCallout(page, MUNICH, "tap");

@@ -1,4 +1,4 @@
-import { expect, presetLocalStorage, test } from "../e2e/_fixtures.js";
+import { acceptDelete, expect, presetLocalStorage, test } from "../e2e/_fixtures.js";
 import { ASSET_ID, CLIP, mockApi, waitForView } from "./_api.js";
 
 test.use({ tolerateConsole: [/Failed to load resource: the server responded with a status of (?:401|503)/] });
@@ -157,6 +157,13 @@ test("library details can remove the saved cut", async ({ page }) => {
     const clear = detail.getByRole("button", { name: "Remove cut" });
     await expect(clear).toBeVisible();
     await clear.click();
+    const dialog = page.getByRole("dialog", { name: "Remove cut?" });
+    await expect(dialog).toContainText("0:01–0:02");
+    await dialog.getByRole("button", { name: "Cancel" }).click();
+    await expect(clear).toBeFocused();
+    await expect(detail.locator(".dashbase-library-detail-status")).toBeHidden();
+    await clear.click();
+    await acceptDelete(page);
     await expect(detail.locator(".dashbase-library-detail-status")).toHaveText(
         "The cut is gone. The whole recording shows everywhere again.",
     );

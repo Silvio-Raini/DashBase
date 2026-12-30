@@ -1,5 +1,6 @@
 import { t } from "../i18n/index.js";
 import type { I18nKey } from "../i18n/keys.js";
+import { confirmDelete } from "../ui/confirm-delete-modal.js";
 import { formatDate } from "../ui/date-format.js";
 import { notify } from "../ui/notifications.js";
 import { accountErrorText, accountForm, addAccountHint, repeatedPassword } from "./account-form.js";
@@ -130,18 +131,29 @@ function passkeySection(): HTMLElement {
         unsupported.hidden = isAvailable;
         list.replaceChildren(
             ...data.passkeys.map((passkey) => {
-                return passkeyRow(passkey, () => {
-                    status.hidden = true;
-                    void api(`/api/me/passkeys/${passkey.id}`, { method: "DELETE" })
-                        .then(() => {
-                            const kept = data.passkeys.filter((item) => item !== passkey).map((item) => item.id);
-                            if (data.rpId) reportAcceptedPasskeys(data.rpId, data.userHandle, kept);
-                            return refresh();
-                        })
-                        .catch(fail);
+                return passkeyRow(passkey, (opener) => {
+                    void confirmDelete({
+                        title: t("confirmDelete.passkey.title"),
+                        subject: passkey.name || t("account.passkeys.unnamed"),
+                        body: t("confirmDelete.passkey.body"),
+                        confirmLabel: t("account.passkeys.remove"),
+                        opener,
+                    }).then((isConfirmed) => {
+                        if (isConfirmed) removePasskey(data, passkey);
+                    });
                 });
             }),
         );
+    };
+    const removePasskey = (data: PasskeyList, passkey: PasskeyList["passkeys"][number]): void => {
+        status.hidden = true;
+        void api(`/api/me/passkeys/${passkey.id}`, { method: "DELETE" })
+            .then(() => {
+                const kept = data.passkeys.filter((item) => item !== passkey).map((item) => item.id);
+                if (data.rpId) reportAcceptedPasskeys(data.rpId, data.userHandle, kept);
+                return refresh();
+            })
+            .catch(fail);
     };
     const { node: form } = accountForm(
         {
@@ -169,7 +181,7 @@ function passkeySection(): HTMLElement {
     return node;
 }
 
-function passkeyRow(passkey: PasskeyList["passkeys"][number], onRemove: () => void): HTMLElement {
+function passkeyRow(passkey: PasskeyList["passkeys"][number], onRemove: (opener: HTMLElement) => void): HTMLElement {
     const row = document.createElement("li");
     const name = document.createElement("strong");
     name.textContent = passkey.name || t("account.passkeys.unnamed");
@@ -183,7 +195,7 @@ function passkeyRow(passkey: PasskeyList["passkeys"][number], onRemove: () => vo
     remove.type = "button";
     remove.className = SECONDARY_CLASS;
     remove.textContent = t("account.passkeys.remove");
-    remove.addEventListener("click", onRemove);
+    remove.addEventListener("click", () => onRemove(remove));
     row.append(text, remove);
     return row;
 }

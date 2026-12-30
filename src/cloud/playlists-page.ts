@@ -1,6 +1,7 @@
 import { type Asset, formatDuration, formatRecordedAt, libraryTitle, recordingDate } from "./asset-display.js";
 import { visibleDurationSec } from "./visible-cut.js";
 import { api } from "./api.js";
+import { confirmRemoveFromPlaylist } from "./confirm-delete.js";
 import { channelLabel, countLabel, ct, formatBytes } from "./copy.js";
 import { button, buttonLink, el, ICONS, iconAction, lucide, text } from "./elements.js";
 import { pageEmpty } from "./page-empty.js";
@@ -21,7 +22,7 @@ import { readRoute } from "./routes.js";
 import "./playlists-page.css";
 
 interface PageHost {
-    renderCard: (asset: Asset, onRemove: () => void) => HTMLElement;
+    renderCard: (asset: Asset, onRemove: (opener: HTMLElement) => void) => HTMLElement;
     /** Loads and shows the current page again. */
     refresh: () => void;
 }
@@ -185,10 +186,13 @@ function playlistDetail(playlist: Playlist, assets: Asset[], nav: HTMLElement, h
         return detail;
     }
 
-    const remove = (asset: Asset): void => {
-        status.textContent = ct("saving");
-        void removeRecording(playlist.id, asset.id).then(host.refresh, () => {
-            status.textContent = ct("error");
+    const remove = (asset: Asset, opener: HTMLElement): void => {
+        void confirmRemoveFromPlaylist(asset, playlist.name, opener).then((isConfirmed) => {
+            if (!isConfirmed) return;
+            status.textContent = ct("saving");
+            void removeRecording(playlist.id, asset.id).then(host.refresh, () => {
+                status.textContent = ct("error");
+            });
         });
     };
     const videos = el("div", "");
@@ -196,7 +200,7 @@ function playlistDetail(playlist: Playlist, assets: Asset[], nav: HTMLElement, h
         videos.replaceChildren(
             view === "list"
                 ? videoRows(assets, remove)
-                : videoCards(assets.map((asset) => host.renderCard(asset, () => remove(asset)))),
+                : videoCards(assets.map((asset) => host.renderCard(asset, (opener) => remove(asset, opener)))),
         );
     };
     const bar = el("div", "playlist-videos-bar");
@@ -232,8 +236,8 @@ function playlistHead(
         });
     });
     rename.dataset.focusKey = "rename";
-    const removePlaylist = button(ct("deletePlaylist"), () => {
-        void askDeletePlaylist(playlist.name).then(async (confirmed) => {
+    const removePlaylist = button(ct("deletePlaylist"), (opener) => {
+        void askDeletePlaylist(playlist.name, opener).then(async (confirmed) => {
             if (!confirmed) return;
             try {
                 await deletePlaylist(playlist.id);
@@ -360,13 +364,13 @@ function videoCards(cards: HTMLElement[]): HTMLElement {
     return grid;
 }
 
-function videoRows(assets: Asset[], onRemove: (asset: Asset) => void): HTMLElement {
+function videoRows(assets: Asset[], onRemove: (asset: Asset, opener: HTMLElement) => void): HTMLElement {
     const list = el("ul", "playlist-rows");
-    for (const asset of assets) list.append(videoRow(asset, () => onRemove(asset)));
+    for (const asset of assets) list.append(videoRow(asset, (opener) => onRemove(asset, opener)));
     return list;
 }
 
-function videoRow(asset: Asset, onRemove: () => void): HTMLElement {
+function videoRow(asset: Asset, onRemove: (opener: HTMLElement) => void): HTMLElement {
     const row = el("li", "playlist-row");
     const title = libraryTitle(asset.description) || asset.filename;
     const isReady = asset.status === "ready";

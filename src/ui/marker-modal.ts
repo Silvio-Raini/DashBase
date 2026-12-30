@@ -5,6 +5,7 @@
 import { t } from "../i18n/index.js";
 import { annotationStorageState } from "./annotations-sidecar.js";
 import { deleteMarker, markerById, updateMarkerText } from "./annotations.js";
+import { confirmDeleteMarker } from "./confirm-delete-modal.js";
 import { activateModal, deactivateModal, wireBackdropDismiss } from "./modal-helper.js";
 import { canConnectNotesBackup, connectNotesBackup } from "./notes-nudge.js";
 
@@ -35,15 +36,17 @@ export function initMarkerModal(callbacks: { onChanged: () => void }): void {
     document.getElementById("marker-modal-cancel")?.addEventListener("click", close);
     document.getElementById("marker-modal-save")?.addEventListener("click", save);
     storageAction?.addEventListener("click", connectBackup);
-    document.getElementById("marker-modal-delete")?.addEventListener("click", () => {
-        if (currentMarkerId) {
-            deleteMarker(currentMarkerId);
-            onChanged?.();
+    const deleteButton = document.getElementById("marker-modal-delete");
+    deleteButton?.addEventListener("click", () => {
+        const id = currentMarkerId;
+        // A marker dropped just now was never kept, so deleting it equals Cancel.
+        if (!id || createdNow) {
+            removeCurrent();
+            return;
         }
-        // Explicit delete already did it - leaving the flag set would make the
-        // dismissal below tombstone and re-render the same marker a second time.
-        createdNow = false;
-        close();
+        void confirmDeleteMarker(markerById(id)?.text ?? "", deleteButton).then((isConfirmed) => {
+            if (isConfirmed && currentMarkerId === id) removeCurrent();
+        });
     });
     wireBackdropDismiss(modal, close);
     // Escape/Tab live in modal-helper (activateModal); only Enter-to-save is
@@ -54,6 +57,17 @@ export function initMarkerModal(callbacks: { onChanged: () => void }): void {
             save();
         }
     });
+}
+
+function removeCurrent(): void {
+    if (currentMarkerId) {
+        deleteMarker(currentMarkerId);
+        onChanged?.();
+    }
+    // Explicit delete already did it - leaving the flag set would make the
+    // dismissal below tombstone and re-render the same marker a second time.
+    createdNow = false;
+    close();
 }
 
 /** Shows the editor for one marker. createdNow marks a marker this same gesture
