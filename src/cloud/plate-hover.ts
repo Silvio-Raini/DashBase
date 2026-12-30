@@ -113,6 +113,9 @@ export function bindPlateHover(bind: PlateHoverBind): () => void {
         hide();
     };
 
+    // The release keeps propagating: the player's pinch tracking listens on the
+    // document and would count a swallowed release as a finger still down.
+    // Swallowing the following click keeps playback untouched.
     const onUp = (event: PointerEvent): void => {
         if (event.pointerType === "mouse" && (fineHover() || Date.now() < skipMouseUntil)) return;
         if (event.pointerType !== "mouse") skipMouseUntil = Date.now() + 700;
@@ -120,7 +123,6 @@ export function bindPlateHover(bind: PlateHoverBind): () => void {
             suppressClick = true;
             hide();
             event.preventDefault();
-            event.stopPropagation();
             return;
         }
         const hit = hitAt(event);
@@ -130,7 +132,6 @@ export function bindPlateHover(bind: PlateHoverBind): () => void {
         }
         suppressClick = true;
         event.preventDefault();
-        event.stopPropagation();
         if (!callout.hidden && hit && (!pinned || sameReading(pinned, hit))) {
             hide();
             return;

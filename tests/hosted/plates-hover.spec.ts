@@ -186,6 +186,25 @@ test.describe("phone tap", () => {
         );
     });
 
+    test("a later phone tap on another plate opens that reading", async ({ page }) => {
+        await page.setViewportSize({ width: 390, height: 844 });
+        await mockOwnerPlates(page);
+        await page.goto(`/en/library?assets=${ASSET_ID}`);
+        await waitForCloudPlayback(page);
+        await waitForVideo(page, "#player");
+        await expect(page.locator("#video-grid .plate-callout").first()).toBeAttached();
+        await page.locator("#player").scrollIntoViewIfNeeded();
+        const callout = page.locator(".plate-callout:not([hidden])");
+        const munich = await pointOnPlate(page, "#player", MUNICH.box);
+        await page.touchscreen.tap(munich.x, munich.y);
+        await expect(callout).toContainText("M XY 987");
+        await page.locator("#dashbase-plate-editor-title").tap();
+        await expect(callout).toBeHidden();
+        const berlin = await pointOnPlate(page, "#player", BERLIN.box);
+        await page.touchscreen.tap(berlin.x, berlin.y);
+        await expect(callout).toContainText("B AB 1234");
+    });
+
     test("a phone tap on the public player shows the hit plate", async ({ page }) => {
         await page.setViewportSize({ width: 390, height: 844 });
         await mockPublicPlates(page);
