@@ -163,7 +163,9 @@ test("public hover follows the stored box history", async ({ page }) => {
         ...BERLIN,
         boxHistory: [
             { t: 0, ...BERLIN.box },
+            { t: 1, ...BERLIN.box, x: 230 },
             { t: 2, ...MUNICH.box },
+            { t: 3, ...MUNICH.box },
         ],
     };
     await page.route(`**/api/public/videos/${ASSET_ID}/plates`, (route) =>

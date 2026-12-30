@@ -367,6 +367,26 @@ describe("mergeTracks", () => {
         expect(merged[1]!.confidence).toBeGreaterThan(0.75);
     });
 
+    it("joins a near miss whose followed path overlaps the other track", async () => {
+        const lead = await recognized(1, [0, 0.5], "NISH2004");
+        const later = await recognized(2, [1, 1.5], "NISH2001", 200);
+        const step = (t: number, x: number) => ({ t, x, y: 100, w: 160, h: 40 });
+        lead.track.seen = { startSec: 0, endSec: 0.5 };
+        lead.track.samples.push(step(0.7, 900));
+        later.track.seen = { startSec: 1, endSec: 1.5 };
+        later.track.samples.unshift(step(0.4, 500), step(0.6, 600), step(0.9, 180));
+        const merged = mergeTracks([lead, later]);
+        expect(merged).toHaveLength(1);
+        expect(merged[0]!.boxHistory!.map((sample) => [sample.t, sample.x])).toEqual([
+            [0, 100],
+            [0.5, 100],
+            [0.7, 900],
+            [0.9, 180],
+            [1, 200],
+            [1.5, 200],
+        ]);
+    });
+
     it("starts the span where the plate becomes readable", async () => {
         const item = await recognized(1, [0, 0.5, 1], "NISH2004");
         item.track.samples[0]!.w = 30;

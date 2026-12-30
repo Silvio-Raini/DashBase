@@ -6,6 +6,17 @@ export const PLATE_TAP_MIN_PX = 44;
 
 const TIME_SLACK_SEC = 0.05;
 
+/**
+ * Beyond these limits the path between two samples is unknown. They match
+ * MAX_BRIDGE_* in server/src/plates/history.ts, which keeps samples inside them.
+ */
+const MAX_BRIDGE_SEC = 2.5;
+/** Distance between centers in widths of the larger box. */
+const MAX_BRIDGE_SHIFT = 1.5;
+const MAX_BRIDGE_GROWTH = 1.6;
+/** Longest time one video frame stays on screen while the clock runs on. */
+const MAX_FRAME_SEC = 0.1;
+
 export interface PlateBox {
     x: number;
     y: number;
@@ -54,6 +65,17 @@ export interface ContainGeometry {
     flipVertical?: boolean;
 }
 
+/**
+ * Time of the frame on screen. The clock runs on while a frame is shown, and
+ * a fast plate moves noticeably within that time. Without a fitting frame
+ * time the clock stands in.
+ */
+export function shownPlateTime(clockSec: number, frameSec: number | null | undefined): number {
+    if (frameSec == null || !Number.isFinite(frameSec)) return clockSec;
+    const age = clockSec - frameSec;
+    return age >= -0.001 && age <= MAX_FRAME_SEC ? frameSec : clockSec;
+}
+
 /** True when the stored reading covers the file time now on screen. */
 export function readingCoversTime(reading: PlaybackPlateReading, timeSec: number): boolean {
     return timeSec + TIME_SLACK_SEC >= reading.startSec && timeSec - TIME_SLACK_SEC <= reading.endSec;
@@ -61,16 +83,20 @@ export function readingCoversTime(reading: PlaybackPlateReading, timeSec: number
 
 /** Readings on screen at `timeSec`, each with its box moved along its history. */
 export function readingsAtTime(readings: readonly PlaybackPlateReading[], timeSec: number): PlaybackPlateReading[] {
-    return readings
-        .filter((reading) => readingCoversTime(reading, timeSec))
-        .map((reading) => {
-            const box = plateBoxAt(reading, timeSec);
-            return box === reading.box ? reading : { ...reading, box };
-        });
+    const live: PlaybackPlateReading[] = [];
+    for (const reading of readings) {
+        if (!readingCoversTime(reading, timeSec)) continue;
+        const box = plateBoxAt(reading, timeSec);
+        if (box) live.push(box === reading.box ? reading : { ...reading, box });
+    }
+    return live;
 }
 
-/** Interpolates between the samples around `timeSec` and holds the outer ones. */
-export function plateBoxAt(reading: PlaybackPlateReading, timeSec: number): PlateBox {
+/**
+ * Interpolates between the samples around `timeSec`. Null outside the history
+ * and across a jump no plate plausibly makes in a straight line.
+ */
+export function plateBoxAt(reading: PlaybackPlateReading, timeSec: number): PlateBox | null {
     const history = reading.boxHistory;
     if (!Array.isArray(history) || history.length === 0) return reading.box;
     let low = 0;
@@ -83,8 +109,9 @@ export function plateBoxAt(reading: PlaybackPlateReading, timeSec: number): Plat
     const next = history[low]!;
     const previous = history[low - 1];
     if (!next || !isUsableBox(next)) return reading.box;
-    if (!previous || !isUsableBox(previous) || timeSec >= next.t) {
-        return { x: next.x, y: next.y, w: next.w, h: next.h };
+    if (!previous || !isUsableBox(previous) || timeSec >= next.t) return boxNear(next, timeSec);
+    if (!canBridge(previous, next)) {
+        return boxNear(timeSec - previous.t < next.t - timeSec ? previous : next, timeSec);
     }
     const share = (timeSec - previous.t) / (next.t - previous.t);
     const mix = (from: number, to: number) => from + (to - from) * share;
@@ -94,6 +121,18 @@ export function plateBoxAt(reading: PlaybackPlateReading, timeSec: number): Plat
         w: mix(previous.w, next.w),
         h: mix(previous.h, next.h),
     };
+}
+
+function boxNear(sample: PlateBoxSample, timeSec: number): PlateBox | null {
+    return Math.abs(timeSec - sample.t) <= TIME_SLACK_SEC
+        ? { x: sample.x, y: sample.y, w: sample.w, h: sample.h }
+        : null;
+}
+
+function canBridge(a: PlateBoxSample, b: PlateBoxSample): boolean {
+    const wider = Math.max(a.w, b.w);
+    const shift = Math.hypot(a.x + a.w / 2 - (b.x + b.w / 2), a.y + a.h / 2 - (b.y + b.h / 2)) / wider;
+    return b.t - a.t <= MAX_BRIDGE_SEC && shift <= MAX_BRIDGE_SHIFT && wider / Math.min(a.w, b.w) <= MAX_BRIDGE_GROWTH;
 }
 
 export function plateIsUncertain(reading: PlaybackPlateReading): boolean {

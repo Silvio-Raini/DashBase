@@ -1,15 +1,15 @@
 import { regionFields } from "./details.js";
 import { compactPlateText } from "./format.js";
 import { iouOf } from "./geometry.js";
+import { simplifyHistory } from "./history.js";
 import type { Rect } from "./image.js";
 import { type RecognizedTrack, SURE_TRACK_CONFIDENCE } from "./recognize.js";
-import { MIN_READ_WIDTH_PX } from "./track.js";
+import { MIN_READ_WIDTH_PX, type PlateTrack } from "./track.js";
 import type { AutomaticPlateReading, PlateBoxSample } from "./types.js";
 import { plateDistance } from "./vote.js";
 
 /** Tracks of one plate closer than this form one sighting. */
 const MAX_SIGHTING_GAP_SEC = 5;
-const MAX_HISTORY = 120;
 
 interface Vehicle {
     lead: RecognizedTrack;
@@ -51,12 +51,7 @@ export function mergeTracks(tracks: readonly RecognizedTrack[]): AutomaticPlateR
         const fields = regionFields(region);
         for (const sighting of sightings(vehicle.tracks)) {
             const best = sighting.reduce((a, b) => (b.best.quality.score > a.best.quality.score ? b : a)).best.box;
-            const history = readableSpan(
-                sighting
-                    .flatMap((track) => track.track.samples)
-                    .sort((a, b) => a.t - b.t)
-                    .filter((sample, i, all) => i === 0 || sample.t !== all[i - 1]!.t),
-            );
+            const history = simplifyHistory(readableSpan(joinPaths(sighting.map((track) => track.track))));
             readings.push({
                 number: vehicle.lead.plate,
                 country: vehicle.lead.countryCode,
@@ -72,7 +67,7 @@ export function mergeTracks(tracks: readonly RecognizedTrack[]): AutomaticPlateR
                 countryCode: vehicle.lead.countryCode,
                 rawPlate: vehicle.lead.rawPlate,
                 trackId,
-                boxHistory: thin(history),
+                boxHistory: history,
             });
         }
     });
@@ -113,18 +108,39 @@ function readableSpan(history: PlateBoxSample[]): PlateBoxSample[] {
     return history.slice(first, last + 1);
 }
 
-function thin(history: PlateBoxSample[]): PlateBoxSample[] {
-    if (history.length <= MAX_HISTORY) return history;
-    const step = (history.length - 1) / (MAX_HISTORY - 1);
-    return Array.from({ length: MAX_HISTORY }, (_, i) => history[Math.round(i * step)]!);
+/**
+ * One path through the tracks of a sighting. Where tracks overlap in time,
+ * the part between detections wins over a path that was only followed.
+ */
+function joinPaths(tracks: readonly PlateTrack[]): PlateBoxSample[] {
+    const spans = tracks.map(seenOf);
+    const joined: PlateBoxSample[] = [];
+    let coveredUntil = Number.NEGATIVE_INFINITY;
+    tracks.forEach((track, index) => {
+        const span = spans[index]!;
+        const nextStart = Math.min(...spans.slice(index + 1).map((other) => other.startSec));
+        let until = coveredUntil;
+        for (const sample of track.samples) {
+            if (sample.t <= coveredUntil) continue;
+            if (sample.t > span.endSec && sample.t >= nextStart) break;
+            joined.push(sample);
+            until = sample.t;
+        }
+        coveredUntil = until;
+    });
+    return joined;
+}
+
+function seenOf(track: PlateTrack): { startSec: number; endSec: number } {
+    return track.seen ?? { startSec: track.samples[0]!.t, endSec: track.samples[track.samples.length - 1]!.t };
 }
 
 function startOf(track: RecognizedTrack): number {
-    return track.track.samples[0]!.t;
+    return seenOf(track.track).startSec;
 }
 
 function endOf(track: RecognizedTrack): number {
-    return track.track.samples[track.track.samples.length - 1]!.t;
+    return seenOf(track.track).endSec;
 }
 
 /**

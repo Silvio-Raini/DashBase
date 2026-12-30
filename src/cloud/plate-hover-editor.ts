@@ -1,8 +1,9 @@
 import type { Channel } from "../parsers/types.js";
 import { cameraFlipForChannel } from "../ui/camera-flip-pref.js";
 import { ALL_CHANNELS, channelPlayers, channelTileFor } from "../ui/dom.js";
+import { videoPresentedFrame } from "../ui/player-frame-time.js";
 import { state } from "../ui/state.js";
-import { type ContainGeometry, framePixelCssSize, framePointFromContain } from "./plate-hit.js";
+import { type ContainGeometry, framePixelCssSize, framePointFromContain, shownPlateTime } from "./plate-hit.js";
 import { bindPlateHover, loadPlateHover, type PlateHoverSource } from "./plate-hover.js";
 import { bindPlateOutlines } from "./plate-outlines.js";
 
@@ -23,6 +24,7 @@ export function bindEditorPlateHover(): void {
             bindPlateHover({
                 surface: tile,
                 video: () => channelPlayers[channel],
+                time: () => shownTime(channelPlayers[channel]),
                 load: () => loadChannel(channel),
                 mapPointer: (event) => mapEditorPointer(channel, event),
                 cssPerFramePx: () => editorCss(channel),
@@ -36,6 +38,7 @@ export function bindEditorPlateHover(): void {
                 return {
                     tile,
                     video: () => channelPlayers[channel],
+                    time: () => shownTime(channelPlayers[channel]),
                     load: () => loadChannel(channel),
                     source: () => currentSource(channelPlayers[channel]),
                     geometry: () => editorGeom(channel, channelPlayers[channel]),
@@ -82,6 +85,10 @@ async function loadChannel(channel: Channel): Promise<PlateHoverSource> {
     } finally {
         if (started === generation) pending.delete(id);
     }
+}
+
+function shownTime(video: HTMLVideoElement): number {
+    return shownPlateTime(video.currentTime, videoPresentedFrame(video)?.mediaTime);
 }
 
 function assetIdOf(video: HTMLVideoElement): string | null {

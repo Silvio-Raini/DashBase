@@ -771,6 +771,27 @@ describe("plate storage and owner API", () => {
         });
     });
 
+    it("moves the span of a correction along with its new box history", async () => {
+        const bag = deps({ readOriginal: async () => [] });
+        const app = createApp(bag);
+        const cookie = await sessionCookie(app);
+        const assetId = await readyVideo(bag, cookie, app);
+        const owner = (await bag.store.findOperator())!.id;
+        const at = "2026-06-01T12:00:00.000Z";
+        await bag.store.replaceAutomaticPlateReadings(owner, assetId, [DETAILED], 2, at);
+        const [row] = await bag.store.listPlateReadings(owner, assetId);
+        await bag.store.correctPlateReading(owner, row!.id, { number: "HH XY 12" }, at);
+        const boxHistory = [
+            { t: 0.2, x: 200, y: 225, w: 230, h: 60 },
+            { t: 1.8, x: 270, y: 225, w: 230, h: 60 },
+        ];
+        const reread = { ...DETAILED, startSec: 0.2, endSec: 1.8, boxX: 270, boxHistory };
+        await bag.store.replaceAutomaticPlateReadings(owner, assetId, [reread], PLATES_VERSION, at);
+        expect(await bag.store.listPlateReadings(owner, assetId)).toMatchObject([
+            { number: "HH XY 12", corrected: true, startSec: 0.2, endSec: 1.8, boxX: 270, boxHistory },
+        ]);
+    });
+
     it("adds the region to a correction stored by an older reader", async () => {
         const bag = deps({ readOriginal: async () => [] });
         const app = createApp(bag);
