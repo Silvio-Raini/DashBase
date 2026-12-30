@@ -2,7 +2,7 @@ import type { Context, Hono } from "hono";
 import { collapseCaptureGroups } from "../capture-groups.js";
 import type { Deps } from "../deps.js";
 import { jsonError } from "../http.js";
-import { presentPlaybackPlates } from "../plates/catalog.js";
+import { presentPlaybackPlates, requestRegionLanguage } from "../plates/catalog.js";
 import type { AssetRow, CollectionRow } from "../store/types.js";
 import { streamStored } from "../stream-response.js";
 
@@ -31,7 +31,7 @@ export function registerPublicGallery(app: Hono, deps: Deps): void {
         const asset = await publicVideo(deps, c.req.param("id"));
         if (!asset) return jsonError(c, 404, "not_found");
         const readings = await deps.store.listPlateReadings(asset.userId, asset.id);
-        return c.json(presentPlaybackPlates(asset, readings));
+        return c.json(presentPlaybackPlates(asset, readings, requestRegionLanguage(c.req)));
     });
 
     app.get("/api/public/playlists", async (c) => {

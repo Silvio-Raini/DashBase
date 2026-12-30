@@ -1,7 +1,15 @@
 import type { Hono } from "hono";
 import type { Deps } from "../deps.js";
 import { jsonError, readBody, stringField } from "../http.js";
-import { groupPlates, parsePlateKey, plateKey, presentReading } from "../plates/catalog.js";
+import {
+    groupPlates,
+    groupVehicles,
+    parsePlateKey,
+    plateKey,
+    presentReading,
+    requestRegionLanguage,
+} from "../plates/catalog.js";
+import { localizeOrigin } from "../plates/details.js";
 import { compactPlateText } from "../plates/format.js";
 import { defaultManualPlateBox, defaultManualPlateSpan } from "../plates/manual.js";
 import type { ManualPlateReading, PlateCorrection } from "../plates/types.js";
@@ -10,7 +18,8 @@ import { presentAsset } from "./library.js";
 export function registerPlates(app: Hono, deps: Deps): void {
     app.get("/api/plates", async (c) => {
         const readings = await deps.store.listOwnerPlateReadings(userId(c));
-        return c.json({ plates: groupPlates(readings) });
+        const language = requestRegionLanguage(c.req);
+        return c.json({ plates: groupPlates(readings).map((plate) => localizeOrigin(plate, language)) });
     });
 
     app.get("/api/plates/:key/assets", async (c) => {
@@ -21,27 +30,30 @@ export function registerPlates(app: Hono, deps: Deps): void {
             (row) => compactPlateText(row.number) === parsed.compact && (row.country ?? null) === parsed.country,
         );
         if (readings.length === 0) return jsonError(c, 404, "not_found");
+        const language = requestRegionLanguage(c.req);
         const assets = [];
         for (const assetId of [...new Set(readings.map((row) => row.assetId))]) {
             const asset = await deps.store.getAsset(owner, assetId);
             if (!asset) continue;
             assets.push({
                 ...presentAsset(asset),
-                readings: readings.filter((row) => row.assetId === assetId).map(presentReading),
+                readings: readings.filter((row) => row.assetId === assetId).map((row) => presentReading(row, language)),
             });
         }
         const group = groupPlates(readings)[0];
-        return c.json({ plate: group, assets });
+        return c.json({ plate: group && localizeOrigin(group, language), assets });
     });
 
     app.get("/api/assets/:id/plates", async (c) => {
         const asset = await deps.store.getAsset(userId(c), c.req.param("id"));
         if (!asset) return jsonError(c, 404, "not_found");
         const readings = await deps.store.listPlateReadings(userId(c), asset.id);
+        const language = requestRegionLanguage(c.req);
         return c.json({
             width: asset.width,
             height: asset.height,
-            readings: readings.map(presentReading),
+            readings: readings.map((row) => presentReading(row, language)),
+            plates: groupVehicles(readings, language),
         });
     });
 
@@ -55,7 +67,10 @@ export function registerPlates(app: Hono, deps: Deps): void {
         if (!reading) return jsonError(c, 400, "invalid_plate");
         const created = await deps.store.insertManualPlateReading(owner, asset.id, reading, deps.now().toISOString());
         if (!created) return jsonError(c, 404, "not_found");
-        return c.json({ reading: presentReading(created), key: plateKey(created.country, created.number) });
+        return c.json({
+            reading: presentReading(created, requestRegionLanguage(c.req)),
+            key: plateKey(created.country, created.number),
+        });
     });
 
     app.patch("/api/assets/:id/plates/:readingId", async (c) => {
@@ -72,7 +87,10 @@ export function registerPlates(app: Hono, deps: Deps): void {
             deps.now().toISOString(),
         );
         if (!updated || updated.assetId !== asset.id) return jsonError(c, 404, "not_found");
-        return c.json({ reading: presentReading(updated), key: plateKey(updated.country, updated.number) });
+        return c.json({
+            reading: presentReading(updated, requestRegionLanguage(c.req)),
+            key: plateKey(updated.country, updated.number),
+        });
     });
 }
 

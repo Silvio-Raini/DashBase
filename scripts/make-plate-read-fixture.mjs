@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // Generate synthetic recordings with car-like plates the detector can find
-// and invented characters Tesseract can read.
+// and invented characters the plate reader can read.
 import { execFileSync, spawn } from "node:child_process";
 import { once } from "node:events";
 import { mkdirSync, writeFileSync } from "node:fs";
@@ -31,6 +31,51 @@ await writeClip({
     ],
     source: "Generated from mathematical colors, two fictional car shapes and the invented plate texts `B AB 1234` and `M XY 987`.",
 });
+
+writeBandCrop();
+
+/** A French-style crop with a country code on the left and a region code on the right. */
+function writeBandCrop() {
+    const output = resolve(directory, "two-band-crop.png");
+    const text = (value, size, color, x, y) =>
+        `drawtext=fontfile=${font}:text='${value}':fontsize=${size}:fontcolor=${color}:x=${x}:y=${y}`;
+    const filter = [
+        "drawbox=x=0:y=0:w=50:h=110:color=0x003399:t=fill",
+        "drawbox=x=470:y=0:w=50:h=110:color=0x003399:t=fill",
+        "drawbox=x=470:y=0:w=50:h=50:color=0xF0C000:t=fill",
+        text("AB-123-CD", 72, "black", "(w-tw)/2", "(h-th)/2"),
+        text("F", 30, "white", "25-tw/2", 70),
+        text("75", 30, "white", "495-tw/2", 70),
+    ].join(",");
+    execFileSync("ffmpeg", [
+        "-y",
+        "-hide_banner",
+        "-loglevel",
+        "error",
+        "-f",
+        "lavfi",
+        "-i",
+        "color=c=0xF0F0F0:s=520x110",
+        "-vf",
+        filter,
+        "-frames:v",
+        "1",
+        output,
+    ]);
+    writeFileSync(
+        `${output}.source.md`,
+        [
+            "# Synthetic plate crop fixture",
+            "",
+            "Source: [generator](../../../scripts/make-plate-read-fixture.mjs).",
+            "",
+            "Generated from flat colors and the invented plate text `AB-123-CD`, with `F` in the left band and `75` in the right band.",
+            "It contains no real recording, person, vehicle, GPS or external source material.",
+            "The repository license applies.",
+            "",
+        ].join("\n"),
+    );
+}
 
 async function writeClip({ name, width, height, plates, source }) {
     const rawPath = resolve(directory, `${name}.raw.mp4`);

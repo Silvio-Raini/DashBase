@@ -72,8 +72,18 @@ describe("rankRoutePlaces", () => {
     it("ranks cities and countries by how many recordings visited them", () => {
         const ranking = rankRoutePlaces({
             assets: [
-                asset({ id: "berlin-1", filename: "berlin-1.mp4", batchId: null, recordedAt: "2026-06-01T12:00:00.000Z" }),
-                asset({ id: "berlin-2", filename: "berlin-2.mp4", batchId: null, recordedAt: "2026-06-01T13:00:00.000Z" }),
+                asset({
+                    id: "berlin-1",
+                    filename: "berlin-1.mp4",
+                    batchId: null,
+                    recordedAt: "2026-06-01T12:00:00.000Z",
+                }),
+                asset({
+                    id: "berlin-2",
+                    filename: "berlin-2.mp4",
+                    batchId: null,
+                    recordedAt: "2026-06-01T13:00:00.000Z",
+                }),
                 asset({ id: "munich", filename: "munich.mp4", batchId: null, recordedAt: "2026-06-01T14:00:00.000Z" }),
             ],
             tracks: new Map([
@@ -151,6 +161,20 @@ describe("rankPlatePlaces", () => {
             { code: "AT", count: 1 },
         ]);
         expect(JSON.stringify(ranking)).not.toMatch(/B AB 1234|M XY 987|W 123 AB/);
+    });
+
+    it("ranks by the dataset region in both languages when a plate has one", () => {
+        const region = {
+            regionCode: "K",
+            regionName: "Stadt Köln",
+            parentRegion: "Nordrhein-Westfalen",
+            isActiveCode: true,
+        };
+        const ranking = rankPlatePlaces([
+            reading({ id: "1", number: "K AB 1234", city: "Köln", ...region }),
+            reading({ id: "2", number: "K CD 555", city: null, ...region }),
+        ]);
+        expect(ranking.cities).toEqual([{ name: "City of Cologne", nameDe: "Stadt Köln", country: "DE", count: 2 }]);
     });
 
     it("counts one plate once even when it appears in several readings", () => {

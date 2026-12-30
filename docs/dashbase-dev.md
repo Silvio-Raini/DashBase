@@ -76,7 +76,7 @@ editor's extractors, stores the full track, queues a plate scan of the original
 and queues the lighter playback copy. The plate scan uses the local detector
 and OCR files; it does not call a recognition service. The worker loads the
 hashed plate model from `DASHBASE_STATIC_DIR` and refuses to start when that
-file is missing. Several plates in one frame are stored as separate readings.
+file is missing. The OCR models and the region index ship with the server.
 A later re-read keeps owner corrections. See [request path](dashbase-architecture.md#request-path).
 
 ## Checks

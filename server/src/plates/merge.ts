@@ -1,117 +1,123 @@
+import { regionFields } from "./details.js";
 import { compactPlateText } from "./format.js";
-import type { AutomaticPlateReading } from "./types.js";
+import { iouOf } from "./geometry.js";
+import type { Rect } from "./image.js";
+import type { RecognizedTrack } from "./recognize.js";
+import { MIN_READ_WIDTH_PX } from "./track.js";
+import type { AutomaticPlateReading, PlateBoxSample } from "./types.js";
+import { plateDistance } from "./vote.js";
 
-export interface FramePlateHit {
-    t: number;
-    number: string;
-    country: string | null;
-    city: string | null;
-    confidence: number;
-    boxX: number;
-    boxY: number;
-    boxW: number;
-    boxH: number;
-}
+/** Tracks of one plate closer than this form one sighting. */
+const MAX_SIGHTING_GAP_SEC = 5;
+const MAX_HISTORY = 120;
 
-const MAX_GAP_SEC = 1;
-const TRACK_IOU = 0.2;
-
-interface OpenTrack {
-    compact: string;
-    lastT: number;
-    reading: AutomaticPlateReading;
+interface Vehicle {
+    lead: RecognizedTrack;
+    tracks: RecognizedTrack[];
 }
 
 /**
- * Follows each plate across frames. Two boxes in the same frame stay two
- * readings, even when they share a time span.
+ * Joins tracks of the same plate into one vehicle with a shared track id and
+ * returns one reading per sighting, so each keeps its own span and box.
  */
-export function mergePlateHits(hits: readonly FramePlateHit[]): AutomaticPlateReading[] {
-    const byTime = new Map<number, FramePlateHit[]>();
-    for (const hit of hits) {
-        if (!compactPlateText(hit.number)) continue;
-        const list = byTime.get(hit.t) ?? [];
-        list.push(hit);
-        byTime.set(hit.t, list);
-    }
-    const times = [...byTime.keys()].sort((a, b) => a - b);
-    const open: OpenTrack[] = [];
-    const done: AutomaticPlateReading[] = [];
-    for (const t of times) {
-        const frameHits = [...(byTime.get(t) ?? [])].sort((a, b) => b.confidence - a.confidence);
-        const claimed = new Set<OpenTrack>();
-        for (const hit of frameHits) {
-            const compact = compactPlateText(hit.number);
-            const track = bestTrack(open, claimed, hit, compact, t);
-            if (!track) {
-                open.push({ compact, lastT: t, reading: readingFromHit(hit) });
-                continue;
-            }
-            claimed.add(track);
-            track.compact = compact;
-            track.lastT = t;
-            track.reading.endSec = t;
-            if (hit.confidence > track.reading.confidence) {
-                track.reading.number = hit.number;
-                track.reading.country = hit.country;
-                track.reading.city = hit.city;
-                track.reading.confidence = hit.confidence;
-                track.reading.boxX = hit.boxX;
-                track.reading.boxY = hit.boxY;
-                track.reading.boxW = hit.boxW;
-                track.reading.boxH = hit.boxH;
-            }
+export function mergeTracks(tracks: readonly RecognizedTrack[]): AutomaticPlateReading[] {
+    const vehicles: Vehicle[] = [];
+    const ranked = [...tracks].sort((a, b) => b.readings.length - a.readings.length || b.confidence - a.confidence);
+    for (const track of ranked) {
+        const home = vehicles.find((vehicle) => belongsTo(vehicle, track));
+        if (!home) {
+            vehicles.push({ lead: track, tracks: [track] });
+            continue;
         }
-        for (let i = open.length - 1; i >= 0; i -= 1) {
-            const track = open[i]!;
-            if (t - track.lastT > MAX_GAP_SEC) {
-                done.push(track.reading);
-                open.splice(i, 1);
-            }
-        }
+        home.tracks.push(track);
+        if (!home.lead.countryCode && track.countryCode && track.compact === home.lead.compact) home.lead = track;
     }
-    for (const track of open) done.push(track.reading);
-    return done.sort((a, b) => a.startSec - b.startSec || a.boxX - b.boxX || a.number.localeCompare(b.number));
+    for (const vehicle of vehicles) vehicle.tracks.sort((a, b) => startOf(a) - startOf(b));
+    vehicles.sort((a, b) => startOf(a.tracks[0]!) - startOf(b.tracks[0]!) || a.lead.best.box.x - b.lead.best.box.x);
+
+    const readings: AutomaticPlateReading[] = [];
+    vehicles.forEach((vehicle, index) => {
+        const trackId = `t${index + 1}`;
+        const region =
+            vehicle.lead.region ??
+            vehicle.tracks.find((track) => track.region && track.compact === vehicle.lead.compact)?.region ??
+            null;
+        const fields = regionFields(region);
+        for (const sighting of sightings(vehicle.tracks)) {
+            const best = sighting.reduce((a, b) => (b.best.quality.score > a.best.quality.score ? b : a)).best.box;
+            const history = readableSpan(
+                sighting
+                    .flatMap((track) => track.track.samples)
+                    .sort((a, b) => a.t - b.t)
+                    .filter((sample, i, all) => i === 0 || sample.t !== all[i - 1]!.t),
+            );
+            readings.push({
+                number: vehicle.lead.plate,
+                country: vehicle.lead.countryCode,
+                city: fields.regionName,
+                confidence: Math.round(vehicle.lead.confidence * 1000) / 1000,
+                startSec: history[0]!.t,
+                endSec: history[history.length - 1]!.t,
+                boxX: best.x,
+                boxY: best.y,
+                boxW: best.w,
+                boxH: best.h,
+                ...fields,
+                countryCode: vehicle.lead.countryCode,
+                rawPlate: vehicle.lead.rawPlate,
+                trackId,
+                boxHistory: thin(history),
+            });
+        }
+    });
+    return readings.sort((a, b) => a.startSec - b.startSec || a.boxX - b.boxX);
 }
 
-function bestTrack(
-    open: readonly OpenTrack[],
-    claimed: ReadonlySet<OpenTrack>,
-    hit: FramePlateHit,
-    compact: string,
-    t: number,
-): OpenTrack | null {
-    let best: OpenTrack | null = null;
-    let bestScore = 0;
-    for (const track of open) {
-        if (claimed.has(track)) continue;
-        if (t - track.lastT > MAX_GAP_SEC) continue;
-        if (track.lastT === t) continue;
-        const overlap = boxIou(track.reading, hit);
-        const sameNumber = track.compact === compact;
-        if (overlap < TRACK_IOU && !sameNumber) continue;
-        const score = overlap + (sameNumber ? 1 : 0);
-        if (score > bestScore) {
-            best = track;
-            bestScore = score;
-        }
-    }
-    return best;
+function belongsTo(vehicle: Vehicle, track: RecognizedTrack): boolean {
+    const { lead } = vehicle;
+    if (lead.countryCode && track.countryCode && lead.countryCode !== track.countryCode) return false;
+    const distance = plateDistance(lead.compact, track.compact);
+    if (distance === 0) return true;
+    // A near miss joins only when it is weaker and never on screen together.
+    if (distance > 1 || track.compact.length < 5) return false;
+    if (track.readings.length > 2 && track.confidence >= lead.confidence) return false;
+    return vehicle.tracks.every((other) => endOf(other) < startOf(track) || endOf(track) < startOf(other));
 }
 
-function readingFromHit(hit: FramePlateHit): AutomaticPlateReading {
-    return {
-        number: hit.number,
-        country: hit.country,
-        city: hit.city,
-        confidence: hit.confidence,
-        startSec: hit.t,
-        endSec: hit.t,
-        boxX: hit.boxX,
-        boxY: hit.boxY,
-        boxW: hit.boxW,
-        boxH: hit.boxH,
-    };
+function sightings(tracks: readonly RecognizedTrack[]): RecognizedTrack[][] {
+    const out: RecognizedTrack[][] = [];
+    let end = Number.NEGATIVE_INFINITY;
+    for (const track of tracks) {
+        const current = out[out.length - 1];
+        if (current && startOf(track) - end <= MAX_SIGHTING_GAP_SEC) current.push(track);
+        else out.push([track]);
+        end = Math.max(end, endOf(track));
+    }
+    return out;
+}
+
+/** Drops the approach and departure while the plate is too small to read. */
+function readableSpan(history: PlateBoxSample[]): PlateBoxSample[] {
+    const isReadable = (sample: PlateBoxSample) => sample.w >= MIN_READ_WIDTH_PX;
+    const first = history.findIndex(isReadable);
+    if (first < 0) return history;
+    let last = history.length - 1;
+    while (!isReadable(history[last]!)) last -= 1;
+    return history.slice(first, last + 1);
+}
+
+function thin(history: PlateBoxSample[]): PlateBoxSample[] {
+    if (history.length <= MAX_HISTORY) return history;
+    const step = (history.length - 1) / (MAX_HISTORY - 1);
+    return Array.from({ length: MAX_HISTORY }, (_, i) => history[Math.round(i * step)]!);
+}
+
+function startOf(track: RecognizedTrack): number {
+    return track.track.samples[0]!.t;
+}
+
+function endOf(track: RecognizedTrack): number {
+    return track.track.samples[track.track.samples.length - 1]!.t;
 }
 
 /**
@@ -129,7 +135,7 @@ export function assignCorrectionMatches<T extends CorrectionTarget>(
         const reading = readings[index]!;
         for (const row of kept) {
             if (!timesOverlap(row, reading)) continue;
-            const overlap = boxIou(row, reading);
+            const overlap = overlapDuring(row, reading);
             if (overlap >= 0.3) boxPairs.push({ index, row, overlap });
         }
     }
@@ -143,8 +149,13 @@ export function assignCorrectionMatches<T extends CorrectionTarget>(
         if (assigned[index]) continue;
         const reading = readings[index]!;
         const compact = compactPlateText(reading.number);
+        // The owner's own number counts too: a better reader may now agree with it.
         const unused = kept.filter(
-            (row) => !claimed.has(row.id) && timesOverlap(row, reading) && compactPlateText(row.autoNumber) === compact,
+            (row) =>
+                !claimed.has(row.id) &&
+                timesOverlap(row, reading) &&
+                (compactPlateText(row.autoNumber) === compact ||
+                    (row.number !== undefined && compactPlateText(row.number) === compact)),
         );
         if (unused.length === 0) continue;
         const match = unused.reduce((best, row) => (boxIou(row, reading) > boxIou(best, reading) ? row : best));
@@ -157,6 +168,7 @@ export function assignCorrectionMatches<T extends CorrectionTarget>(
 interface CorrectionTarget {
     id: string;
     autoNumber: string;
+    number?: string;
     startSec: number;
     endSec: number;
     boxX: number;
@@ -180,4 +192,15 @@ function boxIou(
     const inter = Math.max(0, right - left) * Math.max(0, bottom - top);
     const union = a.boxW * a.boxH + b.boxW * b.boxH - inter;
     return union > 0 ? inter / union : 0;
+}
+
+/** A long sighting's single box may sit elsewhere; compare where the boxes were at that time. */
+function overlapDuring(row: CorrectionTarget, reading: AutomaticPlateReading): number {
+    let best = boxIou(row, reading);
+    const target: Rect = { x: row.boxX, y: row.boxY, w: row.boxW, h: row.boxH };
+    for (const sample of reading.boxHistory ?? []) {
+        if (sample.t < row.startSec - 0.5 || sample.t > row.endSec + 0.5) continue;
+        best = Math.max(best, iouOf(target, sample));
+    }
+    return best;
 }

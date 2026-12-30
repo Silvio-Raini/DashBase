@@ -3,7 +3,7 @@ import type { Context, Hono } from "hono";
 import { hashPassword, hashToken, randomToken, signShareGrant, verifyPassword, verifyShareGrant } from "../crypto.js";
 import type { Deps } from "../deps.js";
 import { jsonError, shareCookie } from "../http.js";
-import { presentPlaybackPlates } from "../plates/catalog.js";
+import { presentPlaybackPlates, requestRegionLanguage } from "../plates/catalog.js";
 import type { AssetRow, ShareRow } from "../store/types.js";
 import { streamStored } from "../stream-response.js";
 
@@ -36,7 +36,7 @@ export function registerPublicShares(app: Hono, deps: Deps): void {
         if (!asset) return jsonError(c, 404, "not_found");
         if (asset.status !== "ready") return jsonError(c, 404, "not_found");
         const readings = await deps.store.listPlateReadings(asset.userId, asset.id);
-        return c.json(presentPlaybackPlates(asset, readings));
+        return c.json(presentPlaybackPlates(asset, readings, requestRegionLanguage(c.req)));
     });
 
     app.get("/api/public/shares/:token/assets/:assetId", async (c) => streamShared(c, deps));

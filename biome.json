@@ -18,7 +18,8 @@
             "!**/node_modules",
             "!**/__snapshots__",
             "!**/__fixtures__",
-            "!server/src/places/index.json"
+            "!server/src/places/index.json",
+            "!server/src/plates/regions/data"
         ]
     },
     "formatter": {

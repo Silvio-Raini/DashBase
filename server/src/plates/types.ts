@@ -1,5 +1,34 @@
-/** One stored reading of a plate on an original recording. */
-export interface PlateReadingRow {
+export interface PlateRegionFields {
+    regionCode: string | null;
+    regionName: string | null;
+    parentRegion: string | null;
+    isActiveCode: boolean | null;
+}
+
+/** One sampled position of a plate in original-frame pixels. */
+export interface PlateBoxSample {
+    t: number;
+    x: number;
+    y: number;
+    w: number;
+    h: number;
+}
+
+export interface PlateDetails extends PlateRegionFields {
+    /** ISO 3166-1 alpha-2. */
+    countryCode: string | null;
+    /** The voted text before correction and formatting. */
+    rawPlate: string | null;
+    /** Shared by every sighting of one vehicle in a recording. */
+    trackId: string | null;
+    boxHistory: PlateBoxSample[];
+}
+
+/**
+ * One stored sighting of a plate on an original recording. Stores fill every
+ * detail field; they stay optional for rows built without them.
+ */
+export interface PlateReadingRow extends Partial<PlateDetails> {
     id: string;
     userId: string;
     assetId: string;
@@ -17,13 +46,14 @@ export interface PlateReadingRow {
     autoCountry: string | null;
     autoCity: string | null;
     autoConfidence: number;
+    autoRegion?: PlateRegionFields;
     corrected: boolean;
     createdAt: string;
     updatedAt: string;
 }
 
 /** Automatic reading before it is stored. Box values are original-frame pixels. */
-export interface AutomaticPlateReading {
+export interface AutomaticPlateReading extends Partial<PlateDetails> {
     number: string;
     country: string | null;
     city: string | null;
@@ -61,6 +91,6 @@ export interface PlateReader {
 export const OWNER_PLATE_CONFIDENCE = 1;
 
 /** Bump when a re-read should replace older automatic readings. */
-export const PLATES_VERSION = 1;
+export const PLATES_VERSION = 2;
 
 export const PLATES_JOB = "plates";

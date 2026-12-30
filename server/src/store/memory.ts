@@ -1,14 +1,11 @@
 import { isLibraryAsset, isPendingAsset } from "../library-entry.js";
-import { assignCorrectionMatches } from "../plates/merge.js";
-import { OWNER_PLATE_CONFIDENCE } from "../plates/types.js";
+import { correctRow, manualRow, planReread } from "../plates/rows.js";
 import { buildSummary } from "../summary.js";
 import type {
     AssetListQuery,
     AssetRow,
     AutomaticPlateReading,
     GpsPoint,
-    ManualPlateReading,
-    PlateCorrection,
     PlateReadingRow,
     CollectionRow,
     FolderRow,
@@ -638,7 +635,7 @@ export function createMemoryStore(): Store {
         async correctPlateReading(userId, readingId, patch, at) {
             const row = plateReadings.find((item) => item.id === readingId && item.userId === userId);
             if (!row || !visibleAsset(userId, row.assetId)) return null;
-            applyCorrection(row, patch, at);
+            Object.assign(row, correctRow(row, patch, at));
             return cloneReading(row);
         },
         async insertManualPlateReading(userId, assetId, reading, at) {
@@ -859,24 +856,6 @@ function cloneReading(row: PlateReadingRow): PlateReadingRow {
     return { ...row };
 }
 
-function applyCorrection(row: PlateReadingRow, patch: PlateCorrection, at: string): void {
-    if (patch.corrected === false) {
-        row.number = row.autoNumber;
-        row.country = row.autoCountry;
-        row.city = row.autoCity;
-        row.confidence = row.autoConfidence;
-        row.corrected = false;
-        row.updatedAt = at;
-        return;
-    }
-    if (patch.number !== undefined) row.number = patch.number;
-    if (patch.country !== undefined) row.country = patch.country;
-    if (patch.city !== undefined) row.city = patch.city;
-    row.confidence = OWNER_PLATE_CONFIDENCE;
-    row.corrected = true;
-    row.updatedAt = at;
-}
-
 function mergeAutomaticReadings(
     rows: PlateReadingRow[],
     userId: string,
@@ -885,56 +864,13 @@ function mergeAutomaticReadings(
     at: string,
 ): void {
     const kept = rows.filter((row) => row.assetId === assetId && row.corrected);
-    for (let i = rows.length - 1; i >= 0; i -= 1) {
-        const row = rows[i]!;
-        if (row.assetId === assetId && !row.corrected) rows.splice(i, 1);
+    removeWhere(rows, (row) => row.assetId === assetId && !row.corrected);
+    const plan = planReread(userId, assetId, kept, readings, at);
+    for (const next of plan.updated) {
+        const row = kept.find((item) => item.id === next.id);
+        if (row) Object.assign(row, next);
     }
-    const matches = assignCorrectionMatches(kept, readings);
-    for (let index = 0; index < readings.length; index += 1) {
-        const reading = readings[index]!;
-        const match = matches[index];
-        if (match) {
-            match.autoNumber = reading.number;
-            match.autoCountry = reading.country;
-            match.autoCity = reading.city;
-            match.autoConfidence = reading.confidence;
-            match.updatedAt = at;
-            continue;
-        }
-        rows.push(automaticRow(userId, assetId, reading, at));
-    }
-}
-
-function manualRow(userId: string, assetId: string, reading: ManualPlateReading, at: string): PlateReadingRow {
-    return {
-        ...automaticRow(userId, assetId, { ...reading, confidence: OWNER_PLATE_CONFIDENCE }, at),
-        corrected: true,
-    };
-}
-
-function automaticRow(userId: string, assetId: string, reading: AutomaticPlateReading, at: string): PlateReadingRow {
-    return {
-        id: crypto.randomUUID(),
-        userId,
-        assetId,
-        number: reading.number,
-        country: reading.country,
-        city: reading.city,
-        confidence: reading.confidence,
-        startSec: reading.startSec,
-        endSec: reading.endSec,
-        boxX: reading.boxX,
-        boxY: reading.boxY,
-        boxW: reading.boxW,
-        boxH: reading.boxH,
-        autoNumber: reading.number,
-        autoCountry: reading.country,
-        autoCity: reading.city,
-        autoConfidence: reading.confidence,
-        corrected: false,
-        createdAt: at,
-        updatedAt: at,
-    };
+    rows.push(...plan.inserted);
 }
 
 function removeWhere<T>(rows: T[], pred: (row: T) => boolean): void {
