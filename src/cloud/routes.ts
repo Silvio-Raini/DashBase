@@ -16,7 +16,7 @@ export type DashbaseRoute =
           assets: string[];
       };
 
-const CMS_PATHS = new Set(["/dashboard", "/library", "/playlists", "/map"]);
+const CMS_PATHS = new Set(["/dashboard", "/library", "/playlists", "/plates", "/map"]);
 const LEGACY_DASHBOARD_PATHS = new Set(["/settings", "/trips", "/projects", "/shares"]);
 const PUBLIC_DETAIL = /^\/[vp]\/[0-9a-f-]{36}$/i;
 const LOCALE = /^[a-z]{2}$/;

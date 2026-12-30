@@ -131,6 +131,7 @@ const APP_PAGES = [
     "dashboard",
     "library",
     "playlists",
+    "plates",
     "pending",
     "map",
     "editor",

@@ -1,12 +1,14 @@
 /* Playlists: two columns that scroll on their own, two screens when narrow. */
-.main:has(.playlists-page:not(.is-empty)) {
+.main:has(.playlists-page:not(.is-empty)),
+.main:has(.plates-page:not(.is-empty)) {
     display: flex;
     flex: 1;
     padding: 0;
     overflow: hidden;
 }
 
-.page.playlists-page:not(.is-empty) {
+.page.playlists-page:not(.is-empty),
+.page.plates-page:not(.is-empty) {
     flex: 1;
     grid-template-columns: 264px minmax(0, 1fr);
     grid-template-rows: minmax(0, 1fr);
@@ -366,17 +368,21 @@
 }
 
 @media (max-width: 800px) {
-    .main:has(.playlists-page:not(.is-empty)) {
+    .main:has(.playlists-page:not(.is-empty)),
+    .main:has(.plates-page:not(.is-empty)) {
         display: block;
         overflow: auto;
     }
 
-    .page.playlists-page:not(.is-empty) {
+    .page.playlists-page:not(.is-empty),
+    .page.plates-page:not(.is-empty) {
         display: block;
     }
 
     .playlists-page[data-screen="index"] .playlist-main,
-    .playlists-page[data-screen="detail"] .playlist-nav {
+    .playlists-page[data-screen="detail"] .playlist-nav,
+    .plates-page[data-screen="index"] .playlist-main,
+    .plates-page[data-screen="detail"] .playlist-nav {
         display: none;
     }
 

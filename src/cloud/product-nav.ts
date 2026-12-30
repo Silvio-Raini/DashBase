@@ -2,10 +2,11 @@ import { ct } from "./copy.js";
 import { appHref } from "./navigation.js";
 import { routePath } from "./routes.js";
 
-const NAV: { path: string; key: "dashboard" | "library" | "collections" | "pending" | "map" }[] = [
+const NAV: { path: string; key: "dashboard" | "library" | "collections" | "plates" | "pending" | "map" }[] = [
     { path: "/dashboard", key: "dashboard" },
     { path: "/library", key: "library" },
     { path: "/playlists", key: "collections" },
+    { path: "/plates", key: "plates" },
     { path: "/pending", key: "pending" },
     { path: "/map", key: "map" },
 ];
@@ -23,6 +24,7 @@ export function ensureProductNav(): HTMLElement {
         const link = document.createElement("a");
         link.href = appHref(item.path);
         link.textContent = ct(item.key);
+        if (item.key === "plates") link.dataset.nav = "plates";
         node.append(link);
     }
     const status = document.createElement("span");
@@ -41,12 +43,14 @@ export function productNavStatus(): HTMLElement | null {
     return statusNode;
 }
 
-/** Marks the open page in the product header links. */
+/** Marks the open page in the product header links. Public and share pages hide plates. */
 export function syncProductNav(activePath: string): void {
     const status = ensureProductNav();
     const current = activePath.split("?")[0] ?? "";
     if (current !== "/pending" && current !== "/library") status.textContent = "";
     if (!bar) return;
+    const plates = bar.querySelector<HTMLAnchorElement>('[data-nav="plates"]');
+    if (plates) plates.hidden = isPublicOrShare(current);
     for (const link of bar.querySelectorAll("a")) {
         const path = routePath(link.getAttribute("href") ?? "");
         if (path === current) {
@@ -65,4 +69,8 @@ export function removeProductNav(): void {
     statusNode?.remove();
     bar = null;
     statusNode = null;
+}
+
+function isPublicOrShare(path: string): boolean {
+    return path === "" || path.startsWith("/s/") || path.startsWith("/v/") || path.startsWith("/p/");
 }

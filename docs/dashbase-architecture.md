@@ -38,7 +38,7 @@ it.
 | --- | --- | --- | --- |
 | `/<lang>/`, `/<lang>/v/<id>`, `/<lang>/p/<id>` | Public gallery | no | no |
 | `/<lang>/login`, `/<lang>/s/<token>` | Login, share page | no | no |
-| `/<lang>/dashboard`, `/<lang>/library`, `/<lang>/playlists`, `/<lang>/map` | CMS | yes | no |
+| `/<lang>/dashboard`, `/<lang>/library`, `/<lang>/playlists`, `/<lang>/plates`, `/<lang>/map` | CMS | yes | no |
 | `/<lang>/library?assets=<id>` | Library detail | yes | yes |
 | `/<lang>/pending` (`/<lang>/editor` redirects here) | Review before approval | yes | yes |
 

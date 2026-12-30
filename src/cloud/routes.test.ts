@@ -31,6 +31,7 @@ describe("resolveRoute", () => {
             assets: [ID],
         });
         expect(resolveRoute("/de/library")).toMatchObject({ kind: "cms", path: "/library" });
+        expect(resolveRoute("/de/plates")).toMatchObject({ kind: "cms", path: "/plates" });
         expect(resolveRoute("/library?assets=")).toMatchObject({ kind: "cms" });
         expect(resolveRoute("#notes")).toEqual({ kind: "gallery", path: "" });
         expect(resolveRoute(`/dashboard?assets=${ID}`)).toMatchObject({ kind: "cms" });
@@ -55,6 +56,7 @@ describe("resolveRoute", () => {
 describe("app document paths", () => {
     it("serves the shell for locale app routes and still 404s unknown pages", () => {
         expect(isAppDocumentPath("/de/library")).toBe(true);
+        expect(isAppDocumentPath("/de/plates")).toBe(true);
         expect(isAppDocumentPath("/de/dashboard")).toBe(true);
         expect(isAppDocumentPath("/de/pending")).toBe(true);
         expect(isAppDocumentPath(`/de/v/${ID}`)).toBe(true);
@@ -116,6 +118,7 @@ describe("inline bootstrap", () => {
             "/de/library",
             `/de/library?assets=${ID}`,
             "/de/playlists",
+            "/de/plates",
             "/de/map",
             "/de/pending",
             "/de/local",

@@ -2,7 +2,7 @@
 // The inline bootstrap in index.html, the static hosts and nginx mirror this list.
 
 const LOCALE = /^[a-z]{2}$/;
-const PAGE = /^(?:dashboard|library|playlists|pending|map|editor|trips|projects|shares|settings|login|local)$/;
+const PAGE = /^(?:dashboard|library|playlists|plates|pending|map|editor|trips|projects|shares|settings|login|local)$/;
 const PUBLIC_ID = /^[0-9a-f-]{36}$/i;
 const SHARE_TOKEN = /^[A-Za-z0-9_-]+$/;
 
