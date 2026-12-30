@@ -22,11 +22,11 @@ Changes: scripts/export-vehicle-model.py converts the checkpoint to ONNX with
 a fixed input size, adds input normalization and box decoding, keeps only the
 four vehicle classes and stores the weights in half precision.
 
-11,245,891 bytes. SHA-256:
-6d529399fd1a5e94ed8a43acbf58a11f889ad98d8b0df09d2506a3a1e93fcbfb
+11,251,797 bytes. SHA-256:
+7918d0a140c493ee220314cf6bd06bac3ec6aa06c44ecf07f13fa8728fd99d27
 
-Input `image` uint8 [1, 384, 480, 3], BGR.
-Output `detections` float32 [3780, 8]: x1, y1, x2, y2 in input pixels, then
+Input `image` uint8 [1, 320, 800, 3], BGR.
+Output `detections` float32 [5250, 8]: x1, y1, x2, y2 in input pixels, then
 the scores for car, motorcycle, bus and truck.
 
 The DashBase server loads this file from disk. Detection does not download

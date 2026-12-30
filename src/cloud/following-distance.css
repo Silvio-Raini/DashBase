@@ -1,25 +1,51 @@
-/* Top left: the camera label sits bottom left, handles and fullscreen actions top right. */
+/* --analysis-color comes from the layer (createLayerAboveBoxes). */
 .following-distance {
     position: absolute;
-    top: var(--dc-space-2);
-    left: var(--dc-space-2);
-    z-index: 3;
-    display: flex;
-    flex-direction: column;
-    gap: 1px;
-    max-width: calc(100% - 2 * var(--dc-space-2));
-    padding: var(--dc-space-1) var(--dc-space-2);
-    border-radius: var(--dc-radius-sm);
-    background: var(--video-readout-bg);
-    color: var(--video-readout-fg);
-    font-family: var(--dc-font-ui);
-    line-height: 1.25;
+    inset: 0;
+    overflow: hidden;
     pointer-events: none;
     user-select: none;
 }
 
 .following-distance[hidden] {
     display: none;
+}
+
+.following-distance__lines {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    fill: none;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+}
+
+.following-distance__halo {
+    stroke: var(--analysis-halo);
+    stroke-width: 6px;
+}
+
+.following-distance__line {
+    stroke: var(--analysis-color);
+    stroke-width: 3px;
+}
+
+.following-distance__badge {
+    position: absolute;
+    top: 0;
+    left: 0;
+    display: flex;
+    align-items: baseline;
+    gap: var(--dc-space-2);
+    padding: 2px var(--dc-space-2);
+    border: 1px solid var(--analysis-color);
+    border-radius: var(--dc-radius-sm);
+    background: var(--video-readout-bg);
+    color: var(--video-readout-fg);
+    font-family: var(--dc-font-ui);
+    line-height: var(--dc-leading-snug);
+    white-space: nowrap;
 }
 
 .following-distance__label {
@@ -31,7 +57,6 @@
     font-size: var(--dc-text-lg);
     font-weight: 600;
     font-variant-numeric: tabular-nums;
-    white-space: nowrap;
 }
 
 .following-distance__spoken {
@@ -44,11 +69,24 @@
 }
 
 @media (max-width: 600px) {
+    .following-distance__halo {
+        stroke-width: 5px;
+    }
+
+    .following-distance__line {
+        stroke-width: 2px;
+    }
+
+    .following-distance__badge {
+        gap: var(--dc-space-1);
+        padding: 1px var(--dc-space-1);
+    }
+
     .following-distance__label {
         font-size: var(--dc-text-2xs);
     }
 
     .following-distance__value {
-        font-size: var(--dc-text-base);
+        font-size: var(--dc-text-sm);
     }
 }
