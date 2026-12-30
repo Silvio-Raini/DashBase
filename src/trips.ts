@@ -745,27 +745,17 @@ export function estimateProvisionalDurationByFingerprint(
 }
 
 /**
- * Groups candidates into trips. Two-pass algorithm:
- *
- *  1. Candidates are grouped into frames by key `(fingerprint, snappedStartUtc,
- *     sequence)`. One frame = one trip moment across channels. If a file would
- *     go into a frame where that channel is already taken, a new frame is created
- *     (guards against duplicates and anomalies).
- *  2. Frames are sorted by startUtc and split into trips at gaps larger than
- *     TRIP_GAP_THRESHOLD_SEC between frame end and next frame start, and at
- *     every driving<->parking mode-class transition (frameTripClass) - a
- *     parking time-lapse walls the engine-off pause with its wallDurationSec,
- *     so without the class split a whole day of drives and parking sessions
- *     glues into one trip.
- *
- * Sequence (counter from filename) is a tiebreaker and the mc-pairing key:
- * on 70mai-mc, synchronized F/B files share the same counter so they
- * deterministically land in the same frame. Single-channel models without
- * sequence degrade to timestamp-only key - each file gets its own frame.
+ * Step 1 of groupTrips alone: one frame per recorded moment, holding the
+ * channels that recorded it. The cloud server groups its captures with this.
  */
-export function groupTrips(videos: VideoCandidate[], gapSec: number = getTripGapSec()): Trip[] {
-    if (videos.length === 0) return [];
+export function groupFrames(videos: readonly VideoCandidate[]): TripFrame[] {
+    return [...buildFrames(videos).framesByKey.values()];
+}
 
+function buildFrames(videos: readonly VideoCandidate[]): {
+    framesByKey: Map<string, TripFrame>;
+    collisionOwners: Map<VideoCandidate, string>;
+} {
     // Stable sort by (startUtc, sequence) so equal keys are processed deterministically.
     const sorted = [...videos].sort((a, b) => {
         if (a.startUtc !== b.startUtc) return a.startUtc - b.startUtc;
@@ -879,6 +869,31 @@ export function groupTrips(videos: VideoCandidate[], gapSec: number = getTripGap
     for (const f of framesByKey.values()) {
         finalizeFrameTiming(f);
     }
+    return { framesByKey, collisionOwners };
+}
+
+/**
+ * Groups candidates into trips. Two-pass algorithm:
+ *
+ *  1. Candidates are grouped into frames by key `(fingerprint, snappedStartUtc,
+ *     sequence)`. One frame = one trip moment across channels. If a file would
+ *     go into a frame where that channel is already taken, a new frame is created
+ *     (guards against duplicates and anomalies).
+ *  2. Frames are sorted by startUtc and split into trips at gaps larger than
+ *     TRIP_GAP_THRESHOLD_SEC between frame end and next frame start, and at
+ *     every driving<->parking mode-class transition (frameTripClass) - a
+ *     parking time-lapse walls the engine-off pause with its wallDurationSec,
+ *     so without the class split a whole day of drives and parking sessions
+ *     glues into one trip.
+ *
+ * Sequence (counter from filename) is a tiebreaker and the mc-pairing key:
+ * on 70mai-mc, synchronized F/B files share the same counter so they
+ * deterministically land in the same frame. Single-channel models without
+ * sequence degrade to timestamp-only key - each file gets its own frame.
+ */
+export function groupTrips(videos: VideoCandidate[], gapSec: number = getTripGapSec()): Trip[] {
+    if (videos.length === 0) return [];
+    const { framesByKey, collisionOwners } = buildFrames(videos);
 
     // Step 2: frames → trips. Partition by fingerprint FIRST, then split each
     // partition by gap/overlap. A trip is one physical camera's continuous run:

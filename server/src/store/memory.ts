@@ -718,15 +718,14 @@ export function createMemoryStore(): Store {
         async listVideosMissingChannel() {
             return assets.filter((row) => !row.deletedAt && row.contentType.startsWith("video/") && !row.channel);
         },
-        async listVideosWithFilenamePrefix(userId, prefix) {
-            const needle = prefix.toLowerCase();
+        async listOriginalVideos(userId) {
             return assets.filter(
                 (row) =>
                     row.userId === userId &&
                     !row.deletedAt &&
                     row.kind === "original" &&
-                    row.contentType.startsWith("video/") &&
-                    row.filename.toLowerCase().startsWith(needle),
+                    row.status !== "uploading" &&
+                    row.contentType.startsWith("video/"),
             );
         },
         async listApprovedTracks(userId) {

@@ -596,7 +596,130 @@ describe("cloud API", () => {
         expect(await bag.store.getAssetById(rear)).toBeNull();
     });
 
+    it("treats already stored VIOFO pairs with different counters as one capture everywhere", async () => {
+        resetRateLimits();
+        const bag = await readyDeps();
+        const app = createApp(bag);
+        const cookie = await sessionCookie(app);
+        const user = await bag.store.findUserByEmail(ADMIN_EMAIL);
+        if (!user) throw new Error("admin missing");
+        const at = bag.now().toISOString();
+        const stored = async (n: number, filename: string, channel: string, recordedAt: string) => {
+            const id = `00000000-0000-4000-8000-00000000010${n}`;
+            await bag.store.insertAsset({
+                id,
+                userId: user.id,
+                filename,
+                contentType: "video/mp4",
+                byteSize: 8,
+                storageKey: `users/${user.id}/assets/${id}/${filename}`,
+                kind: "original",
+                batchId: "00000000-0000-4000-8000-000000000199",
+                createdAt: at,
+            });
+            await bag.store.updateAsset(id, { status: "ready", durationSec: 45, channel, recordedAt }, at);
+            return id;
+        };
+        const call = async (method: string, path: string, body?: unknown) => {
+            const response = await app.request(path, {
+                method,
+                headers: origin({ cookie }),
+                ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+            });
+            expect(response.status, path).toBe(200);
+            return (await response.json()) as {
+                assets: { id: string; channel: string }[];
+                tracks: { assetId: string }[];
+                plates: { key: string; assetCount: number }[];
+            };
+        };
+        const drive = "2025-03-14T10:15:00.000Z";
+        const park = "2025-03-14T11:00:00.000Z";
+        const interior = await stored(1, "2025_0314_101500_004202I.MP4", "interior", drive);
+        const front = await stored(2, "2025_0314_101500_004201F.MP4", "front", drive);
+        const parkedFront = await stored(3, "2025_0314_110000_004211PF.MP4", "front", park);
+        const parkedRear = await stored(4, "2025_0314_110000_004212PR.MP4", "rear", park);
+
+        expect((await listIds(app, cookie, "surface=pending")).sort()).toEqual([front, parkedFront]);
+        const channels = await call("GET", `/api/assets/${interior}/channels`);
+        expect(channels.assets.map((asset) => [asset.id, asset.channel])).toEqual([
+            [front, "front"],
+            [interior, "interior"],
+        ]);
+
+        const points = Array.from({ length: 10 }, (_, t) => ({ lat: 52, lon: 9 + t * 0.001, t }));
+        for (const id of [front, interior]) {
+            await call("POST", `/api/assets/${id}/plates`, { number: "B XY 4242", country: "de" });
+            await bag.store.upsertGpsSummary({
+                id: `${id}-gps`,
+                userId: user.id,
+                assetId: id,
+                pointCount: points.length,
+                startedAt: at,
+                endedAt: null,
+                distanceM: trackDistanceM(points),
+                maxSpeedMps: null,
+                createdAt: at,
+                points,
+            });
+        }
+        const { plates } = await call("GET", "/api/plates");
+        expect(plates.map((plate) => plate.assetCount)).toEqual([1]);
+        const seen = await call("GET", `/api/plates/${encodeURIComponent(plates[0]!.key)}/assets`);
+        expect(seen.assets.map((asset) => asset.id)).toEqual([front]);
+
+        await call("POST", `/api/assets/${front}/approve`, { description: "Stadt" });
+        expect((await bag.store.getAssetById(interior))?.reviewStatus).toBe("approved");
+        expect(await listIds(app, cookie, "surface=library")).toEqual([front]);
+        expect((await call("GET", "/api/tracks")).tracks.map((track) => track.assetId)).toEqual([front]);
+
+        await call("DELETE", `/api/assets/${parkedFront}`);
+        expect(await bag.store.getAssetById(parkedRear)).toBeNull();
+        await call("DELETE", `/api/assets/${front}`);
+        expect(await bag.store.getAssetById(interior)).toBeNull();
+    });
+
+    it.each([
+        ["pending", "approved"],
+        ["approved", "pending"],
+    ] as const)("deleting a %s camera keeps the %s camera of its capture", async (removed, kept) => {
+        resetRateLimits();
+        const bag = await readyDeps();
+        const app = createApp(bag);
+        const cookie = await sessionCookie(app);
+        const { userId, front, rear } = await frontAndRear(bag);
+        const at = bag.now().toISOString();
+        const sibling = "00000000-0000-4000-8000-0000000000c2";
+        await bag.store.insertAsset({
+            id: sibling,
+            userId,
+            filename: "2026_0601_120000_I.MP4",
+            contentType: "video/mp4",
+            byteSize: 8,
+            storageKey: `users/${userId}/assets/${sibling}/2026_0601_120000_I.MP4`,
+            kind: "original",
+            createdAt: at,
+        });
+        await bag.store.updateAsset(front, { reviewStatus: kept }, at);
+        await bag.store.updateAsset(rear, { reviewStatus: removed }, at);
+        await bag.store.updateAsset(sibling, { status: "ready", durationSec: 12, reviewStatus: removed }, at);
+
+        const channels = await app.request(`/api/assets/${rear}/channels`, { headers: origin({ cookie }) });
+        const body = (await channels.json()) as { assets: { id: string }[] };
+        expect(body.assets.map((asset) => asset.id)).toEqual([rear, sibling]);
+
+        const response = await app.request(`/api/assets/${rear}`, {
+            method: "DELETE",
+            headers: origin({ cookie }),
+        });
+        expect(response.status).toBe(200);
+        expect(await bag.store.getAssetById(rear)).toBeNull();
+        expect(await bag.store.getAssetById(sibling)).toBeNull();
+        expect((await bag.store.getAssetById(front))?.reviewStatus).toBe(kept);
+    });
+
     it("joins a camera left pending to the capture's earlier approval", async () => {
+        resetRateLimits();
         const bag = await readyDeps();
         const app = createApp(bag);
         const cookie = await sessionCookie(app);

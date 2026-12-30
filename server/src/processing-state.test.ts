@@ -293,6 +293,24 @@ describe("processing before review", () => {
         expect([await h.status(front), await h.status(rear)]).toEqual(["ready", "ready"]);
     });
 
+    it("holds a VIOFO camera for its sibling with the next counter", async () => {
+        const h = await harness();
+        const sibling = "2025_0314_101500_004202I.MP4";
+        const front = await h.upload("2025_0314_101500_004201F.MP4", await clip(1), {
+            batchId: BATCH,
+            expected: [sibling],
+        });
+        await h.drain();
+        expect((await h.processing())[0]?.waitingFor).toBe("upload");
+        const interior = await h.upload(sibling, await clip(2), { batchId: BATCH, expected: [] });
+        const views = await h.processing();
+        expect(views.map((view) => view.channel)).toEqual(["front", "interior"]);
+        expect(views[0]?.group).toBe(views[1]?.group);
+        await h.drain();
+        expect([await h.status(front), await h.status(interior)]).toEqual(["ready", "ready"]);
+        expect((await h.pending()).map((asset) => asset.id)).toEqual([front]);
+    });
+
     it("waits for a camera that is uploading at the same time", async () => {
         const h = await harness();
         const rearBytes = await clip(2);

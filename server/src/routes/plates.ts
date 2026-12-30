@@ -1,4 +1,5 @@
 import type { Hono } from "hono";
+import { type CaptureGroup, captureGroups, leadOf } from "../capture-groups.js";
 import type { Deps } from "../deps.js";
 import { jsonError, readBody, stringField } from "../http.js";
 import {
@@ -14,13 +15,17 @@ import { compactPlateText } from "../plates/format.js";
 import { defaultManualPlateBox, defaultManualPlateSpan } from "../plates/manual.js";
 import { correctVehicleRow, vehicleKey } from "../plates/rows.js";
 import type { ManualPlateReading, PlateCorrection, PlateReadingRow } from "../plates/types.js";
+import type { AssetRow } from "../store/types.js";
 import { presentAsset } from "./library.js";
 
 export function registerPlates(app: Hono, deps: Deps): void {
     app.get("/api/plates", async (c) => {
-        const readings = await deps.store.listOwnerPlateReadings(userId(c));
+        const owner = userId(c);
+        const readings = await deps.store.listOwnerPlateReadings(owner);
         const language = requestRegionLanguage(c.req);
-        return c.json({ plates: groupPlates(readings).map((plate) => localizeOrigin(plate, language)) });
+        const captures = await capturesOfReadings(deps, owner, readings);
+        const plates = groupPlates(readings, (id) => captures.get(id)?.key ?? id);
+        return c.json({ plates: plates.map((plate) => localizeOrigin(plate, language)) });
     });
 
     app.get("/api/plates/:key/assets", async (c) => {
@@ -32,16 +37,16 @@ export function registerPlates(app: Hono, deps: Deps): void {
         );
         if (readings.length === 0) return jsonError(c, 404, "not_found");
         const language = requestRegionLanguage(c.req);
-        const assets = [];
-        for (const assetId of [...new Set(readings.map((row) => row.assetId))]) {
-            const asset = await deps.store.getAsset(owner, assetId);
-            if (!asset) continue;
-            assets.push({
-                ...presentAsset(asset),
-                readings: readings.filter((row) => row.assetId === assetId).map((row) => presentReading(row, language)),
-            });
-        }
-        const group = groupPlates(readings)[0];
+        const captures = await capturesOfReadings(deps, owner, readings);
+        const assets = [...new Set(captures.values())].map((capture) => {
+            const seen = capture.members.filter((member) => readings.some((row) => row.assetId === member.id));
+            const ids = new Set(seen.map((member) => member.id));
+            return {
+                ...presentAsset(leadOf({ ...capture, members: seen })),
+                readings: readings.filter((row) => ids.has(row.assetId)).map((row) => presentReading(row, language)),
+            };
+        });
+        const group = groupPlates(readings, (id) => captures.get(id)?.key ?? id)[0];
         return c.json({ plate: group && localizeOrigin(group, language), assets });
     });
 
@@ -101,6 +106,32 @@ export function registerPlates(app: Hono, deps: Deps): void {
             key: plateKey(updated.country, updated.number),
         });
     });
+}
+
+/** The capture of every asset these readings were found in, in the readings' order. */
+async function capturesOfReadings(
+    deps: Deps,
+    owner: string,
+    readings: readonly PlateReadingRow[],
+): Promise<Map<string, CaptureGroup>> {
+    const ids = [...new Set(readings.map((row) => row.assetId))];
+    if (ids.length === 0) return new Map();
+    const originals = await deps.store.listOriginalVideos(owner);
+    const known = new Set(originals.map((row) => row.id));
+    const rows: AssetRow[] = [...originals];
+    for (const id of ids) {
+        if (known.has(id)) continue;
+        const asset = await deps.store.getAsset(owner, id);
+        if (asset) rows.push(asset);
+    }
+    const byAsset = new Map<string, CaptureGroup>();
+    for (const group of captureGroups(rows)) for (const member of group.members) byAsset.set(member.id, group);
+    const found = new Map<string, CaptureGroup>();
+    for (const id of ids) {
+        const group = byAsset.get(id);
+        if (group) found.set(id, group);
+    }
+    return found;
 }
 
 const MAX_ALSO_READINGS = 200;
