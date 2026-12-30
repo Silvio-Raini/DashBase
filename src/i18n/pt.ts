@@ -242,6 +242,8 @@ export const ptDict = {
     "readout.clock.hint": "Se o fuso horário da câmera estiver errado, ajuste a hora em {path}.",
     "readout.coords.copy": "Clique para copiar",
     "readout.copied": "Copiado",
+    "export.opt.analysis": "Mostrar a análise de vídeo no clipe",
+    "export.opt.analysis.note": "Usa as categorias e as cores que você escolheu no player.",
     "readout.note.aria": "Sobre estes valores",
     "followingDistance.label": "Distância à frente",
     "followingDistance.value": "cerca de {distance}",

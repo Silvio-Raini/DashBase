@@ -75,6 +75,7 @@ import {
 } from "./pipeline-common.js";
 import { drawMapPlaceholder } from "./map-overlay.js";
 import { createReusingMapSnapshotter } from "./map-snapshot-camera.js";
+import { type AnalysisBurnIn, analysisForSegment, analysisOverlayAt } from "./analysis-overlay.js";
 import { drawTelemetryOverlays } from "./telemetry-overlays.js";
 import { createVideoSourceResolver } from "./normalize-degenerate-video.js";
 import { locateMonotonicSegment } from "./segment-locator.js";
@@ -125,6 +126,8 @@ interface TranscodeSplitOutput {
     /** Privacy blur regions for the active trip (see TranscodeOutput.blurRegions).
      *  Resolved per tick and routed by camera. */
     blurRegions: BlurRegion[] | null;
+    /** Video analysis per camera (see TranscodeOutput.analysis). */
+    analysis?: AnalysisBurnIn | null;
 }
 
 export interface TranscodeSplitArgs {
@@ -156,6 +159,8 @@ export async function transcodeSplit(args: TranscodeSplitArgs): Promise<Transcod
     // Register overlay fonts in the overlay locale's subset before the first
     // rasterization - see pipeline.ts for the rationale.
     if (anyOverlay) await ensureOverlayFontsReady(output.overlays?.localeScript ?? "latin");
+    const analysis = __PORTABLE__ ? null : (output.analysis ?? null);
+    if (analysis) await ensureOverlayFontsReady(analysis.localeScript);
     if (output.watermarkAnchor) await ensureWatermarkFontReady();
 
     // Per-camera segment lists for the trip range ("slot" below = a camera's
@@ -302,6 +307,12 @@ export async function transcodeSplit(args: TranscodeSplitArgs): Promise<Transcod
             createRegionBlurResolver(output.blurRegions ?? [], channel, source.startTripSec),
         );
         const renderOpts = { fill: output.letterboxFill, blurHelper, regionBlurHelper };
+        const slotAnalysis =
+            !__PORTABLE__ && analysis
+                ? channels.map((channel, slotIdx) =>
+                      slotSegments[slotIdx]!.map((segment) => analysisForSegment(analysis, channel, segment)),
+                  )
+                : null;
 
         const resolveOverlayFrame =
             anyOverlay && output.overlays
@@ -704,6 +715,17 @@ export async function transcodeSplit(args: TranscodeSplitArgs): Promise<Transcod
                             crop: output.crops?.[channel] ?? null,
                             flip: output.flips?.[channel],
                             regionBlurs: output.blurRegions?.length ? regionBlurResolvers[slotIdx]!(shownSec) : null,
+                            overlay:
+                                !__PORTABLE__ && analysis
+                                    ? analysisOverlayAt(
+                                          analysis,
+                                          slotAnalysis?.[slotIdx]?.[rt.currentSegmentIdx] ?? null,
+                                          shownSec,
+                                          widthPx,
+                                          heightPx,
+                                          true,
+                                      )
+                                    : null,
                         };
                     });
                     drawCameraComposition(ctx, span.tiles, cameras, span.backdrop, widthPx, heightPx, renderOpts);

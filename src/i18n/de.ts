@@ -240,6 +240,8 @@ export const deDict = {
     "readout.clock.hint": "Ist die Zeitzone der Kamera falsch, kannst du die Uhrzeit unter {path} korrigieren.",
     "readout.coords.copy": "Zum Kopieren klicken",
     "readout.copied": "Kopiert",
+    "export.opt.analysis": "Videoanalyse im Clip zeigen",
+    "export.opt.analysis.note": "Übernimmt die Kategorien und Farben, die du im Player gewählt hast.",
     "readout.note.aria": "Über diese Werte",
     "followingDistance.label": "Abstand nach vorn",
     "followingDistance.value": "ca. {distance}",

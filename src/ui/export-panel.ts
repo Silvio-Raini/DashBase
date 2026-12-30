@@ -59,6 +59,12 @@ import {
     subscribeExportProbes,
 } from "./export-flow.js";
 import type { ExportDoneSummary } from "./export-flow.js";
+import {
+    initExportAnalysis,
+    isAnalysisExportChosen,
+    setAnalysisExportChosen,
+    tripHasAnalysis,
+} from "./export-analysis.js";
 import { nativeFsaAvailable } from "./in-memory-file.js";
 import {
     channelDisplayLabel,
@@ -192,6 +198,7 @@ export function initExportPanel(opts: { onCompositionApply: () => void }): void 
     if (dom.chromiumBrowsersModal) wireBackdropDismiss(dom.chromiumBrowsersModal, closeChromiumModal);
 
     subscribeExportState(syncExportPanel);
+    if (!__PORTABLE__) initExportAnalysis();
     // Blur zones: rows + armed-button label track region edits; export-state
     // changes (arm/disarm notifies it) are covered by syncExportPanel below.
     subscribeBlurRegions(syncBlurGroup);
@@ -323,6 +330,7 @@ function syncExportPanel(): void {
         // The watermark plea follows the opt-out checkbox, which the preview's
         // own state changes can never flip - but the tick keeps them paired.
         syncWatermarkOpt();
+        if (!__PORTABLE__) syncAnalysisOpt();
     } else if (exportPanelState.outputKind === "gpx") {
         syncGpxSummary();
     }
@@ -496,6 +504,7 @@ function renderOptionsSection(): void {
 
     videoOnly.appendChild(renderOutputGroup());
     videoOnly.appendChild(renderQualityGroup());
+    if (!__PORTABLE__) videoOnly.appendChild(renderAnalysisOpt());
     videoOnly.appendChild(renderSpeedGroup());
     videoOnly.appendChild(renderCropGroup());
     videoOnly.appendChild(
@@ -2521,6 +2530,40 @@ function renderToggleGroup(): HTMLElement {
     wrap.appendChild(plea);
     syncWatermarkOpt();
     return wrap;
+}
+
+let analysisOptEl: HTMLElement | null = null;
+
+/** Offered only for a trip whose recordings carry a video analysis. */
+function renderAnalysisOpt(): HTMLElement {
+    const wrap = document.createElement("fieldset");
+    wrap.className = "export-panel__group";
+    wrap.hidden = true;
+    const legend = document.createElement("legend");
+    legend.textContent = t("videoAnalysis.toggle");
+    wrap.appendChild(legend);
+    wrap.appendChild(
+        renderCheckbox("export-panel-analysis", t("export.opt.analysis"), false, (v) => {
+            setAnalysisExportChosen(activeTrip(), v);
+        }),
+    );
+    const note = document.createElement("div");
+    note.id = "export-panel-analysis-note";
+    note.className = "export-panel__note";
+    note.textContent = t("export.opt.analysis.note");
+    wrap.querySelector("input")?.setAttribute("aria-describedby", note.id);
+    wrap.appendChild(note);
+    analysisOptEl = wrap;
+    return wrap;
+}
+
+function syncAnalysisOpt(): void {
+    if (!analysisOptEl) return;
+    const trip = activeTrip();
+    const isAvailable = tripHasAnalysis(trip);
+    analysisOptEl.hidden = !isAvailable;
+    const cb = analysisOptEl.querySelector("input");
+    if (cb) cb.checked = isAvailable && isAnalysisExportChosen(trip);
 }
 
 // The "why the mark is there" note and its checkbox are reconciled per state tick.

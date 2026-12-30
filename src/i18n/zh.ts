@@ -241,6 +241,8 @@ export const zhDict = {
     "readout.clock.hint": "如果摄像机的时区有误，可以在“{path}”中校正时间。",
     "readout.coords.copy": "点击复制",
     "readout.copied": "已复制",
+    "export.opt.analysis": "在片段中显示视频分析",
+    "export.opt.analysis.note": "使用你在播放器中选择的类别和颜色。",
     "readout.note.aria": "关于这些数值",
     "followingDistance.label": "前车距离",
     "followingDistance.value": "约 {distance}",

@@ -251,6 +251,8 @@ export const koDict = {
     "readout.clock.hint": "카메라의 시간대가 잘못 설정되어 있다면 {path}에서 시간을 보정할 수 있어요.",
     "readout.coords.copy": "클릭해서 복사",
     "readout.copied": "복사했어요",
+    "export.opt.analysis": "클립에 영상 분석 표시",
+    "export.opt.analysis.note": "플레이어에서 고른 카테고리와 색상을 사용해요.",
     "readout.note.aria": "이 값에 대해",
     "followingDistance.label": "앞차와의 거리",
     "followingDistance.value": "약 {distance}",

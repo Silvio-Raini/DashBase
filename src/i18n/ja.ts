@@ -252,6 +252,8 @@ export const jaDict = {
     "readout.clock.hint": "カメラのタイムゾーンが誤っている場合は、{path}で時刻を補正できます。",
     "readout.coords.copy": "クリックでコピー",
     "readout.copied": "コピーしました",
+    "export.opt.analysis": "クリップに動画解析を表示",
+    "export.opt.analysis.note": "プレーヤーで選んだカテゴリーと色を使います。",
     "readout.note.aria": "この数値について",
     "followingDistance.label": "車間距離",
     "followingDistance.value": "約{distance}",

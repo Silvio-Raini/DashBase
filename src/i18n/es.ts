@@ -242,6 +242,8 @@ export const esDict = {
     "readout.clock.hint": "Si la zona horaria de la cámara es incorrecta, ajusta la hora en {path}.",
     "readout.coords.copy": "Haz clic para copiar",
     "readout.copied": "Copiado",
+    "export.opt.analysis": "Mostrar el análisis de vídeo en el clip",
+    "export.opt.analysis.note": "Usa las categorías y los colores que elegiste en el reproductor.",
     "readout.note.aria": "Sobre estos valores",
     "followingDistance.label": "Distancia delante",
     "followingDistance.value": "aprox. {distance}",

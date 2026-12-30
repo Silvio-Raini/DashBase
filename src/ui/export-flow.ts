@@ -78,6 +78,7 @@ import { channelPlayers, dom } from "./dom.js";
 import { showSaveFilePicker, withFilePicker } from "./file-picker.js";
 import { exportPanelState, OVERLAY_STATE_ACCESSORS, type Quality } from "./export-state.js";
 import { activeBlurRegions } from "./blur-regions-state.js";
+import { captureAnalysisBurnIn, isAnalysisInExport } from "./export-analysis.js";
 import {
     anyDetectEnabled,
     canObtainDetectRegions,
@@ -239,6 +240,7 @@ function streamCopyEligibleConfig(): boolean {
         exportPanelState.letterboxFill === "black" &&
         exportPanelState.speedFactor === 1 &&
         !anyOverlayEnabled() &&
+        (__PORTABLE__ || !isAnalysisInExport(activeTrip(), visibleChannels())) &&
         !anyBlurRegionInExport()
     );
 }
@@ -1014,6 +1016,9 @@ async function runExportFlowInner(hooks: ExportFlowHooks): Promise<void> {
     const withAudio = exportPanelState.withAudio;
     const watermarkAnchor = watermarkAnchorForExport();
     const overlays = buildOverlayPipelineArgs(trip);
+    const analysis = __PORTABLE__
+        ? null
+        : captureAnalysisBurnIn(trip, channelOrder, startTripSec, endTripSec, overlayLocaleScript(getCurrentLang()));
     const mapConfig = overlays?.map
         ? { ...exportPanelState.overlayMap, marker: { ...markerForMapTheme(exportPanelState.overlayMap) } }
         : null;
@@ -1047,6 +1052,7 @@ async function runExportFlowInner(hooks: ExportFlowHooks): Promise<void> {
         letterboxFill === "black" &&
         speedFactor === 1 &&
         overlays === null &&
+        analysis === null &&
         !anyRegionOnChannels(manualBlurRegions, channelOrder);
 
     pausePlayback();
@@ -1529,6 +1535,7 @@ async function runExportFlowInner(hooks: ExportFlowHooks): Promise<void> {
                             letterboxFill,
                             overlays,
                             blurRegions: effectiveBlurRegions,
+                            analysis,
                         },
                         writable,
                         signal: activeExportController.signal,
@@ -1562,6 +1569,7 @@ async function runExportFlowInner(hooks: ExportFlowHooks): Promise<void> {
                             letterboxFill,
                             overlays,
                             blurRegions: effectiveBlurRegions,
+                            analysis,
                         },
                         writable,
                         signal: activeExportController.signal,

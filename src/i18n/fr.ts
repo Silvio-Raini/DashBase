@@ -242,6 +242,8 @@ export const frDict = {
     "readout.clock.hint": "Si le fuseau horaire de la caméra est incorrect, ajuste l’heure dans {path}.",
     "readout.coords.copy": "Clique pour copier",
     "readout.copied": "Copié",
+    "export.opt.analysis": "Afficher l'analyse vidéo dans l'extrait",
+    "export.opt.analysis.note": "Reprend les catégories et les couleurs choisies dans le lecteur.",
     "readout.note.aria": "À propos de ces valeurs",
     "followingDistance.label": "Distance devant",
     "followingDistance.value": "env. {distance}",

@@ -243,6 +243,8 @@ export const enDict = {
     "readout.clock.hint": "If the camera time zone is wrong, adjust the time in {path}.",
     "readout.coords.copy": "Click to copy",
     "readout.copied": "Copied",
+    "export.opt.analysis": "Show video analysis in the clip",
+    "export.opt.analysis.note": "Uses the categories and colors you chose in the player.",
     "readout.note.aria": "About these values",
     "followingDistance.label": "Distance ahead",
     "followingDistance.value": "about {distance}",

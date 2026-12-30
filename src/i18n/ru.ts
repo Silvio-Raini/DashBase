@@ -247,6 +247,8 @@ export const ruDict = {
     "readout.clock.hint": "Если регистратор ошибся с часовым поясом, поправь время в разделе «{path}».",
     "readout.coords.copy": "Нажми, чтобы скопировать",
     "readout.copied": "Скопировано",
+    "export.opt.analysis": "Показывать анализ видео во фрагменте",
+    "export.opt.analysis.note": "Используются категории и цвета, выбранные в плеере.",
     "readout.note.aria": "Об этих значениях",
     "followingDistance.label": "Дистанция",
     "followingDistance.value": "около {distance}",

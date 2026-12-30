@@ -242,6 +242,8 @@ export const plDict = {
     "readout.clock.hint": "Jeśli kamera używa niewłaściwej strefy czasowej, skoryguj godzinę w {path}.",
     "readout.coords.copy": "Kliknij, aby skopiować",
     "readout.copied": "Skopiowano",
+    "export.opt.analysis": "Pokaż analizę wideo we fragmencie",
+    "export.opt.analysis.note": "Używa kategorii i kolorów wybranych w odtwarzaczu.",
     "readout.note.aria": "O tych wartościach",
     "followingDistance.label": "Odstęp z przodu",
     "followingDistance.value": "ok. {distance}",

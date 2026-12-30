@@ -82,6 +82,7 @@ import {
 } from "./pipeline-common.js";
 import { drawMapPlaceholder } from "./map-overlay.js";
 import { createReusingMapSnapshotter } from "./map-snapshot-camera.js";
+import { type AnalysisSegment, analysisForSegment, analysisOverlayAt } from "./analysis-overlay.js";
 import { drawTelemetryOverlays } from "./telemetry-overlays.js";
 import { decodeSelectedFrames, placeSegmentFrame, planSparseTimelapseSegment } from "./timelapse-decode.js";
 
@@ -109,6 +110,8 @@ export async function transcode(args: TranscodeArgs): Promise<TranscodeResult> {
     // loads Inter + JetBrains Mono in the subset the overlay locale needs (Latin,
     // plus Cyrillic for ru). The watermark loads its own face separately.
     if (anyOverlay) await ensureOverlayFontsReady(overlays?.localeScript ?? "latin");
+    const analysis = __PORTABLE__ ? null : (output.analysis ?? null);
+    if (analysis) await ensureOverlayFontsReady(analysis.localeScript);
     if (output.watermarkAnchor) await ensureWatermarkFontReady();
 
     // Main-channel segments covering the full range.
@@ -172,7 +175,8 @@ export async function transcode(args: TranscodeArgs): Promise<TranscodeResult> {
         !output.crop &&
         !output.watermarkAnchor &&
         !anyOverlay &&
-        !output.blurRegions?.length;
+        !output.blurRegions?.length &&
+        !analysis;
     const encoderDiagnostics = createVideoEncodingDiagnostics();
 
     // Audio plan: passthrough (stream-copy AAC/MP3 packets, no encoder), encode
@@ -362,6 +366,7 @@ export async function transcode(args: TranscodeArgs): Promise<TranscodeResult> {
             // gap-collapsing videoAccumOutSec form (same rationale as the GPS
             // overlays' frameContentSec, see the comment in the decode loop).
             contentSec: number;
+            analysisSegment: AnalysisSegment | null;
             // Telemetry position for this frame, or null when there is no overlay.
             framePos: FramePos | null;
             // In-flight map snapshot issued at decode time, or null (no map / disabled).
@@ -395,7 +400,21 @@ export async function transcode(args: TranscodeArgs): Promise<TranscodeResult> {
                 const regionBlurs = output.blurRegions?.length ? resolveRegionBlurs(p.contentSec) : null;
                 // Composition. drawMain does keep-aspect-fit internally: output.crop=null
                 // fits the whole frame; a crop rect fits that region.
-                drawMain(ctx, p.sample, output.crop, widthPx, heightPx, renderOpts, regionBlurs, output.flip);
+                const analysisOverlay =
+                    !__PORTABLE__ && analysis
+                        ? analysisOverlayAt(analysis, p.analysisSegment, p.contentSec, widthPx, heightPx)
+                        : null;
+                drawMain(
+                    ctx,
+                    p.sample,
+                    output.crop,
+                    widthPx,
+                    heightPx,
+                    renderOpts,
+                    regionBlurs,
+                    output.flip,
+                    analysisOverlay,
+                );
                 if (p.framePos && overlays) {
                     drawTelemetryOverlays(ctx, widthPx, heightPx, overlays, p.framePos);
                     // No fix -> no snapshot was issued; hold the slot with the
@@ -444,6 +463,8 @@ export async function transcode(args: TranscodeArgs): Promise<TranscodeResult> {
                 throwIfCancelled(signal);
                 const seg = mainSegments[segIdx]!;
                 const segDur = seg.endInFile - seg.startInFile;
+                const analysisSegment =
+                    !__PORTABLE__ && analysis ? analysisForSegment(analysis, source.channel, seg) : null;
 
                 // Decode-ahead buffer (depth 1). Declared at segment scope so the
                 // finally below can close a leftover frame on an error/abort that
@@ -667,6 +688,7 @@ export async function transcode(args: TranscodeArgs): Promise<TranscodeResult> {
                                     outTs,
                                     duration: frameDuration,
                                     contentSec: frameContentSec,
+                                    analysisSegment,
                                     framePos,
                                     snapPromise,
                                 };
