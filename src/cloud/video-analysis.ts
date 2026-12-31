@@ -18,6 +18,7 @@ const log = createLogger("video-analysis");
  */
 const ANALYSIS_COLORS = {
     scene: "--analysis-vehicles",
+    markings: "--analysis-stop-lines",
     vehicles: "--analysis-vehicles",
     distance: "--analysis-vehicles",
 } as const;

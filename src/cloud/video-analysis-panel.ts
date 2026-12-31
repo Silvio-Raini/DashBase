@@ -17,6 +17,7 @@ import {
 import { el, ICONS, lucide } from "./elements.js";
 import { isAnalysisShown, subscribeAnalysis } from "./video-analysis.js";
 import { maneuverRows } from "./video-analysis-maneuver-options.js";
+import { markingRows } from "./video-analysis-marking-options.js";
 import {
     analysisPaint,
     analysisSettings,
@@ -293,8 +294,11 @@ function fill(panel: HTMLElement, options: AnalysisOptions): Array<() => void> {
     }
 
     if (!options.contents && !contents.categories.has("vehicles")) addDistance();
-    if (options.contents)
-        nodes.push(...maneuverRows(contents.maneuvers ?? new Set(), { checkRow, colorInput, markEmpty }));
+    if (options.contents) {
+        const rows = { checkRow, colorInput, markEmpty };
+        nodes.push(...maneuverRows(contents.maneuvers ?? new Set(), rows));
+        nodes.push(...markingRows(contents.markings ?? new Set(), rows));
+    }
 
     const reset = el("button", "view-menu-row analysis-panel__reset");
     reset.type = "button";

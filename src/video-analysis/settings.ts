@@ -1,6 +1,14 @@
 // Which parts of the video analysis are drawn, and in which colors.
 
 import {
+    defaultMarkingSettings,
+    MARKING_COLOR_KEYS,
+    MARKING_TOGGLES,
+    type MarkingColorKey,
+    type MarkingSettings,
+    visibleMarkings,
+} from "./marking-settings.js";
+import {
     type AnalysisCategory,
     type AnalysisFrame,
     LANE_DIRECTIONS,
@@ -47,7 +55,8 @@ export type AnalysisColorKey =
     | "solidLines"
     | "solidLineWarning"
     | "turnSignals"
-    | "laneChanges";
+    | "laneChanges"
+    | MarkingColorKey;
 
 export const ANALYSIS_COLOR_KEYS: readonly AnalysisColorKey[] = [
     "pedestrians",
@@ -60,12 +69,13 @@ export const ANALYSIS_COLOR_KEYS: readonly AnalysisColorKey[] = [
     "solidLineWarning",
     "turnSignals",
     "laneChanges",
+    ...MARKING_COLOR_KEYS,
 ];
 
 /** Resolved CSS colors. */
 export type AnalysisColors = Record<AnalysisColorKey, string>;
 
-export interface AnalysisSettings extends Record<CategoryToggle | ManeuverToggle, boolean> {
+export interface AnalysisSettings extends Record<CategoryToggle | ManeuverToggle, boolean>, MarkingSettings {
     /** The distance line to the vehicle ahead, independent of the vehicle filters. */
     showDistance: boolean;
     vehicleTypes: Record<VehicleType, boolean>;
@@ -85,6 +95,7 @@ export function defaultAnalysisSettings(): AnalysisSettings {
         showSolidLineAlerts: true,
         showTurnSignals: true,
         showLaneChangePaths: true,
+        ...defaultMarkingSettings(),
         vehicleTypes: Object.fromEntries(VEHICLE_TYPES.map((type) => [type, true])) as Record<VehicleType, boolean>,
         colors: {},
     };
@@ -101,6 +112,7 @@ export function readAnalysisSettings(value: unknown): AnalysisSettings {
     for (const toggle of [
         ...Object.values(CATEGORY_TOGGLES),
         ...Object.values(MANEUVER_TOGGLES),
+        ...Object.values(MARKING_TOGGLES),
         "showDistance",
     ] as const) {
         const isOn = saved[toggle];
@@ -142,6 +154,7 @@ export function visibleFrame(frame: AnalysisFrame, settings: AnalysisSettings): 
         ...(settings.showLanes && frame.drivableArea ? { drivableArea: frame.drivableArea } : {}),
         ...(solidLines.length > 0 ? { solidLines } : {}),
         ...(turnSignals.length > 0 ? { turnSignals } : {}),
+        ...visibleMarkings(frame, settings),
     };
 }
 

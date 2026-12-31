@@ -92,6 +92,55 @@ describe("checkAnalysis", () => {
         expect(checkAnalysis({ ...base, frames: stored }, "asset")).toEqual(result);
     });
 
+    it("keeps stop, yield and construction lines through storage", () => {
+        const stopLines = [
+            {
+                id: "st1",
+                points: [
+                    [420, 860],
+                    [1380, 860],
+                ],
+                status: "violation",
+                confidence: 0.93,
+            },
+        ];
+        const yieldLines = [
+            {
+                id: "yl1",
+                type: "shark_teeth",
+                points: [
+                    [510, 790],
+                    [1290, 790],
+                ],
+                status: "warning",
+                confidence: 0.87,
+            },
+        ];
+        const constructionLines = [
+            {
+                id: "cl1",
+                points: [
+                    [680, 1000],
+                    [820, 740],
+                    [930, 560],
+                ],
+                hasConflictWithLegacyMarking: true,
+                conflictZone: [
+                    [660, 1000],
+                    [800, 740],
+                    [950, 560],
+                ],
+                confidence: 0.9,
+            },
+        ];
+        const result = check({ stopLines, yieldLines, constructionLines });
+        if (!result.isValid) throw new Error(result.path);
+        const stored = compactFrames(result.analysis.frames);
+        expect(stored).toEqual([{ t: 1, stopLines, yieldLines, constructionLines }]);
+        expect(pathOf({ stopLines: [{ ...stopLines[0], status: "bad" }] })).toBe("frames[0].stopLines[0].status");
+        expect(pathOf({ yieldLines: [{ ...yieldLines[0], type: "solid" }] })).toBe("frames[0].yieldLines[0].type");
+    });
+
     it("tolerates what detectors commonly produce", () => {
         const result = check({
             vehicles: [{ ...car, id: 7, type: "tram", box: [-10, 20, 30, 40], extra: true }],

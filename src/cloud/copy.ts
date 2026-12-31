@@ -280,7 +280,14 @@ export type CloudKey =
     | "analysisLaneChanges"
     | "analysisSignalLeft"
     | "analysisSignalRight"
-    | "analysisSignalHazard";
+    | "analysisSignalHazard"
+    | "analysisStopLines"
+    | "analysisYieldLines"
+    | "analysisYieldLineViolation"
+    | "analysisConstructionLines"
+    | "analysisStopLineTag"
+    | "analysisYieldLineTag"
+    | "analysisConstructionLineTag";
 
 const en: Record<CloudKey, string> = {
     product: "DashBase",
@@ -578,6 +585,13 @@ const en: Record<CloudKey, string> = {
     analysisSignalLeft: "LEFT",
     analysisSignalRight: "RIGHT",
     analysisSignalHazard: "HAZARD",
+    analysisStopLines: "Stop lines",
+    analysisYieldLines: "Yield lines",
+    analysisYieldLineViolation: "Yield line violation",
+    analysisConstructionLines: "Roadworks lines",
+    analysisStopLineTag: "STOP",
+    analysisYieldLineTag: "YIELD",
+    analysisConstructionLineTag: "ROADWORKS",
 };
 
 const de: Record<CloudKey, string> = {
@@ -878,6 +892,13 @@ const de: Record<CloudKey, string> = {
     analysisSignalLeft: "LINKS",
     analysisSignalRight: "RECHTS",
     analysisSignalHazard: "WARN",
+    analysisStopLines: "Haltelinien",
+    analysisYieldLines: "Wartelinien",
+    analysisYieldLineViolation: "Verstoß an der Wartelinie",
+    analysisConstructionLines: "Baustellenlinien",
+    analysisStopLineTag: "HALT",
+    analysisYieldLineTag: "WARTELINIE",
+    analysisConstructionLineTag: "BAUSTELLE",
 };
 
 export function cloudLang(): "de" | "en" {

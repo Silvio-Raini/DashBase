@@ -82,6 +82,11 @@ export function analysisPaint(): AnalysisPaint {
             right: ct("analysisSignalRight"),
             hazard: ct("analysisSignalHazard"),
         },
+        markingLabels: {
+            stopLines: ct("analysisStopLineTag"),
+            yieldLines: ct("analysisYieldLineTag"),
+            constructionLines: ct("analysisConstructionLineTag"),
+        },
         percentLabel: new Intl.NumberFormat(getDateLocale(), { style: "percent" })
             .formatToParts(0.5)
             .map((part) => (part.type === "integer" ? "{percent}" : part.value))

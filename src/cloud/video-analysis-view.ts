@@ -12,6 +12,8 @@ import {
     ANALYSIS_CATEGORIES,
     type AnalysisCategory,
     type AnalysisFrame,
+    MARKING_KINDS,
+    type MarkingKind,
     type VehicleType,
     type VideoAnalysis,
 } from "../video-analysis/types.js";
@@ -37,13 +39,15 @@ export interface AnalysisContents {
     categories: Set<AnalysisCategory>;
     vehicleTypes: Set<VehicleType>;
     maneuvers?: Set<ManeuverKind>;
+    markings?: Set<MarkingKind>;
 }
 
 /** What occurs anywhere in these analyses. */
 export function contentsOf(analyses: readonly VideoAnalysis[]): AnalysisContents {
     const maneuvers = new Set<ManeuverKind>();
     const everything = defaultAnalysisSettings();
-    const contents: AnalysisContents = { categories: new Set(), vehicleTypes: new Set(), maneuvers };
+    const markings = new Set<MarkingKind>();
+    const contents: AnalysisContents = { categories: new Set(), vehicleTypes: new Set(), maneuvers, markings };
     for (const { frames } of analyses) {
         for (const frame of frames) {
             for (const category of ANALYSIS_CATEGORIES) {
@@ -51,6 +55,7 @@ export function contentsOf(analyses: readonly VideoAnalysis[]): AnalysisContents
             }
             if (frame.drivableArea) contents.categories.add("lanes");
             for (const vehicle of frame.vehicles) contents.vehicleTypes.add(vehicle.type);
+            for (const kind of MARKING_KINDS) if ((frame[kind]?.length ?? 0) > 0) markings.add(kind);
             if (!frame.solidLines && !frame.turnSignals) continue;
             const found = shownManeuvers(frame, everything);
             for (const kind of MANEUVER_KINDS) if (found[kind] > 0) maneuvers.add(kind);
@@ -66,6 +71,15 @@ export function describeFrame(frame: AnalysisFrame, settings?: AnalysisSettings)
         const shown = shownManeuvers(frame, settings);
         for (const kind of MANEUVER_KINDS) counts.push([kind, shown[kind]]);
     }
+    return summary(counts);
+}
+
+/** Drawn road markings with their counts, such as `stopLines:1`. */
+export function describeMarkings(frame: AnalysisFrame): string {
+    return summary(MARKING_KINDS.map((kind) => [kind, frame[kind]?.length ?? 0]));
+}
+
+function summary(counts: [string, number][]): string {
     return counts
         .filter(([, count]) => count > 0)
         .map(([name, count]) => `${name}:${count}`)

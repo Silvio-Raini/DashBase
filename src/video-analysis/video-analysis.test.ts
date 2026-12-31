@@ -141,6 +141,12 @@ describe("analysis settings", () => {
         expect(read.vehicleTypes.van).toBe(false);
         expect(read.colors).toEqual({ pedestrians: "#abcdef" });
         expect(readAnalysisSettings(null)).toEqual(defaultAnalysisSettings());
+        expect(readAnalysisSettings({ showStopLines: false }).showStopLines).toBe(false);
+        expect(readAnalysisSettings({ showYieldLines: false, showConstructionLines: false })).toMatchObject({
+            showYieldLines: false,
+            showConstructionLines: false,
+            showStopLines: true,
+        });
     });
 });
 
@@ -160,6 +166,38 @@ describe("reading an analysis", () => {
         };
         const source = analysis([{ ...FULL, drivableArea: marking.points, roadMarkings: [marking] }]);
         expect(readVideoAnalysis(JSON.parse(JSON.stringify(source)))).toEqual(source);
+    });
+
+    it("keeps stop, yield and construction lines and drops broken ones", () => {
+        const stop = {
+            id: "st1",
+            points: [
+                [10, 40],
+                [80, 40],
+            ],
+            status: "crossed",
+            confidence: 0.8,
+        };
+        const read = readVideoAnalysis({
+            width: 100,
+            height: 50,
+            frames: [
+                {
+                    t: 1,
+                    stopLines: [stop, { id: "bad", points: [[1, 1]] }],
+                    yieldLines: [{ id: "yl1", points: stop.points, confidence: 0.7 }],
+                    constructionLines: [
+                        { id: "cl1", points: stop.points, confidence: 0.6, hasConflictWithLegacyMarking: true },
+                    ],
+                },
+            ],
+        })!;
+        expect(read.frames[0]!.stopLines).toEqual([stop]);
+        expect(read.frames[0]!.yieldLines).toEqual([
+            { id: "yl1", points: stop.points, confidence: 0.7, type: "dashed", status: "clear" },
+        ]);
+        expect(read.frames[0]!.constructionLines?.[0]).toMatchObject({ id: "cl1", hasConflictWithLegacyMarking: true });
+        expect(hasAnalysisContent(read)).toBe(true);
     });
 
     it("drops malformed entries and rejects other responses", () => {
