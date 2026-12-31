@@ -294,9 +294,7 @@ function joinYields(lines: readonly CrossLine[], width: number): CrossLine[] {
     for (const line of sorted) {
         const prev = out.find(
             (other) =>
-                Math.abs(other.y0 - line.y0) <= 6 &&
-                line.x0 - other.x1 < width * 0.16 &&
-                line.x0 >= other.x0 - 4,
+                Math.abs(other.y0 - line.y0) <= 6 && line.x0 - other.x1 < width * 0.16 && line.x0 >= other.x0 - 4,
         );
         if (!prev) {
             out.push({ ...line });

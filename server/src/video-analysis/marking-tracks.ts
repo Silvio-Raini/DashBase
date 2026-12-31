@@ -253,7 +253,9 @@ function trafficBeyond(
         const bottom = box[1] + box[3];
         return bottom < y && y - bottom < scale.height * 0.28;
     };
-    return frame.vehicles.some((vehicle) => ahead(vehicle.box)) || frame.pedestrians.some((person) => ahead(person.box));
+    return (
+        frame.vehicles.some((vehicle) => ahead(vehicle.box)) || frame.pedestrians.some((person) => ahead(person.box))
+    );
 }
 
 function laneIdOf(

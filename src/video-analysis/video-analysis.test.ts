@@ -170,6 +170,28 @@ describe("analysis settings", () => {
             showStopLines: true,
         });
     });
+
+    it("draws no marking of a kind whose toggle is off", () => {
+        const stop = {
+            id: "st1",
+            points: [
+                [10, 40],
+                [80, 40],
+            ] as const,
+            status: "clear" as const,
+            confidence: 0.8,
+        };
+        const scene = frame(1, {
+            stopLines: [stop],
+            yieldLines: [{ id: "yl1", type: "dashed", points: stop.points, status: "clear", confidence: 0.7 }],
+            lanes: FULL.lanes,
+        });
+        const settings = defaultAnalysisSettings();
+        expect(visibleFrame(scene, { ...settings, showStopLines: false }).stopLines).toBeUndefined();
+        expect(visibleFrame(scene, { ...settings, showStopLines: false }).yieldLines).toHaveLength(1);
+        expect(visibleFrame(scene, { ...settings, showYieldLines: false }).yieldLines).toBeUndefined();
+        expect(visibleFrame(scene, { ...settings, showStopLines: false }).lanes).toEqual(FULL.lanes);
+    });
 });
 
 describe("reading an analysis", () => {
