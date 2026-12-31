@@ -68,6 +68,8 @@ export type AnalysisColors = Record<AnalysisColorKey, string>;
 export interface AnalysisSettings extends Record<CategoryToggle | ManeuverToggle, boolean> {
     /** The distance line to the vehicle ahead, independent of the vehicle filters. */
     showDistance: boolean;
+    /** The wide road surface, independent of the lane lines and the fill of the own lane. */
+    showDrivableArea: boolean;
     vehicleTypes: Record<VehicleType, boolean>;
     /** Colors the user chose instead of the defaults. */
     colors: Partial<AnalysisColors>;
@@ -81,6 +83,7 @@ export function defaultAnalysisSettings(): AnalysisSettings {
         showTrafficSigns: true,
         showTrafficLights: true,
         showLanes: true,
+        showDrivableArea: true,
         showDistance: true,
         showSolidLineAlerts: true,
         showTurnSignals: true,
@@ -102,6 +105,7 @@ export function readAnalysisSettings(value: unknown): AnalysisSettings {
         ...Object.values(CATEGORY_TOGGLES),
         ...Object.values(MANEUVER_TOGGLES),
         "showDistance",
+        "showDrivableArea",
     ] as const) {
         const isOn = saved[toggle];
         if (typeof isOn === "boolean") settings[toggle] = isOn;
@@ -139,7 +143,7 @@ export function visibleFrame(frame: AnalysisFrame, settings: AnalysisSettings): 
         trafficSigns: settings.showTrafficSigns ? frame.trafficSigns : [],
         trafficLights: settings.showTrafficLights ? frame.trafficLights : [],
         lanes: settings.showLanes ? frame.lanes : [],
-        ...(settings.showLanes && frame.drivableArea ? { drivableArea: frame.drivableArea } : {}),
+        ...(settings.showDrivableArea && frame.drivableArea ? { drivableArea: frame.drivableArea } : {}),
         ...(solidLines.length > 0 ? { solidLines } : {}),
         ...(turnSignals.length > 0 ? { turnSignals } : {}),
     };

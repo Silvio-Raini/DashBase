@@ -274,6 +274,7 @@ export type CloudKey =
     | "clearTrimBody"
     | "revokeSessionTitle"
     | "revokeSessionBody"
+    | "analysisDrivableArea"
     | "analysisSolidLines"
     | "analysisSolidLineWarning"
     | "analysisTurnSignals"
@@ -571,6 +572,7 @@ const en: Record<CloudKey, string> = {
         "The saved cut will be removed. The whole recording will show everywhere again, including on shared links.",
     revokeSessionTitle: "Revoke session?",
     revokeSessionBody: "This device will be signed out. To sign in there again, you need your password or a passkey.",
+    analysisDrivableArea: "Drivable area",
     analysisSolidLines: "No overtaking",
     analysisSolidLineWarning: "No overtaking warning",
     analysisTurnSignals: "Turn signals",
@@ -871,6 +873,7 @@ const de: Record<CloudKey, string> = {
     revokeSessionTitle: "Sitzung widerrufen?",
     revokeSessionBody:
         "Dieses Gerät wird abgemeldet. Um dich dort wieder anzumelden, brauchst du dein Passwort oder einen Passkey.",
+    analysisDrivableArea: "Fahrbahnfläche",
     analysisSolidLines: "Überholverbot",
     analysisSolidLineWarning: "Warnung am Überholverbot",
     analysisTurnSignals: "Blinker",
