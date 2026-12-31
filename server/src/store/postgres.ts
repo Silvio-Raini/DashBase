@@ -1389,33 +1389,38 @@ class PostgresStore implements Store {
     async putFollowingDistance(
         userId: string,
         assetId: string,
-        { segments, vehicles }: VehicleAnalysis,
+        { segments, vehicles, facing }: VehicleAnalysis,
         version: number,
         at: string,
     ) {
+        const camera = facing === "rear" ? "rear" : "front";
         await this.sql`
-            INSERT INTO following_distances (asset_id, user_id, version, segments, vehicles, updated_at)
-            SELECT a.id, a.user_id, ${version}::smallint, ${this.sql.json(asJson(segments))}::jsonb,
+            INSERT INTO following_distances (asset_id, user_id, version, facing, segments, vehicles, updated_at)
+            SELECT a.id, a.user_id, ${version}::smallint, ${camera}::text, ${this.sql.json(asJson(segments))}::jsonb,
                 ${this.sql.json(asJson(vehicles))}::jsonb, ${at}::timestamptz
             FROM media_assets a WHERE a.id = ${assetId} AND a.user_id = ${userId} AND a.deleted_at IS NULL
-            ON CONFLICT (asset_id) DO UPDATE SET version = EXCLUDED.version, segments = EXCLUDED.segments,
-                vehicles = EXCLUDED.vehicles, updated_at = EXCLUDED.updated_at`;
+            ON CONFLICT (asset_id) DO UPDATE SET version = EXCLUDED.version, facing = EXCLUDED.facing,
+                segments = EXCLUDED.segments, vehicles = EXCLUDED.vehicles, updated_at = EXCLUDED.updated_at`;
     }
 
     async followingDistance(userId: string, assetId: string) {
-        const rows = await this.sql<{ segments: unknown; vehicles: unknown }[]>`
-            SELECT d.segments, d.vehicles FROM following_distances d
+        const rows = await this.sql<{ segments: unknown; vehicles: unknown; facing: string }[]>`
+            SELECT d.segments, d.vehicles, d.facing FROM following_distances d
             JOIN media_assets a ON a.id = d.asset_id
             WHERE d.user_id = ${userId} AND d.asset_id = ${assetId} AND a.deleted_at IS NULL`;
-        return { segments: readSegments(rows[0]?.segments), vehicles: readVehicles(rows[0]?.vehicles) };
+        const facing = rows[0]?.facing === "rear" ? ("rear" as const) : ("front" as const);
+        return { segments: readSegments(rows[0]?.segments), vehicles: readVehicles(rows[0]?.vehicles), facing };
     }
 
-    async listVideosNeedingDistance(version: number) {
+    async listVideosNeedingDistance(frontVersion: number, rearVersion = frontVersion) {
         const rows = await this.sql<Record<string, unknown>[]>`
             SELECT ${this.sql.unsafe(ASSET)} FROM media_assets a
             WHERE a.deleted_at IS NULL AND a.status = 'ready' AND a.content_type LIKE 'video/%'
               AND a.kind = 'original'
-              AND NOT EXISTS (SELECT 1 FROM following_distances d WHERE d.asset_id = a.id AND d.version >= ${version})
+              AND NOT EXISTS (
+                SELECT 1 FROM following_distances d
+                WHERE d.asset_id = a.id
+                  AND d.version >= CASE WHEN d.facing = 'rear' THEN ${rearVersion} ELSE ${frontVersion} END)
             ORDER BY a.created_at`;
         return rows.map(assetOf);
     }

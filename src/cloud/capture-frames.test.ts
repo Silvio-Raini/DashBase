@@ -69,7 +69,15 @@ describe("groupCaptures", () => {
         expect(filenameFacts("2025_0314_110000_004212PI.MP4")).toEqual({
             startMs: Date.parse("2025-03-14T11:00:00.000Z"),
             channel: "interior",
+            confident: true,
+            parking: true,
         });
-        expect(filenameFacts("clip.mp4")).toEqual({ startMs: null, channel: null });
+        expect(filenameFacts("2025_0314_101500_004202R.MP4")).toEqual({
+            startMs: Date.parse("2025-03-14T10:15:00.000Z"),
+            channel: "rear",
+            confident: true,
+            parking: false,
+        });
+        expect(filenameFacts("clip.mp4")).toEqual({ startMs: null, channel: null, confident: false, parking: false });
     });
 });

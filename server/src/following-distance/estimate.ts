@@ -1,9 +1,9 @@
 import { iouOf } from "../plates/geometry.js";
 import {
-    CAMERA_TO_BUMPER_M,
     CAR_WIDTH_M,
-    FOCAL_PER_WIDTH,
-    HEADING_SHARE,
+    type DistanceFacing,
+    type DistanceProfile,
+    distanceProfile,
     HEAVY_WIDTH_M,
     MOTORCYCLE_WIDTH_M,
 } from "./calibration.js";
@@ -37,6 +37,8 @@ export interface VehicleTrack {
 export interface VehicleAnalysis {
     segments: DistanceSegment[];
     vehicles: VehicleTrack[];
+    /** Camera the estimate was made for. Older stored rows count as front. */
+    facing?: DistanceFacing;
 }
 
 export type VehicleKind = "car" | "motorcycle" | "bus" | "truck";
@@ -70,22 +72,16 @@ export interface VehicleView {
 const MIN_FRAME_ASPECT = 1.7;
 const MAX_FRAME_ASPECT = 1.85;
 
-/** Height to width of a vehicle seen from straight behind. Wider boxes show its side. */
-const MIN_CAR_SHAPE = 0.58;
 /** The detector calls many SUVs and pickups trucks; only tall ones are heavy vehicles. */
 const MAX_CAR_SHAPE = 0.98;
 const MAX_HEAVY_SHAPE = 1.7;
-/**
- * Share of the frame width, around the heading, in which vehicles are
- * measured. Farther out the lens distorts them and they show their side.
- */
-const MEASURED_SHARE = 0.6;
 /** Flatter boxes, and boxes across the whole measured part, are the bonnet or the dashboard. */
 const MIN_SHAPE = 0.5;
-const MAX_REGION_SHARE = 0.85;
 /** Outlines also take in vehicles seen from the side; only flatter or wider boxes pass for the bonnet. */
 const MIN_OUTLINE_SHAPE = 0.3;
 const MAX_OUTLINE_SHARE = 0.7;
+/** A close rear vehicle may fill most of the frame; only a box across the picture is the own body. */
+const MAX_REAR_OUTLINE_SHARE = 0.95;
 
 /** Share of the plate-derived width in the width of a vehicle with a known class. */
 const PLATE_WEIGHT = 0.5;
@@ -159,8 +155,9 @@ export function estimateFollowingDistance(
     frames: readonly VehicleFrame[],
     view: VehicleView,
     plates: readonly PlatePath[] = [],
+    facing: DistanceFacing = "front",
 ): DistanceSegment[] {
-    return analyzeVehicles(frames, view, plates).segments;
+    return analyzeVehicles(frames, view, plates, facing).segments;
 }
 
 /** The following distance together with the paths of all recognized vehicles. */
@@ -168,18 +165,25 @@ export function analyzeVehicles(
     frames: readonly VehicleFrame[],
     view: VehicleView,
     plates: readonly PlatePath[] = [],
+    facing: DistanceFacing = "front",
 ): VehicleAnalysis {
-    if (!isMeasurableFrame(view.width, view.height)) return { segments: [], vehicles: [] };
-    return { segments: measureFrames(frames, view, plates), vehicles: outlineFrames(frames, view) };
+    if (!isMeasurableFrame(view.width, view.height)) return { segments: [], vehicles: [], facing };
+    const profile = distanceProfile(facing);
+    return {
+        segments: measureFrames(frames, view, plates, profile),
+        vehicles: outlineFrames(frames, view, profile),
+        facing,
+    };
 }
 
 function measureFrames(
     frames: readonly VehicleFrame[],
     view: VehicleView,
     plates: readonly PlatePath[],
+    profile: DistanceProfile,
 ): DistanceSegment[] {
-    const measured = measuredView(view);
-    const tracks = trackVehicles(frames, (box) => measuredBox(box, measured.region), matchCost);
+    const measured = measuredView(view, profile);
+    const tracks = trackVehicles(frames, (box) => measuredBox(box, measured.region, profile), matchCost);
     const boxesAt: Rect[][] = frames.map(() => []);
     for (const track of tracks) for (const { index, box } of track) boxesAt[index]!.push(box);
     const byFrame: Point[][] = frames.map(() => []);
@@ -190,17 +194,22 @@ function measureFrames(
         if (plates.length > 0 && !isFaint) {
             for (const { index, t, box } of track) scale.add(plates, t, box, boxesAt[index]!);
         }
-        const size = fusedSize(sizeOf(track), scale.widthM());
-        for (const point of measureTrack(track, id, measured, size, isFaint)) byFrame[point.index]!.push(point);
+        const size = fusedSize(sizeOf(track, profile), scale.widthM());
+        for (const point of measureTrack(track, id, measured, size, isFaint, profile))
+            byFrame[point.index]!.push(point);
     });
-    return segmentsOf(byFrame, view);
+    return segmentsOf(byFrame, view, profile);
 }
 
-function outlineFrames(frames: readonly VehicleFrame[], view: VehicleView): VehicleTrack[] {
+function outlineFrames(frames: readonly VehicleFrame[], view: VehicleView, profile: DistanceProfile): VehicleTrack[] {
+    const headingX = view.width * profile.headingShare;
     const tracks = trackVehicles(
         frames,
-        (box) => (isOutlinable(box, view) ? box : null),
-        (a, b) => matchCost(a, b) ?? passingCost(a, b, view.width * HEADING_SHARE),
+        (box) => (isOutlinable(box, view, profile) ? box : null),
+        (a, b) =>
+            matchCost(a, b) ??
+            passingCost(a, b, headingX) ??
+            (profile.allowReceding ? recedingCost(a, b, headingX) : null),
     );
     return tracks
         .filter((track) => {
@@ -211,32 +220,33 @@ function outlineFrames(frames: readonly VehicleFrame[], view: VehicleView): Vehi
 }
 
 /** Whether a box lies inside the part of the frame in which vehicles are measured. */
-export function isInMeasuredPart(box: Rect, view: VehicleView): boolean {
-    const { region } = measuredView(view);
+export function isInMeasuredPart(box: Rect, view: VehicleView, facing: DistanceFacing = "front"): boolean {
+    const { region } = measuredView(view, distanceProfile(facing));
     return box.x > region.x && box.x + box.w < region.x + region.w;
 }
 
 /** Narrows the scanned region to the part around the heading. */
-function measuredView(view: VehicleView): VehicleView {
+function measuredView(view: VehicleView, profile: DistanceProfile): VehicleView {
     const { region } = view;
-    const half = (view.width * MEASURED_SHARE) / 2;
-    const left = Math.max(region.x, view.width * HEADING_SHARE - half);
-    const right = Math.min(region.x + region.w, view.width * HEADING_SHARE + half);
+    const half = (view.width * profile.measuredShare) / 2;
+    const left = Math.max(region.x, view.width * profile.headingShare - half);
+    const right = Math.min(region.x + region.w, view.width * profile.headingShare + half);
     return { ...view, region: { ...region, x: left, w: right - left } };
 }
 
 /** The part of a box inside the measured region, so vehicles at the sides never affect the estimate. */
-function measuredBox(box: VehicleBox, region: Rect): VehicleBox | null {
+function measuredBox(box: VehicleBox, region: Rect, profile: DistanceProfile): VehicleBox | null {
     if (!isValid(box)) return null;
     const left = Math.max(box.x, region.x);
     const right = Math.min(box.x + box.w, region.x + region.w);
     if (right <= left) return null;
     const inside = { ...box, x: left, w: right - left };
-    return isVehicle(inside, region) ? inside : null;
+    return isVehicle(inside, region, profile) ? inside : null;
 }
 
-function isOutlinable(box: VehicleBox, view: VehicleView): boolean {
-    return isValid(box) && box.h / box.w >= MIN_OUTLINE_SHAPE && box.w <= view.width * MAX_OUTLINE_SHARE;
+function isOutlinable(box: VehicleBox, view: VehicleView, profile: DistanceProfile): boolean {
+    const maxShare = profile.facing === "rear" ? MAX_REAR_OUTLINE_SHARE : MAX_OUTLINE_SHARE;
+    return isValid(box) && box.h / box.w >= MIN_OUTLINE_SHAPE && box.w <= view.width * maxShare;
 }
 
 function share(value: number, whole: number): number {
@@ -260,8 +270,8 @@ function isValid(box: VehicleBox): boolean {
     return [box.x, box.y, box.w, box.h, box.score].every(Number.isFinite) && box.w > 0 && box.h > 0;
 }
 
-function isVehicle(box: VehicleBox, region: Rect): boolean {
-    return box.h / box.w >= MIN_SHAPE && box.w <= region.w * MAX_REGION_SHARE;
+function isVehicle(box: VehicleBox, region: Rect, profile: DistanceProfile): boolean {
+    return box.h / box.w >= MIN_SHAPE && box.w <= region.w * profile.maxRegionShare;
 }
 
 function trackVehicles(
@@ -317,6 +327,17 @@ function passingCost(a: Rect, b: Rect, headingX: number): number | null {
     return 1 + outward / size + growth;
 }
 
+/** Behind the car, overtaken traffic shrinks and drifts toward the middle. */
+function recedingCost(a: Rect, b: Rect, headingX: number): number | null {
+    const shrink = Math.log(a.h / b.h);
+    const inward = Math.abs(a.x + a.w / 2 - headingX) - Math.abs(b.x + b.w / 2 - headingX);
+    const size = Math.max(a.w, b.w);
+    const isSameSide = (a.x + a.w / 2 - headingX) * (b.x + b.w / 2 - headingX) > 0;
+    if (!isSameSide || shrink < 0 || shrink > 0.8 || inward < 0 || inward > 2 * size) return null;
+    if (Math.abs(a.y + a.h - b.y - b.h) > size) return null;
+    return 1 + inward / size + shrink;
+}
+
 interface VehicleSize {
     widthM: number;
     isKnown: boolean;
@@ -340,17 +361,17 @@ function kindOf(track: readonly Sighting[]): VehicleKind {
 }
 
 /** One size for the whole track, so a flickering class does not move the estimate. */
-function sizeOf(track: readonly Sighting[]): VehicleSize {
+function sizeOf(track: readonly Sighting[], profile: DistanceProfile): VehicleSize {
     const kind = kindOf(track);
     const shape = median(track.map(({ box }) => box.h / box.w));
     if (kind === "motorcycle") return { widthM: MOTORCYCLE_WIDTH_M, isKnown: false, plateRange: null };
-    const isRearView = shape >= MIN_CAR_SHAPE && shape <= MAX_HEAVY_SHAPE;
+    const isRearView = shape >= profile.minCarShape && shape <= MAX_HEAVY_SHAPE;
     if (kind !== "car" && shape > MAX_CAR_SHAPE) {
         return { widthM: HEAVY_WIDTH_M, isKnown: isRearView, plateRange: isRearView ? HEAVY_RANGE_M : null };
     }
     // The detector has no class for vans. A tall "car" or a low bus has no
     // class width of its own, so only its plate can size it.
-    if (kind !== "bus" && shape >= MIN_CAR_SHAPE && shape <= MAX_CAR_SHAPE) {
+    if (kind !== "bus" && shape >= profile.minCarShape && shape <= MAX_CAR_SHAPE) {
         return { widthM: CAR_WIDTH_M, isKnown: true, plateRange: CAR_RANGE_M };
     }
     return { widthM: CAR_WIDTH_M, isKnown: false, plateRange: isRearView ? ANY_RANGE_M : null };
@@ -362,13 +383,16 @@ function measureTrack(
     view: VehicleView,
     size: VehicleSize,
     isFaint: boolean,
+    profile: DistanceProfile,
 ): Point[] {
     const isSure = size.isKnown && !isFaint;
-    const focalPx = FOCAL_PER_WIDTH * view.width;
+    const focalPx = profile.focalPerWidth * view.width;
     const times = track.map((sighting) => sighting.t);
     const ranges = track.map(({ box }) => (focalPx * size.widthM) / box.w);
     // The offset in meters does not depend on the focal length.
-    const offsets = track.map(({ box }) => ((box.x + box.w / 2 - view.width * HEADING_SHARE) / box.w) * size.widthM);
+    const offsets = track.map(
+        ({ box }) => ((box.x + box.w / 2 - view.width * profile.headingShare) / box.w) * size.widthM,
+    );
     const edge = view.region.w * EDGE_SHARE;
     const first = times[0]!;
     const last = times[times.length - 1]!;
@@ -386,7 +410,7 @@ function measureTrack(
         const range = fitLine(span, ranges.slice(from, to + 1));
         const offset = fitLine(span, offsets.slice(from, to + 1));
         const rangeM = range.at(t);
-        const meters = rangeM - CAMERA_TO_BUMPER_M;
+        const meters = rangeM - profile.cameraToBumperM;
         const isCut = box.x <= view.region.x + edge || box.x + box.w >= view.region.x + view.region.w - edge;
         const isReliable =
             isSure &&
@@ -431,7 +455,7 @@ function fitLine(times: readonly number[], values: readonly number[]): Line {
     return { at, slope, spread };
 }
 
-function segmentsOf(byFrame: readonly Point[][], view: VehicleView): DistanceSegment[] {
+function segmentsOf(byFrame: readonly Point[][], view: VehicleView, profile: DistanceProfile): DistanceSegment[] {
     const segments: DistanceSegment[] = [];
     const lastIndex = new Map<number, number>();
     for (const points of byFrame) for (const point of points) lastIndex.set(point.track, point.index);
@@ -454,7 +478,7 @@ function segmentsOf(byFrame: readonly Point[][], view: VehicleView): DistanceSeg
         previous = lead.track;
         current.push({
             t: lead.t,
-            meters: Math.round((lead.rangeM - CAMERA_TO_BUMPER_M) * 10) / 10,
+            meters: Math.round((lead.rangeM - profile.cameraToBumperM) * 10) / 10,
             x: share(lead.box.x + lead.box.w / 2, view.width),
             y: share(lead.box.y + lead.box.h, view.height),
         });

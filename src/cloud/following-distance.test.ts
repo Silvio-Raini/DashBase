@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
     distanceAt,
     distanceLabelAt,
+    readDistanceFacing,
     readDistanceSegments,
     readVehicleTracks,
     roundedDistance,
@@ -41,6 +42,15 @@ describe("roundedDistance", () => {
         expect(roundedDistance(12.4, null)).toBe(12);
         expect(roundedDistance(12.6, 12)).toBe(12);
         expect(roundedDistance(12.8, 12)).toBe(13);
+    });
+});
+
+describe("readDistanceFacing", () => {
+    it("reads the rear camera and treats a missing field as front", () => {
+        expect(readDistanceFacing({ facing: "rear" })).toBe("rear");
+        expect(readDistanceFacing({ facing: "front" })).toBe("front");
+        expect(readDistanceFacing({})).toBe("front");
+        expect(readDistanceFacing(null)).toBe("front");
     });
 });
 

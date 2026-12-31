@@ -83,9 +83,25 @@ const noAnalysis: VideoAnalyzer["analyze"] = async ({ width, height }) => ({ fps
 function oneCar(width = 640, height = 360): Omit<VideoAnalysis, "videoId"> {
     const frame = emptyFrame(0.5);
     frame.vehicles.push({ id: "v1", box: [10, 20, 100, 80], confidence: 0.9, type: "van" });
-    frame.lanes.push({ id: "l1", direction: "same", style: "dashed", points: [[100, 300], [300, 200]] });
+    frame.lanes.push({
+        id: "l1",
+        direction: "same",
+        style: "dashed",
+        points: [
+            [100, 300],
+            [300, 200],
+        ],
+    });
     frame.roadMarkings = [
-        { id: "m1", kind: "stop_line", points: [[100, 300], [500, 300]], attributes: { status: "clear" } },
+        {
+            id: "m1",
+            kind: "stop_line",
+            points: [
+                [100, 300],
+                [500, 300],
+            ],
+            attributes: { status: "clear" },
+        },
     ];
     return { fps: 30, width, height, frames: [frame] };
 }
@@ -439,7 +455,10 @@ describe("processing before review", () => {
         expect(scans).toBe(3);
         expect(await h.pending()).toMatchObject([{ id, status: "ready", failedSteps: ["distance"] }]);
         expect(await h.deps.store.listPlateReadings(h.owner, id)).toHaveLength(1);
-        expect(await (await h.call("GET", `/api/assets/${id}/following-distance`)).json()).toEqual({ segments: [], vehicles: [] });
+        expect(await (await h.call("GET", `/api/assets/${id}/following-distance`)).json()).toEqual({
+            segments: [],
+            vehicles: [],
+        });
     });
 
     it("holds a recording until its video analysis is stored", async () => {
@@ -548,17 +567,39 @@ describe("processing before review", () => {
         expect((await h.deps.store.followingDistance(h.owner, id)).segments).toHaveLength(1);
     });
 
-    it("measures only the front camera of a capture", async () => {
+    it("measures the front camera and a confident rear camera of a capture", async () => {
         const h = await harness(undefined, async () => carAhead());
         const rear = await h.upload(REAR, await clip(1));
         const front = await h.upload(FRONT, await clip(2));
+        const cabin = await h.upload("2026_0601_120000_I.MP4", await clip(3));
         await h.drain();
-        const views = await h.processing([front, rear]);
+        const views = await h.processing([front, rear, cabin]);
         expect(states(views.find((view) => view.id === front)).distance).toBe("done");
-        expect(states(views.find((view) => view.id === rear)).distance).toBe("skipped");
+        expect(states(views.find((view) => view.id === rear)).distance).toBe("done");
+        expect(states(views.find((view) => view.id === cabin)).distance).toBe("skipped");
         expect((await h.deps.store.followingDistance(h.owner, front)).segments).toHaveLength(1);
-        expect((await h.deps.store.followingDistance(h.owner, rear)).segments).toEqual([]);
-        expect((await h.deps.store.followingDistance(randomUUID(), front)).segments, "other accounts see nothing").toEqual([]);
+        expect((await h.deps.store.followingDistance(h.owner, rear)).facing).toBe("rear");
+        expect((await h.deps.store.followingDistance(h.owner, cabin)).segments).toEqual([]);
+        expect(
+            (await h.deps.store.followingDistance(randomUUID(), front)).segments,
+            "other accounts see nothing",
+        ).toEqual([]);
+        const rearBody = (await (await h.call("GET", `/api/assets/${rear}/following-distance`)).json()) as {
+            facing?: string;
+            segments: unknown[];
+        };
+        expect(rearBody.facing).toBe("rear");
+        expect(rearBody.segments).toHaveLength(1);
+    });
+
+    it("skips parking recordings and guessed rear channels", async () => {
+        const h = await harness(undefined, async () => carAhead());
+        const parked = await h.upload("2026_0601_120000_PR.MP4", await clip(1));
+        const guessed = await h.upload("REC_20240601_120000_B.mp4", await clip(2));
+        await h.drain();
+        const views = await h.processing([parked, guessed]);
+        expect(states(views.find((view) => view.id === parked)).distance).toBe("skipped");
+        expect(states(views.find((view) => view.id === guessed)).distance).toBe("skipped");
     });
 
     it("retries GPS and releases the recording when it keeps failing", async () => {
@@ -589,7 +630,7 @@ describe("processing before review", () => {
         const plates = (await (await h.call("GET", "/api/plates")).json()) as { plates: unknown[] };
         expect(plates.plates, "plates of held recordings stay hidden").toEqual([]);
 
-        await runDueJobs(h.deps, 3);
+        await runDueJobs(h.deps, 5);
         expect([await h.status(front), await h.status(rear)]).toEqual(["ready", "ready"]);
         expect(await h.status(other)).toBe("processing");
         expect((await h.pending()).map((asset) => asset.id)).toEqual([front]);
@@ -731,7 +772,7 @@ describe("recordings from before tracked steps", () => {
         expect((await h.processing()).map((view) => view.id)).toEqual([rear]);
 
         // The new upload's plate read goes before the backfill of older recordings.
-        await runDueJobs(h.deps, 4);
+        await runDueJobs(h.deps, 6);
         expect(await h.status(rear)).toBe("ready");
         await h.drain();
         expect(await h.deps.store.getAssetById(approved.id)).toMatchObject({
@@ -741,7 +782,7 @@ describe("recordings from before tracked steps", () => {
         expect((await h.pending())[0]?.failedSteps).toEqual([]);
     });
 
-    it("backfills the following distance of ready front cameras once", async () => {
+    it("backfills the following distance of ready front and rear cameras once", async () => {
         let scans = 0;
         const h = await harness(undefined, async () => {
             scans += 1;
@@ -756,18 +797,24 @@ describe("recordings from before tracked steps", () => {
         await backfillDistance(h.deps);
         await backfillDistance(h.deps);
         await h.drain();
-        expect(scans).toBe(1);
+        expect(scans).toBe(2);
         expect((await h.deps.store.followingDistance(h.owner, front.id)).segments).toHaveLength(1);
-        expect((await h.deps.store.followingDistance(h.owner, rear.id)).segments).toEqual([]);
+        expect((await h.deps.store.followingDistance(h.owner, rear.id)).facing).toBe("rear");
         expect(await h.deps.store.getAssetById(front.id)).toMatchObject({ status: "ready", reviewStatus: "approved" });
 
         await backfillDistance(h.deps);
         await h.drain();
-        expect(scans).toBe(1);
-        await h.deps.store.putFollowingDistance(h.owner, front.id, { segments: [], vehicles: [] }, DISTANCE_VERSION - 1, at);
+        expect(scans).toBe(2);
+        await h.deps.store.putFollowingDistance(
+            h.owner,
+            front.id,
+            { segments: [], vehicles: [] },
+            DISTANCE_VERSION - 1,
+            at,
+        );
         await backfillDistance(h.deps);
         await h.drain();
-        expect(scans, "an outdated estimate is measured again").toBe(2);
+        expect(scans, "an outdated estimate is measured again").toBe(3);
     });
 
     it("backfills the video analysis of front and rear cameras once", async () => {

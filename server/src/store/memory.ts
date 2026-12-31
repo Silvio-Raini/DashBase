@@ -701,15 +701,20 @@ export function createMemoryStore(): Store {
             const stored = visibleAsset(userId, assetId) ? distances.get(assetId) : undefined;
             return stored ? structuredClone(stored.analysis) : { segments: [], vehicles: [] };
         },
-        async listVideosNeedingDistance(version) {
-            return assets.filter(
-                (row) =>
-                    !row.deletedAt &&
-                    row.status === "ready" &&
-                    row.contentType.startsWith("video/") &&
-                    row.kind === "original" &&
-                    (distances.get(row.id)?.version ?? 0) < version,
-            );
+        async listVideosNeedingDistance(frontVersion, rearVersion = frontVersion) {
+            return assets.filter((row) => {
+                if (
+                    row.deletedAt ||
+                    row.status !== "ready" ||
+                    !row.contentType.startsWith("video/") ||
+                    row.kind !== "original"
+                ) {
+                    return false;
+                }
+                const stored = distances.get(row.id);
+                const needed = stored?.analysis.facing === "rear" ? rearVersion : frontVersion;
+                return (stored?.version ?? 0) < needed;
+            });
         },
         async putVideoAnalysis(userId, assetId, stored) {
             if (!visibleAsset(userId, assetId)) return false;

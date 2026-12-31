@@ -201,9 +201,9 @@ test("the distance estimate is listed as a processing step", async ({ page }) =>
     await page.goto("/en/pending");
     await waitForView(page);
     const tray = page.locator("#dashbase-upload-tray");
-    await expect(tray.locator('[data-step="distance"]')).toHaveText("Distance aheadIn progress…");
+    await expect(tray.locator('[data-step="distance"]')).toHaveText("DistanceIn progress…");
     server.assets = [recording({ status: "ready", steps: withDistance("failed") })];
-    await expect(page.locator(".dashbase-pending-warning")).toHaveText("Failed: Distance ahead");
+    await expect(page.locator(".dashbase-pending-warning")).toHaveText("Failed: Distance");
 });
 
 for (const { locale, done, viewport } of [
