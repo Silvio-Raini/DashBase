@@ -8,7 +8,7 @@ import { createApp } from "./app.js";
 import type { Deps } from "./deps.js";
 import { DEV_COOKIE_SECRET, type Env } from "./env.js";
 import { type VehicleScan, type VehicleScanner, vehicleView } from "./following-distance/detect.js";
-import { backfillDistance, DISTANCE_VERSION } from "./following-distance/job.js";
+import { backfillDistance, DISTANCE_VERSION, distanceFacing, enqueueDistance } from "./following-distance/job.js";
 import { resetRateLimits } from "./http.js";
 import { backfillPlates, runDueJobs } from "./jobs.js";
 import type { AutomaticPlateReading, PlateReader } from "./plates/types.js";
@@ -592,7 +592,7 @@ describe("processing before review", () => {
         expect(rearBody.segments).toHaveLength(1);
     });
 
-    it("skips parking recordings and guessed rear channels", async () => {
+    it("skips rear parking recordings and guessed rear channels", async () => {
         const h = await harness(undefined, async () => carAhead());
         const parked = await h.upload("2026_0601_120000_PR.MP4", await clip(1));
         const guessed = await h.upload("REC_20240601_120000_B.mp4", await clip(2));
@@ -815,6 +815,70 @@ describe("recordings from before tracked steps", () => {
         await backfillDistance(h.deps);
         await h.drain();
         expect(scans, "an outdated estimate is measured again").toBe(3);
+    });
+
+    async function measurable(h: Harness, filename: string, tag: number, channel: string | null = null) {
+        const { id } = await stored(h, filename, "ready", tag);
+        await h.deps.store.updateAsset(id, { width: 1920, height: 1080, durationSec: 60, channel }, h.deps.now().toISOString());
+        return (await h.deps.store.getAssetById(id))!;
+    }
+
+    it("keeps recordings with another stored channel out of the front estimate", async () => {
+        let scans = 0;
+        const h = await harness(undefined, async () => {
+            scans += 1;
+            return carAhead();
+        });
+        // Grouping puts a channel it does not know in the front slot, so only the stored channel rules it out.
+        const others = ["rear", "interior", "side", "cabin"];
+        for (const [i, channel] of others.entries()) {
+            const asset = await measurable(h, `2026_0601_1${i}0000.MP4`, i, channel);
+            expect(await distanceFacing(h.deps, asset), channel).toBeNull();
+            expect(await enqueueDistance(h.deps, asset), channel).toBe(false);
+        }
+        await backfillDistance(h.deps);
+        await h.drain();
+        expect(scans).toBe(0);
+
+        const unnamed = await measurable(h, "2026_0601_150000.MP4", 10);
+        const front = await measurable(h, "2026_0601_160000.MP4", 11, "front");
+        expect(await distanceFacing(h.deps, unnamed)).toBe("front");
+        expect(await distanceFacing(h.deps, front)).toBe("front");
+        expect(await distanceFacing(h.deps, await measurable(h, "2026_0601_170000_R.mp4", 12))).toBe("rear");
+        await backfillDistance(h.deps);
+        await h.drain();
+        expect(scans).toBe(3);
+    });
+
+    it("skips parking recordings of the rear camera only", async () => {
+        let scans = 0;
+        const h = await harness(undefined, async () => {
+            scans += 1;
+            return carAhead();
+        });
+        const front = await measurable(h, "2026_0601_120000_PF.MP4", 1);
+        const rear = await measurable(h, "2026_0601_120000_PR.MP4", 2);
+        expect(await distanceFacing(h.deps, front)).toBe("front");
+        expect(await distanceFacing(h.deps, rear)).toBeNull();
+        await backfillDistance(h.deps);
+        await h.drain();
+        expect(scans).toBe(1);
+
+        // An estimate stored before the facing was kept has none.
+        const { segments, vehicles } = await h.deps.store.followingDistance(h.owner, front.id);
+        await h.deps.store.putFollowingDistance(
+            h.owner,
+            front.id,
+            { segments, vehicles },
+            DISTANCE_VERSION,
+            h.deps.now().toISOString(),
+        );
+        const body = (await (await h.call("GET", `/api/assets/${front.id}/following-distance`)).json()) as {
+            facing?: string;
+            segments: unknown[];
+        };
+        expect(body.facing).toBe("front");
+        expect(body.segments).toHaveLength(1);
     });
 
     it("backfills the video analysis of front and rear cameras once", async () => {

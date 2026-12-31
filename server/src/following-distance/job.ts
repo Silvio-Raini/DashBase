@@ -1,5 +1,5 @@
 import { captureFrames } from "../capture-frames.js";
-import { captureGroups, isGroupedOriginal } from "../capture-groups.js";
+import { captureGroups, channelOf, isGroupedOriginal } from "../capture-groups.js";
 import type { Deps } from "../deps.js";
 import { canRunFollowUp, queuedJob } from "../processing-state.js";
 import { baseName } from "../recorded-at.js";
@@ -18,27 +18,27 @@ const DISTANCE_ATTEMPTS = 3;
 
 /**
  * Only an original shows the road at the assumed scale. Exports may be
- * cropped, combined or sped up. Parking clips named as such are skipped.
+ * cropped, combined or sped up.
  */
 function isMeasurableOriginal(asset: AssetRow): boolean {
     if (!isGroupedOriginal(asset) || !asset.width || !asset.height) return false;
-    if (!isMeasurableFrame(asset.width, asset.height)) return false;
-    return !captureFrames.filenameFacts(baseName(asset.filename)).parking;
+    return isMeasurableFrame(asset.width, asset.height);
 }
 
 /**
- * Front keeps the existing rule: a missing or guessed front channel still
- * counts, and of a capture only the camera in the front slot is measured.
- * Rear needs a filename that names the rear mount with confidence. Interior,
- * side and guessed rear letters stay out.
+ * Front takes every recording without a channel or with the front one, also
+ * when only the stored channel names it; of a capture only the camera in the
+ * front slot is measured. Rear needs a filename that names the rear mount with
+ * confidence and does not mark a parking clip. Interior, side and guessed rear
+ * letters stay out.
  */
-export function facingFromFilename(asset: AssetRow): DistanceFacing | "front-candidate" | null {
+function candidateFacing(asset: AssetRow): DistanceFacing | null {
     if (!isMeasurableOriginal(asset)) return null;
+    const channel = channelOf(asset);
+    if (channel == null || channel === "front") return "front";
+    if (channel !== "rear") return null;
     const facts = captureFrames.filenameFacts(baseName(asset.filename));
-    if (facts.channel === "rear" && facts.confident) return "rear";
-    if (facts.channel === "interior" || facts.channel === "side") return null;
-    if (facts.channel === "rear") return null;
-    return "front-candidate";
+    return facts.channel === "rear" && facts.confident && !facts.parking ? "rear" : null;
 }
 
 /** Ids of the recordings that fill the front slot of their capture. */
@@ -50,21 +50,12 @@ function frontSlots(rows: readonly AssetRow[]): Set<string> {
     return front;
 }
 
-async function facingOf(deps: Deps, asset: AssetRow): Promise<DistanceFacing | null> {
-    const named = facingFromFilename(asset);
-    if (named === "rear") return "rear";
-    if (named !== "front-candidate") return null;
+/** The facing to measure a recording with, or null when it is not one to measure. */
+export async function distanceFacing(deps: Deps, asset: AssetRow): Promise<DistanceFacing | null> {
+    const facing = candidateFacing(asset);
+    if (facing !== "front") return facing;
     const others = (await deps.store.listOriginalVideos(asset.userId)).filter((row) => row.id !== asset.id);
     return frontSlots([asset, ...others]).has(asset.id) ? "front" : null;
-}
-
-/** Front cameras in the front slot, and recordings whose filename confidently names the rear camera. */
-export async function canMeasureDistance(deps: Deps, asset: AssetRow): Promise<boolean> {
-    return (await facingOf(deps, asset)) !== null;
-}
-
-export async function distanceFacing(deps: Deps, asset: AssetRow): Promise<DistanceFacing | null> {
-    return facingOf(deps, asset);
 }
 
 function versionOf(facing: DistanceFacing): number {
@@ -77,7 +68,7 @@ async function queue(deps: Deps, asset: AssetRow): Promise<void> {
 
 /** False when the recording is not one to measure. */
 export async function enqueueDistance(deps: Deps, asset: AssetRow): Promise<boolean> {
-    if (!(await canMeasureDistance(deps, asset))) return false;
+    if (!(await distanceFacing(deps, asset))) return false;
     await queue(deps, asset);
     return true;
 }
@@ -85,7 +76,7 @@ export async function enqueueDistance(deps: Deps, asset: AssetRow): Promise<bool
 /** Queues recordings that were ready before the estimate existed or have an outdated one. */
 export async function backfillDistance(deps: Deps): Promise<void> {
     const candidates = (await deps.store.listVideosNeedingDistance(DISTANCE_VERSION, REAR_DISTANCE_VERSION)).filter(
-        isMeasurableOriginal,
+        (asset) => candidateFacing(asset) !== null,
     );
     const byOwner = new Map<string, AssetRow[]>();
     for (const asset of candidates) {
@@ -94,12 +85,9 @@ export async function backfillDistance(deps: Deps): Promise<void> {
         else byOwner.set(asset.userId, [asset]);
     }
     for (const [userId, assets] of byOwner) {
-        const originals = await deps.store.listOriginalVideos(userId);
-        const front = frontSlots(originals);
+        const front = frontSlots(await deps.store.listOriginalVideos(userId));
         for (const asset of assets) {
-            const named = facingFromFilename(asset);
-            if (named === "rear") await queue(deps, asset);
-            else if (named === "front-candidate" && front.has(asset.id)) await queue(deps, asset);
+            if (candidateFacing(asset) === "rear" || front.has(asset.id)) await queue(deps, asset);
         }
     }
 }
@@ -108,7 +96,7 @@ export async function distanceJob(deps: Deps, job: JobRow): Promise<ProcessingSt
     const asset = await deps.store.getAssetById(job.assetId);
     if (!asset || asset.userId !== job.userId || !canRunFollowUp(asset)) return "skipped";
     // Another camera of the capture may have arrived since the job was queued.
-    const facing = await facingOf(deps, asset);
+    const facing = await distanceFacing(deps, asset);
     if (!facing) return "skipped";
     // The lighter copy keeps the original's timing and is large enough for the detector.
     const key = asset.playbackStorageKey ?? asset.storageKey;
