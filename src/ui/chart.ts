@@ -27,7 +27,6 @@ export async function loadChart(): Promise<void> {
 
 import { gMagnitude, hasAccelData } from "../events.js";
 import type { TripEvent } from "../events.js";
-import { detectDrivingDynamics, type DrivingDynamicsSpan } from "../inferred-events.js";
 import {
     drawDrivingDynamicsLanes,
     INFERRED_LANE_RESERVE_PX,
@@ -81,6 +80,13 @@ import {
     type ZoomViewState,
 } from "./strip-zoom.js";
 import { eventColors, themeColors } from "./theme.js";
+import {
+    holdLastPoint,
+    speedEndHold,
+    speedEndHoldAt,
+    type TimelineDynamics,
+    timelineDynamics,
+} from "./timeline-end-hold.js";
 import { isPanelShown, subscribeViewPanels } from "./view-menu.js";
 import { withShortcutHint } from "./shortcut-hint.js";
 
@@ -1839,21 +1845,21 @@ function applyEventSelection(ev: TripEvent, spanSec: number): void {
  *  deferred GPS pass replaces. */
 const drivingDynamicsCache = new WeakMap<
     Trip,
-    { records: Trip["records"]; timeline: Trip["timeline"]; spans: DrivingDynamicsSpan[] }
+    { records: Trip["records"]; timeline: Trip["timeline"]; dynamics: TimelineDynamics }
 >();
 
-function drivingDynamics(trip: Trip): DrivingDynamicsSpan[] {
+function drivingDynamics(trip: Trip): TimelineDynamics {
     const cached = drivingDynamicsCache.get(trip);
-    if (cached && cached.records === trip.records && cached.timeline === trip.timeline) return cached.spans;
-    const spans = detectDrivingDynamics(trip.records, (unixSeconds) => wallToContentSec(trip.timeline, unixSeconds));
-    drivingDynamicsCache.set(trip, { records: trip.records, timeline: trip.timeline, spans });
-    return spans;
+    if (cached && cached.records === trip.records && cached.timeline === trip.timeline) return cached.dynamics;
+    const dynamics = timelineDynamics(trip.records, trip.timeline);
+    drivingDynamicsCache.set(trip, { records: trip.records, timeline: trip.timeline, dynamics });
+    return dynamics;
 }
 
 /** The lanes are on and the active trip has GPS speed to draw them from. */
 function drivingLanesShown(): boolean {
     const trip = activeTrip();
-    return Boolean(trip && isPanelShown("strip") && drivingDynamics(trip).length > 0);
+    return Boolean(trip && isPanelShown("strip") && drivingDynamics(trip).spans.length > 0);
 }
 
 function drivingLaneLabels(): InferredLaneLabels {
@@ -1884,7 +1890,8 @@ function drawInferredLanes(chart: Chart): void {
     const trip = activeTrip();
     const geometry = inferredLaneGeometry(chart);
     if (!trip || !geometry) return;
-    drawDrivingDynamicsLanes(chart.ctx, drivingDynamics(trip), geometry, themeColors(), drivingLaneLabels());
+    const { spans, holdEndSec } = drivingDynamics(trip);
+    drawDrivingDynamicsLanes(chart.ctx, spans, geometry, themeColors(), drivingLaneLabels(), holdEndSec);
 }
 
 /** The inferred event under a click on the chart canvas, if it hit a lane. */
@@ -1893,7 +1900,13 @@ function inferredSegmentAtCanvasPoint(clientX: number, clientY: number): ReturnT
     const geometry = state.chart ? inferredLaneGeometry(state.chart) : null;
     if (!trip || !geometry) return null;
     const rect = dom.chartCanvas.getBoundingClientRect();
-    return inferredSegmentAtLane(trip.inferredSegments, geometry, clientX - rect.left, clientY - rect.top);
+    return inferredSegmentAtLane(
+        trip.inferredSegments,
+        geometry,
+        clientX - rect.left,
+        clientY - rect.top,
+        speedEndHold(trip.records, trip.timeline),
+    );
 }
 
 /** Maps trip-relative seconds to a CSS pixel offset inside the .player-chart
@@ -2179,6 +2192,7 @@ export function rebuildChartFromTrip(trip: Trip): void {
     // track's line passes over the camera's rows without a fix instead of
     // dropping to a gap at every one of them.
     const speedGaps = markReadingGaps(trip.records, isSpeedReading);
+    const speedHold = speedEndHold(trip.records, trip.timeline);
     for (let index = 0; index < trip.records.length; index++) {
         const r = trip.records[index]!;
         // Project the wall-clock record onto the footage axis so pauses collapse
@@ -2186,6 +2200,8 @@ export function rebuildChartFromTrip(trip: Trip): void {
         // left by the preceding pauses).
         const x = wallToContentSec(trip.timeline, r.unixSeconds);
         accelData.push({ x, y: gMagnitude(r) });
+        // Only other sources' rows can follow a held reading; they do not end it.
+        if (speedHold && index > speedHold.index) continue;
         const hasSpeedReading = isSpeedReading(r);
         if (!hasSpeedReading && speedGaps[index] === 0) continue;
         // Speed scaled to the user's unit preference (km/h or mph); the Y-axis
@@ -2197,6 +2213,8 @@ export function rebuildChartFromTrip(trip: Trip): void {
         speedData.push({ x, y: hasSpeedReading ? formatSpeedFromMs(r.speedMs).value : Number.NaN });
         previous = r;
     }
+    if (speedHold) holdLastPoint(speedData, speedHold.endSec);
+    holdLastPoint(accelData, trip.timeline.contentDurationSec);
     state.chart.data.datasets[0]!.data = speedData;
     const speedDataset = state.chart.data.datasets[0]! as ChartDataset<"line", Array<{ x: number; y: number }>>;
     if (estimatedIndices.size) {
@@ -2524,9 +2542,12 @@ function renderHasTrackTooltip(e: MouseEvent, trip: Trip, x: number): void {
     // popup. The popup is built from the event's record (peak for brake, midpoint for
     // turn, start for stop).
     const ev = findVisibleEventNearX(trip, x);
+    const hold = speedEndHoldAt(trip.records, trip.timeline, x);
     let recIdx: number;
     if (ev) {
         recIdx = ev.recordIndex;
+    } else if (hold) {
+        recIdx = hold.index;
     } else {
         // x is a footage-axis position; map it back to wall-clock to find the
         // nearest record (records are indexed by unixSeconds).
@@ -2538,7 +2559,7 @@ function renderHasTrackTooltip(e: MouseEvent, trip: Trip, x: number): void {
 
     // Unified scrub-thumb: when over an inferred-event range, surface
     // the kind chips + intensity in the same popover (no parallel tooltip).
-    const inferred = inferredSegmentsAtRelSec(trip, x);
+    const inferred = inferredSegmentsAtRelSec(trip, x, hold);
     const inferredKey = inferred.length ? inferred.map((s) => `${s.kind}:${s.startRelSec.toFixed(1)}`).join("|") : "";
 
     // Cache key includes inferred-event signature - moving from a clean

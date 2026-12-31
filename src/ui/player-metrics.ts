@@ -7,7 +7,7 @@
 import { getDateLocale, t } from "../i18n/index.js";
 import { formatSpeedReading } from "../gps-telemetry.js";
 import { isValidGpsFix } from "../parser.js";
-import { contentToFrame, contentToWallUtc, displayClockDate, displayTzSec, type Trip } from "../trips.js";
+import { contentToFrame, displayClockDate, displayTzSec, type Trip } from "../trips.js";
 import type { GpsRecord } from "../parser.js";
 import { formatDistanceFromKm, formatSpeedFromMs, getUnits, subscribeUnitsChange, toggleUnits } from "../units-pref.js";
 import { subscribeClockCorrectionChange } from "../clock-correction-pref.js";
@@ -16,7 +16,7 @@ import { dom } from "./dom.js";
 import { formatNumber } from "./format.js";
 import { syncGpsSyncLaunchers } from "./gps-sync-controls.js";
 import { activeCandidate, activeFrame } from "./state.js";
-import { type FixState, resolvePlayerMetrics } from "./player-metrics-data.js";
+import { type FixState, resolveTripPlayerMetrics } from "./player-metrics-data.js";
 
 /** Writes speed into both places it is shown: the readout row on desktop and
  *  the bar's speed-only copy on phones. Only one of them is on screen at a
@@ -177,9 +177,7 @@ export function refreshMetricsFromActiveFrame(tripCurrentSec: number): void {
         annotateClock(false, false);
         return;
     }
-    // tripCurrentSec is footage-axis; map to wall-clock to find the GPS record.
-    const targetUnix = contentToWallUtc(af.trip.timeline, tripCurrentSec);
-    const metrics = resolvePlayerMetrics(af.trip.records, targetUnix);
+    const metrics = resolveTripPlayerMetrics(af.trip, tripCurrentSec);
     refreshMetrics(metrics.record, af.trip.cameraTzSec, metrics.distanceKm, metrics.fix);
     const showsTime = metrics.fix === "ok";
     annotateClock(

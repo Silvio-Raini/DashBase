@@ -123,7 +123,9 @@ export async function verifyRobustGpxSpeed(page: Page): Promise<void> {
         expect(reading.source).toBe("estimated");
         expect(reading.speed).toBeCloseTo(30, 3);
     }
-    expect(telemetry.chart).toHaveLength(12);
+    // Twelve readings plus the last one held to the end of the 3 s clip.
+    expect(telemetry.chart).toHaveLength(13);
+    expect(telemetry.chart[12]).toMatchObject({ x: 3 });
     for (const entry of telemetry.chart) expect(entry).toMatchObject({ y: expect.closeTo(108, 2) });
     expect(telemetry.events).toEqual([]);
 
