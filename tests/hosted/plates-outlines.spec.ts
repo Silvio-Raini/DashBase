@@ -2,7 +2,13 @@ import { statSync } from "node:fs";
 import type { Page } from "@playwright/test";
 import { expect, pausePlayback, presetLocalStorage, test } from "../e2e/_fixtures.js";
 import { ASSET_ID, CLIP, fulfillVideo, mockApi, waitForCloudPlayback } from "./_api.js";
-import { openVideoAnalysisOptions, pointOnPlate, setPlateOutlines, waitForVideo } from "./_plates.js";
+import {
+    enableVideoAnalysis,
+    openVideoAnalysisOptions,
+    pointOnPlate,
+    setPlateOutlines,
+    waitForVideo,
+} from "./_plates.js";
 
 const REAR_ID = "7c9e6679-7425-40de-944b-e07fc1f90ae7";
 const OPTIONS_WRAP = "#player-video-analysis-options-wrap";
@@ -92,7 +98,7 @@ async function expectAligned(page: Page, tile: string, boxes: Box[]): Promise<vo
         .toBeLessThan(2);
 }
 
-test("the toggle outlines every plate on screen and leaves hover working", async ({ page }) => {
+test("the video analysis outlines every plate on screen and leaves hover working", async ({ page }) => {
     await mockPlates(page, [LEFT, RIGHT, LATER]);
     await open(page);
     await seek(page, 0.5);
@@ -101,25 +107,58 @@ test("the toggle outlines every plate on screen and leaves hover working", async
     await expect(page.getByRole("button", { name: "Highlight plates" })).toHaveCount(0);
     await expect(page.locator("#player-video-analysis")).toBeVisible();
     await expect(outlines).toHaveCount(0);
+    const expectHover = async (): Promise<void> => {
+        const point = await pointOnPlate(page, "#player", RIGHT.box);
+        await page.mouse.move(point.x, point.y);
+        await expect(page.locator(".plate-callout:not([hidden])")).toContainText("M XY 987");
+    };
+    await expectHover();
+
+    await page.locator("#player-video-analysis").click();
+    await expectAligned(page, FRONT, [LEFT.box, RIGHT.box]);
+    await expect(outlines.first()).toHaveCSS("outline-color", "rgb(245, 197, 24)");
+    await expectHover();
+
     const panel = await openVideoAnalysisOptions(page);
     const option = panel.getByRole("checkbox", { name: "Highlight plates" });
-    await expect(option).toHaveAttribute("aria-checked", "false");
-
-    await option.click();
     await expect(option).toHaveAttribute("aria-checked", "true");
     await page.keyboard.press("Escape");
     await expect(panel).toBeHidden();
-    await expectAligned(page, FRONT, [LEFT.box, RIGHT.box]);
-    await expect(outlines.first()).toHaveCSS("outline-color", "rgb(245, 197, 24)");
-
-    const point = await pointOnPlate(page, "#player", RIGHT.box);
-    await page.mouse.move(point.x, point.y);
-    await expect(page.locator(".plate-callout:not([hidden])")).toContainText("M XY 987");
 
     await seek(page, 2.5);
     await expectAligned(page, FRONT, [LEFT.box, RIGHT.box, LATER.box]);
 
     await setPlateOutlines(page, false);
+    await expect(outlines).toHaveCount(0);
+    await expectHover();
+});
+
+test("the plate option is kept with the analysis settings of the account", async ({ page }) => {
+    const key = "everydashcam:player:videoAnalysis";
+    // Saved before the plate option existed.
+    let saved: Record<string, string> = { [key]: JSON.stringify({ showLanes: false, showDistance: false }) };
+    await mockPlates(page, [LEFT, RIGHT]);
+    await page.route("**/api/me/settings", (route) => {
+        if (route.request().method() !== "PUT") return route.fulfill({ json: { document: saved } });
+        saved = (route.request().postDataJSON() as { document: Record<string, string> }).document;
+        return route.fulfill({ json: { ok: true } });
+    });
+    const outlines = page.locator(".plate-outline");
+    await open(page);
+    await enableVideoAnalysis(page);
+    await expect(outlines).toHaveCount(2);
+
+    await setPlateOutlines(page, false);
+    await expect(outlines).toHaveCount(0);
+    await expect
+        .poll(() => JSON.parse(saved[key]!))
+        .toMatchObject({ showPlates: false, showLanes: false, showDistance: false });
+
+    // Another device starts without local settings.
+    await page.evaluate((name) => localStorage.removeItem(name), key);
+    await open(page);
+    const panel = await openVideoAnalysisOptions(page);
+    await expect(panel.getByRole("checkbox", { name: "Highlight plates" })).toHaveAttribute("aria-checked", "false");
     await expect(outlines).toHaveCount(0);
 });
 
@@ -136,7 +175,7 @@ test("outline and hover move along the stored box history", async ({ page }) => 
     await mockPlates(page, [moving]);
     await open(page);
     await seek(page, 0.5);
-    await setPlateOutlines(page, true);
+    await enableVideoAnalysis(page);
     await expectAligned(page, FRONT, [{ x: 145, y: 150, w: 160, h: 50 }]);
 
     await seek(page, 2.5);
@@ -160,7 +199,7 @@ test("the outline stays on a fast plate and leaves with it", async ({ page }) =>
     };
     await mockPlates(page, [PASSING, jumping]);
     await open(page);
-    await setPlateOutlines(page, true);
+    await enableVideoAnalysis(page);
     const outlines = page.locator(".plate-outline");
     // The clip runs at 30 frames a second; the outline belongs to the frame shown.
     for (const t of [0.4, 0.7, 0.9]) {
@@ -179,7 +218,7 @@ test("the outline stays on a fast plate and leaves with it", async ({ page }) =>
 test("outlines follow zoom and full screen and stay out of the export preview", async ({ page }) => {
     await mockPlates(page, [LEFT, RIGHT]);
     await open(page);
-    await setPlateOutlines(page, true);
+    await enableVideoAnalysis(page);
     const boxes = [LEFT.box, RIGHT.box];
     await expectAligned(page, FRONT, boxes);
 
@@ -239,7 +278,7 @@ test("each camera outlines its own plates", async ({ page }) => {
     });
     await open(page);
     await waitForVideo(page, "#player-rear");
-    await setPlateOutlines(page, true);
+    await enableVideoAnalysis(page);
     await expectAligned(page, REAR, [RIGHT.box]);
     await expect(page.locator(`${FRONT} .plate-outline`)).toHaveCount(0);
 });
@@ -266,6 +305,7 @@ test.describe("phone", () => {
         await more.tap();
         await expect(menu.getByRole("button", { name: "Kennzeichen hervorheben" })).toHaveCount(0);
         await menu.getByRole("button", { name: "Videoanalyse", exact: true }).tap();
+        await expectAligned(page, FRONT, [LEFT.box, RIGHT.box]);
         await expect(page.locator(OPTIONS_WRAP), "the options fold into the overflow menu on a phone").toHaveAttribute(
             "data-overflow-hidden",
             "true",
@@ -275,7 +315,10 @@ test.describe("phone", () => {
         const option = page.locator("#player-video-analysis-panel").getByRole("checkbox", {
             name: "Kennzeichen hervorheben",
         });
+        await expect(option).toHaveAttribute("aria-checked", "true");
+        await option.tap();
         await expect(option).toHaveAttribute("aria-checked", "false");
+        await expect(page.locator(".plate-outline")).toHaveCount(0);
         await option.tap();
         await expect(option).toHaveAttribute("aria-checked", "true");
         await page.keyboard.press("Escape");
@@ -289,7 +332,7 @@ test.describe("phone", () => {
     test("the outline stays on a fast plate on a phone", async ({ page }) => {
         await mockPlates(page, [PASSING]);
         await open(page, "de");
-        await setPlateOutlines(page, true, "de");
+        await enableVideoAnalysis(page, "de");
         await seek(page, 0.725);
         await expectAligned(page, FRONT, [passingAt(0.7)]);
         await seek(page, 1.2);

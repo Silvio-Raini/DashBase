@@ -5,6 +5,7 @@ import { ASSET_ID, CLIP, fulfillVideo, mockApi, waitForCloudPlayback } from "./_
 import {
     closePlateDialog,
     editPlate,
+    enableVideoAnalysis,
     openPlateDialog,
     pointOnPlate,
     setPlateOutlines,
@@ -140,7 +141,7 @@ test("a right-click opens the menu of the plate under the pointer only while out
     await rightClick(page, BERLIN.box);
     await expect(menu).toHaveCount(0);
 
-    await setPlateOutlines(page, true);
+    await enableVideoAnalysis(page);
     await expect(page.locator(OUTLINE)).toHaveCount(2);
     await rightClick(page, EMPTY);
     await expect(menu).toHaveCount(0);
@@ -169,6 +170,7 @@ test("a right-click opens the menu of the plate under the pointer only while out
     await expectStillPaused(page);
 
     await setPlateOutlines(page, false);
+    await expect(page.locator(OUTLINE)).toHaveCount(0);
     await rightClick(page, BERLIN.box);
     await expect(menu).toHaveCount(0);
 });
@@ -176,7 +178,7 @@ test("a right-click opens the menu of the plate under the pointer only while out
 test("opening the menu pauses playback", async ({ page }) => {
     await mockPlates(page);
     await open(page);
-    await setPlateOutlines(page, true);
+    await enableVideoAnalysis(page);
     await page.locator("#player").evaluate((video: HTMLVideoElement) => {
         video.currentTime = 0;
         video.playbackRate = 0.25;
@@ -190,7 +192,7 @@ test("opening the menu pauses playback", async ({ page }) => {
 test("Edit opens the form of that plate and keeps confidence read-only", async ({ page }) => {
     const state = await mockPlates(page);
     await open(page);
-    await setPlateOutlines(page, true);
+    await enableVideoAnalysis(page);
     await (await openMenu(page, SIGN)).getByRole("menuitem", { name: "Edit" }).click();
     await expect(page.locator(MENU)).toHaveCount(0);
 
@@ -221,7 +223,7 @@ test("Edit opens the form of that plate and keeps confidence read-only", async (
 test("Delete asks first and then removes only that plate", async ({ page }) => {
     const state = await mockPlates(page);
     await open(page, "de");
-    await setPlateOutlines(page, true, "de");
+    await enableVideoAnalysis(page, "de");
     const menu = await openMenu(page, SIGN);
     await expect(menu.getByRole("menuitem")).toHaveText(["Bearbeiten", "Löschen"]);
     await menu.getByRole("menuitem", { name: "Löschen" }).click();
@@ -268,7 +270,7 @@ test("the edit form deletes a plate without an outline after asking", async ({ p
     const hidden: MockReading = { ...SIGN, box: { x: 0, y: 0, w: 0, h: 0 }, corrected: true, restorable: true };
     const state = await mockPlates(page, [BERLIN, hidden]);
     await open(page);
-    await setPlateOutlines(page, true);
+    await enableVideoAnalysis(page);
     await expect(page.locator(OUTLINE)).toHaveCount(1);
 
     const dialog = page.locator("#dashbase-plate-editor");
@@ -339,7 +341,7 @@ test.describe("failed delete", () => {
         const state = await mockPlates(page);
         state.failDelete = true;
         await open(page);
-        await setPlateOutlines(page, true);
+        await enableVideoAnalysis(page);
         await (await openMenu(page, SIGN)).getByRole("menuitem", { name: "Delete" }).click();
         await acceptDelete(page);
         await expect(page.locator("#toast-container")).toContainText("Couldn't delete the license plate. Try again.");
@@ -351,7 +353,7 @@ test.describe("failed delete", () => {
 test("the menu works in full screen and on a zoomed picture", async ({ page }) => {
     await mockPlates(page);
     await open(page);
-    await setPlateOutlines(page, true);
+    await enableVideoAnalysis(page);
     await page.locator("#player-fullscreen").click();
     await expect(page.locator("#player-wrap")).toHaveClass(/player-expanded/);
     const { x, y } = await pointOnPlate(page, "#player", BERLIN.box);
@@ -403,7 +405,7 @@ test("deleting reaches the same plate on another open camera", async ({ page }) 
     });
     await open(page);
     await waitForVideo(page, "#player-rear");
-    await setPlateOutlines(page, true);
+    await enableVideoAnalysis(page);
     const box = await boxOf(page, `.video-tile[data-channel="rear"] ${OUTLINE}`);
     await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2, { button: "right" });
     await page.locator(MENU).getByRole("menuitem", { name: "Delete" }).click();
@@ -423,7 +425,7 @@ test.describe("phone", () => {
     }
 
     async function showOutlines(page: Page): Promise<void> {
-        await setPlateOutlines(page, true, "de");
+        await enableVideoAnalysis(page, "de");
         await expect(page.locator(OUTLINE)).toHaveCount(2);
     }
 

@@ -68,6 +68,8 @@ export type AnalysisColors = Record<AnalysisColorKey, string>;
 export interface AnalysisSettings extends Record<CategoryToggle | ManeuverToggle, boolean> {
     /** The distance line to the vehicle ahead, independent of the vehicle filters. */
     showDistance: boolean;
+    /** Outlines of recognized plates in the player; the export never paints them. */
+    showPlates: boolean;
     /** The wide road surface, independent of the lane lines and the fill of the own lane. */
     showDrivableArea: boolean;
     vehicleTypes: Record<VehicleType, boolean>;
@@ -85,6 +87,7 @@ export function defaultAnalysisSettings(): AnalysisSettings {
         showLanes: true,
         showDrivableArea: true,
         showDistance: true,
+        showPlates: true,
         showSolidLineAlerts: true,
         showTurnSignals: true,
         showLaneChangePaths: true,
@@ -105,6 +108,7 @@ export function readAnalysisSettings(value: unknown): AnalysisSettings {
         ...Object.values(CATEGORY_TOGGLES),
         ...Object.values(MANEUVER_TOGGLES),
         "showDistance",
+        "showPlates",
         "showDrivableArea",
     ] as const) {
         const isOn = saved[toggle];

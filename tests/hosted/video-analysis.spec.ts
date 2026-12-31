@@ -2,7 +2,7 @@ import path from "node:path";
 import type { Page } from "@playwright/test";
 import { expect, pausePlayback, presetLocalStorage, shot, test } from "../e2e/_fixtures.js";
 import { ASSET_ID, CLIP, type MockClipOptions, mockApi, waitForCloudPlayback } from "./_api.js";
-import { setPlateOutlines, waitForVideo } from "./_plates.js";
+import { waitForVideo } from "./_plates.js";
 
 const VIDEO = path.join(CLIP, "../../following-distance/vehicle-ahead.mp4");
 const ROUTE = `**/api/assets/${ASSET_ID}/video-analysis`;
@@ -132,6 +132,10 @@ test("the overlay is off at first and follows the playback time", async ({ page 
 
     await page.locator(TOGGLE).click();
     await expect(page.locator(CANVAS)).toHaveAttribute("data-drawn", ALL);
+    await page.locator(OPTIONS).click();
+    await expect(option(page, "showVehicles")).toBeVisible();
+    await expect(option(page, "showPlates"), "no plate option without plates").toHaveCount(0);
+    await page.keyboard.press("Escape");
     await expectCarAt(page, 1);
     await seek(page, 1.25);
     await expectCarAt(page, 1.25);
@@ -419,11 +423,9 @@ test("plates stay an option of the analysis, which replaces the distance boxes",
     await seek(page, 1);
     await page.locator(TOGGLE).click();
     await expect(page.locator(CANVAS)).toHaveAttribute("data-drawn", ALL);
-    await expect(page.locator(".plate-outline")).toHaveCount(0);
+    const outline = page.locator(".plate-outline");
+    await expect(outline).toHaveCount(1);
     await expect(page.locator(".analysis-box")).toHaveCount(0);
-
-    await setPlateOutlines(page, true);
-    await expect(page.locator(".plate-outline")).toHaveCount(1);
     const z = (selector: string) =>
         page
             .locator(`.video-tile[data-channel="front"] ${selector}`)
@@ -441,6 +443,13 @@ test("plates stay an option of the analysis, which replaces the distance boxes",
     await option(page, "showDistance").click();
     await expect(line).toBeVisible();
 
+    await option(page, "showPlates").click();
+    await expect(outline).toHaveCount(0);
+    await expect(line, "the line stays without plates").toBeVisible();
+    await expect(page.locator(CANVAS)).toHaveAttribute("data-drawn", ALL);
+    await option(page, "showPlates").click();
+    await expect(outline).toHaveCount(1);
+
     await option(page, "vehicle-car").click();
     await option(page, "vehicle-van").click();
     await expect(page.locator(CANVAS)).toHaveAttribute("data-drawn", ALL.replace("vehicles:2 ", ""));
@@ -450,6 +459,7 @@ test("plates stay an option of the analysis, which replaces the distance boxes",
     await expect(page.locator(".analysis-box"), "no fallback boxes").toHaveCount(0);
     await expect(line).toBeVisible();
     await expect(option(page, "showDistance")).toHaveAttribute("aria-checked", "true");
+    await expect(outline, "plates ignore the vehicle filters").toHaveCount(1);
 
     await page.locator(TOGGLE).click();
     await expect(page.locator(CANVAS)).not.toHaveAttribute("data-drawn");
@@ -485,7 +495,7 @@ test.describe("when the analysis cannot be loaded", () => {
         await expect(page.locator(TOGGLE)).toBeHidden();
     });
 
-    test("plates still offer Videoanalyse when the analysis cannot be loaded", async ({ page }) => {
+    test("plates still offer the video analysis", async ({ page }) => {
         await mockApi(page, true, true, VIDEO, { durationSec: 6 });
         await page.route(ROUTE, (route) => route.fulfill({ status: 500, json: { error: "server_error" } }));
         await page.route(`**/api/assets/${ASSET_ID}/plates`, (route) =>
@@ -510,7 +520,7 @@ test.describe("when the analysis cannot be loaded", () => {
         await open(page);
         await seek(page, 1);
         await expect(page.locator(TOGGLE)).toBeVisible();
-        await setPlateOutlines(page, true);
+        await page.locator(TOGGLE).click();
         await expect(page.locator(".plate-outline")).toHaveCount(1);
         await page.locator(TOGGLE).click();
         await expect(page.locator(".plate-outline")).toHaveCount(0);

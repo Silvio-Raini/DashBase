@@ -4,7 +4,7 @@ import { expect } from "../e2e/_fixtures.js";
 const OPTIONS_WRAP = "#player-video-analysis-options-wrap";
 const OPTIONS_BUTTON = "#player-video-analysis-options";
 const OPTIONS_PANEL = "#player-video-analysis-panel";
-const PLATE_OUTLINE_OPTION = '[data-option="showPlateOutlines"]';
+const PLATE_OUTLINE_OPTION = '[data-option="showPlates"]';
 
 /** Viewport point at the center of a plate box in a 640×360 frame. */
 export async function pointOnPlate(
@@ -62,7 +62,7 @@ async function activatePlayerControl(page: Page, selector: string, name: string)
     await activate(page, control);
 }
 
-/** Turns Videoanalyse on so its options, including plate outlines, are reachable. */
+/** Turns the video analysis on, which also outlines plates by default. */
 export async function enableVideoAnalysis(page: Page, lang: "en" | "de" = "en"): Promise<void> {
     const toggle = page.locator("#player-video-analysis");
     await expect(toggle).not.toHaveAttribute("hidden");

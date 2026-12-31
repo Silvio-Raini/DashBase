@@ -1,7 +1,5 @@
 // The "Video analysis" toggle of the player. Every analysis kind registers
-// its overlay here; the toggle shows and hides them together. Plate outlines
-// register here as well, so located plates still offer the control when no
-// other analysis is available (plate-outlines.ts).
+// its overlay here; the toggle shows and hides them together.
 
 import { createLogger } from "../log.js";
 import { subscribeExportState } from "../ui/export-state.js";

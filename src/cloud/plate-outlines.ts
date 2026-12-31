@@ -1,7 +1,5 @@
 import { dom } from "../ui/dom.js";
-import { subscribeExportState } from "../ui/export-state.js";
 import { pausePlayback } from "../ui/playback-pause.js";
-import { state } from "../ui/state.js";
 import { closePlateMenu, isPlateMenuOpen, openPlateMenu } from "./plate-context-menu.js";
 import {
     type ContainGeometry,
@@ -13,7 +11,9 @@ import {
     tileBoxFromFrame,
 } from "./plate-hit.js";
 import { hidePlateCallouts, type PlateHoverSource } from "./plate-hover.js";
-import { addAnalysisOverlay, isAnalysisShown, subscribeAnalysis, syncAnalysis } from "./video-analysis.js";
+import { addAnalysisOverlay, syncAnalysis } from "./video-analysis.js";
+import { offerAnalysisOptions } from "./video-analysis-panel.js";
+import { analysisSettings } from "./video-analysis-settings.js";
 import { mountVideoLayer } from "./video-layers.js";
 
 export interface PlateOutlineTile {
@@ -59,45 +59,31 @@ const LONG_PRESS_SLOP_PX = 10;
 const CLICK_GRACE_MS = 400;
 const TILE_CONTROLS = "button, a, input, select";
 
-/** Kept for the page session, so a reload of the readings leaves the choice alone. */
-let isOn = false;
-let wired = false;
 let layers: OutlineLayer[] = [];
-let frame = 0;
+let isShown = false;
 let press: Press | null = null;
 /** The gesture under way belongs to the menu, so its click must not reach the player. */
 let ownsGesture = false;
 let releaseTimer = 0;
 let isPrimaryDown = false;
-const listeners = new Set<() => void>();
 
-export function arePlateOutlinesOn(): boolean {
-    return isOn;
-}
-
-/** True when located plates can be outlined and the export preview is closed. */
-export function arePlateOutlinesAvailable(): boolean {
-    return !state.exportModeOpen && layers.some((entry) => entry.source().readings.some(hasPlateLocation));
-}
-
-export function setPlateOutlinesOn(next: boolean): void {
-    if (isOn === next) return;
-    isOn = next;
-    sync();
-}
-
-/** Calls `listener` whenever the outline choice or its availability is synced. */
-export function subscribePlateOutlines(listener: () => void): () => void {
-    listeners.add(listener);
-    return () => listeners.delete(listener);
-}
-
-/** Offers the plate outline option for these tiles once one of them has a located reading. */
+/**
+ * Adds the outlines of located readings on these tiles to the video analysis.
+ * They are drawn while the analysis and its plate option are both on.
+ */
 export function bindPlateOutlines(tiles: readonly PlateOutlineTile[]): () => void {
-    wire();
-
     let isBound = true;
+    let withdrawOption: (() => void) | null = null;
     const cleanups: Array<() => void> = [];
+    const sync = (): void => {
+        if (hasLocatedPlates()) {
+            withdrawOption ??= offerAnalysisOptions({ hasPlates: true });
+        } else {
+            withdrawOption?.();
+            withdrawOption = null;
+        }
+        syncAnalysis();
+    };
     layers = tiles.map((entry) => {
         const layer = document.createElement("div");
         layer.className = "plate-outlines";
@@ -107,9 +93,7 @@ export function bindPlateOutlines(tiles: readonly PlateOutlineTile[]): () => voi
         const refresh = (): void => {
             entry.load().then(
                 () => {
-                    if (!isBound) return;
-                    sync();
-                    syncAnalysis();
+                    if (isBound) sync();
                 },
                 () => {
                     // Playback stays usable when readings cannot be loaded.
@@ -128,16 +112,7 @@ export function bindPlateOutlines(tiles: readonly PlateOutlineTile[]): () => voi
         return bound;
     });
     if (tiles.some((entry) => entry.actions)) cleanups.push(bindGestureTracking());
-    // Located plates keep the Videoanalyse control even without a finished analysis.
-    cleanups.push(
-        addAnalysisOverlay({
-            kind: "plates",
-            hasContent: () => layers.some((entry) => entry.source().readings.some(hasPlateLocation)),
-            draw: () => {},
-            hide: () => {},
-        }),
-    );
-    sync();
+    cleanups.push(addAnalysisOverlay({ kind: "plates", hasContent: hasLocatedPlates, draw, hide }));
 
     return () => {
         isBound = false;
@@ -145,47 +120,34 @@ export function bindPlateOutlines(tiles: readonly PlateOutlineTile[]): () => voi
         endPress();
         releaseGesture();
         for (const cleanup of cleanups) cleanup();
+        withdrawOption?.();
         for (const { layer } of layers) layer.remove();
         layers = [];
-        sync();
-        syncAnalysis();
     };
 }
 
-function wire(): void {
-    if (wired) return;
-    wired = true;
-    subscribeExportState(sync);
-    subscribeAnalysis(sync);
+function hasLocatedPlates(): boolean {
+    return layers.some((entry) => entry.source().readings.some(hasPlateLocation));
 }
 
-function sync(): void {
-    // The export preview crops the picture and never saves these outlines.
-    const isAvailable = arePlateOutlinesAvailable();
-    // Like the other analysis options, outlines show only while Videoanalyse is on.
-    const shouldDraw = isOn && isAvailable && isAnalysisShown();
-    for (const entry of layers) entry.tile.classList.toggle("has-plate-menu", shouldDraw && Boolean(entry.actions));
-    for (const listener of listeners) listener();
-    if (shouldDraw) {
-        draw();
-        if (!frame) frame = requestAnimationFrame(tick);
-        return;
-    }
-    if (frame) cancelAnimationFrame(frame);
-    frame = 0;
+function setShown(next: boolean): void {
+    if (next === isShown) return;
+    isShown = next;
+    for (const entry of layers) entry.tile.classList.toggle("has-plate-menu", next && Boolean(entry.actions));
+    if (next) return;
     endPress();
     closePlateMenu();
     for (const entry of layers) clear(entry);
 }
 
-// Zoom, pan, layout and playback time change through many paths; one check per
-// frame keeps the outlines on the picture while they are shown.
-function tick(): void {
-    draw();
-    frame = requestAnimationFrame(tick);
+function hide(): void {
+    setShown(false);
 }
 
 function draw(): void {
+    // The analysis may be shown for other overlays while these tiles have no plates.
+    setShown(analysisSettings().showPlates && hasLocatedPlates());
+    if (!isShown) return;
     for (const entry of layers) {
         const { readings } = entry.source();
         if (readings.length === 0 || !entry.isShown()) {
@@ -240,7 +202,7 @@ interface MenuTarget {
 }
 
 function targetAt(entry: OutlineLayer, x: number, y: number, isTouch: boolean): MenuTarget | null {
-    if (!isOn || !isAnalysisShown() || state.exportModeOpen || !entry.isShown()) return null;
+    if (!isShown || !entry.isShown()) return null;
     const { readings } = entry.source();
     if (readings.length === 0) return null;
     const rect = entry.tile.getBoundingClientRect();

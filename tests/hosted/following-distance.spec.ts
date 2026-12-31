@@ -3,7 +3,7 @@ import path from "node:path";
 import type { Page } from "@playwright/test";
 import { expect, pausePlayback, presetLocalStorage, shot, test } from "../e2e/_fixtures.js";
 import { ASSET_ID, CLIP, fulfillVideo, type MockClipOptions, mockApi, waitForCloudPlayback } from "./_api.js";
-import { setPlateOutlines, waitForVideo } from "./_plates.js";
+import { waitForVideo } from "./_plates.js";
 
 const VIDEO = path.join(CLIP, "../../following-distance/vehicle-ahead.mp4");
 const REAR_ID = "7c9e6679-7425-40de-944b-e07fc1f90ae7";
@@ -233,15 +233,16 @@ for (const [surface, reviewStatus] of [
     ["pending", "pending"],
     ["library", "approved"],
 ] as const) {
-    test(`${surface}: plates alone and vehicles alone each have their toggle`, async ({ page }) => {
+    test(`${surface}: plates alone and vehicles alone each offer the toggle`, async ({ page }) => {
         await mockAnalysis(page, [PLATE_READING], { reviewStatus }, [], []);
         await open(page, `en/${surface}`);
         await seek(page, 1);
         await expect(page.locator("#player-plate-outlines")).toHaveCount(0);
         await expect(page.locator(TOGGLE)).toHaveAttribute("aria-pressed", "false");
-        await setPlateOutlines(page, true);
+        await page.locator(TOGGLE).click();
         await expect(page.locator(PLATE)).toHaveCount(1);
-        await setPlateOutlines(page, false);
+        await page.locator(TOGGLE).click();
+        await expect(page.locator(PLATE)).toHaveCount(0);
 
         await mockAnalysis(page, [], { reviewStatus }, []);
         await open(page, `en/${surface}`);
@@ -326,7 +327,6 @@ test("the video analysis shows vehicles and the estimate beside the plate outlin
     await shot(page, "video-analysis-desktop-off");
 
     await toggle.click();
-    await setPlateOutlines(page, true, "de");
     await expectBothKinds(page);
     await expectLine(page, NEAR);
     await page.mouse.move(700, 100);
@@ -476,7 +476,6 @@ test.describe("phone", () => {
         await expect(page.locator(TOGGLE)).toHaveAttribute("aria-pressed", "false");
         await expectNoLine(page);
         await switchAnalysis(page);
-        await setPlateOutlines(page, true, "de");
         await expectBothKinds(page);
         await expectLine(page, NEAR);
         await shot(page, "video-analysis-phone");
