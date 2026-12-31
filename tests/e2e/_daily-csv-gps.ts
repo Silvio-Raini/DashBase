@@ -73,8 +73,12 @@ export async function checkDailyCsvGps(page: Page, directory: string): Promise<v
         expect(telemetry.offsets, "the local sidecar clock anchors to the video's start").toEqual([0, 1, 2]);
         expect(telemetry.coordinates).toEqual(Array.from({ length: 3 }, () => [145, -36]));
         expect(telemetry.speeds).toEqual(recording.knots.map((knots) => expect.closeTo(knots * 0.514444, 6)));
+        // The chart holds the last reading to the end of the 3 s clip.
         expect(telemetry.chart).toEqual(
-            recording.knots.map((knots, x) => ({ x, y: expect.closeTo(knots * 0.514444 * 3.6, 6) })),
+            [...recording.knots, recording.knots[2]].map((knots, x) => ({
+                x,
+                y: expect.closeTo(knots * 0.514444 * 3.6, 6),
+            })),
         );
 
         await expect

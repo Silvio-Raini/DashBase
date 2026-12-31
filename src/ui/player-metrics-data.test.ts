@@ -1,8 +1,9 @@
 import { beforeEach, describe, expect, it } from "vitest";
 
 import { type GpsRecord, totalDistanceKm } from "../parser.js";
+import { buildTripTimeline } from "../trips.js";
 import { mapPositionAt } from "./map-position.js";
-import { _resetForTests, resolvePlayerMetrics } from "./player-metrics-data.js";
+import { _resetForTests, resolvePlayerMetrics, resolveTripPlayerMetrics } from "./player-metrics-data.js";
 
 function record(unixSeconds: number, overrides: Partial<GpsRecord> = {}): GpsRecord {
     return {
@@ -119,5 +120,38 @@ describe("resolvePlayerMetrics", () => {
             fix: "none",
             distanceKm: null,
         });
+    });
+});
+
+describe("resolveTripPlayerMetrics", () => {
+    const timeline = (durationSec: number, wallDurationSec = durationSec) =>
+        buildTripTimeline([{ startUtc: 100, durationSec, wallDurationSec, channels: {} }]);
+
+    it("shows the held last reading up to the video end", () => {
+        const records = [record(100), record(101, { speedMs: 12 })];
+        const trip = { records, timeline: timeline(2) };
+        expect(resolveTripPlayerMetrics(trip, 0.2).record).toBe(records[0]);
+        expect(resolveTripPlayerMetrics(trip, 1.5).record).toBe(records[1]);
+        expect(resolveTripPlayerMetrics(trip, 2)).toMatchObject({ record: records[1], fix: "ok" });
+    });
+
+    it("keeps the held reading on a time-lapse beyond the wall-clock tolerance", () => {
+        const records = [record(100), record(190, { speedMs: 12 })];
+        const trip = { records, timeline: timeline(10, 100) };
+        expect(resolveTripPlayerMetrics(trip, 10)).toMatchObject({ record: records[1], fix: "ok" });
+    });
+
+    it("reads the same concurrent channel the curve ends on", () => {
+        const records = [record(100), record(101, { speedMs: 12 }), record(101, { lon: 77.1, speedMs: 14 })];
+        const metrics = resolveTripPlayerMetrics({ records, timeline: timeline(2) }, 1.8);
+        expect(metrics.record?.speedMs).toBe(14);
+    });
+
+    it("keeps the usual lookup over a longer tail", () => {
+        const records = [record(100), record(101)];
+        const trip = { records, timeline: timeline(20) };
+        for (const sec of [3, 19.5]) {
+            expect(resolveTripPlayerMetrics(trip, sec)).toEqual(resolvePlayerMetrics(records, 100 + sec));
+        }
     });
 });

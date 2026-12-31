@@ -16,7 +16,16 @@ export interface MockClipOptions {
         markers?: { offsetSec?: number; text?: string }[];
         events?: { offsetSec: number; kind: "brake"; severity: number }[];
     };
-    gpsPoints?: { lat: number; lon: number; t: number }[];
+    gpsPoints?: {
+        lat: number;
+        lon: number;
+        t: number;
+        speedMps?: number;
+        bearingDeg?: number;
+        accelXg?: number;
+        accelYg?: number;
+        accelZg?: number;
+    }[];
     hasPoster?: boolean;
 }
 

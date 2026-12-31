@@ -5,7 +5,9 @@ import {
     GPS_POSITION_TOLERANCE_SEC,
     type GpsRecord,
 } from "../parser.js";
+import { contentToWallUtc, type Trip } from "../trips.js";
 import { mapPositionAt } from "./map-position.js";
+import { speedEndHoldAt } from "./timeline-end-hold.js";
 
 export type FixState = "ok" | "lost" | "none";
 
@@ -42,6 +44,23 @@ export function resolvePlayerMetrics(records: GpsRecord[], targetUnix: number): 
         ? { ...record, speedMs: position.speedMs, speedSource: position.speedSource }
         : record;
     return { record: reading, fix: "ok", distanceKm: cumulative[positionIndex] ?? 0 };
+}
+
+/** Readout at a footage position. Inside the tail the timeline holds to the
+ *  video end, it reads the same held sample the curve draws. */
+export function resolveTripPlayerMetrics(
+    trip: Pick<Trip, "records" | "timeline">,
+    contentSec: number,
+): PlayerMetricsData {
+    const hold = speedEndHoldAt(trip.records, trip.timeline, contentSec);
+    if (!hold) return resolvePlayerMetrics(trip.records, contentToWallUtc(trip.timeline, contentSec));
+    const held = trip.records[hold.index]!;
+    const metrics = resolvePlayerMetrics(trip.records, held.unixSeconds);
+    const { record } = metrics;
+    if (metrics.fix !== "ok" || !record) return metrics;
+    if (record.speedMs === held.speedMs && record.speedSource === held.speedSource) return metrics;
+    // Channels sharing the last instant: the curve ends on the later one.
+    return { ...metrics, record: { ...record, speedMs: held.speedMs, speedSource: held.speedSource } };
 }
 
 export function _resetForTests(): void {

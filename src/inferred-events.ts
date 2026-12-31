@@ -270,22 +270,31 @@ export interface DrivingDynamicsSpan {
  * mapping: a footage axis plays a time-lapse faster and drops long pauses, so
  * averaging there would stretch the window over a time-lapse and join the
  * drives on both sides of a dropped pause.
+ *
+ * `onMovementEnd` receives the index of the last reading of the movement the
+ * final span belongs to. Readings less than DYNAMICS_MIN_SPAN_SEC past that
+ * span get no span of their own, so the movement can outlast it. It is not
+ * called when the final movement is too short for a span.
  */
 export function detectDrivingDynamics(
     records: readonly GpsRecord[],
     toSec: (unixSeconds: number) => number,
+    onMovementEnd?: (index: number) => void,
 ): DrivingDynamicsSpan[] {
     const out: DrivingDynamicsSpan[] = [];
     let anchor: GpsRecord | null = null;
-    forEachReading(records, (index, continues) => {
+    let hasSpan = false;
+    const lastIndex = forEachReading(records, (index, continues) => {
         const cur = records[index]!;
         const start = anchor;
         if (!continues || start === null) {
             anchor = cur;
+            hasSpan = false;
             return;
         }
         const dt = cur.unixSeconds - start.unixSeconds;
         if (dt < DYNAMICS_MIN_SPAN_SEC) return;
+        hasSpan = true;
         const isMoving = cur.speedMs >= TURN_MIN_SPEED_MS && start.speedMs >= TURN_MIN_SPEED_MS;
         out.push({
             startSec: start.unixSeconds,
@@ -295,6 +304,7 @@ export function detectDrivingDynamics(
         });
         anchor = cur;
     });
+    if (hasSpan) onMovementEnd?.(lastIndex);
     return smoothDynamics(out).map((span) => ({ ...span, startSec: toSec(span.startSec), endSec: toSec(span.endSec) }));
 }
 
