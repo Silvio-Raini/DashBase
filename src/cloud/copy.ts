@@ -18,7 +18,6 @@ export type CloudKey =
     | "tripCount"
     | "tripCountOne"
     | "favorites"
-    | "recent"
     | "emptyLibrary"
     | "emptyLibraryTitle"
     | "emptyLibraryHint"
@@ -301,7 +300,6 @@ const en: Record<CloudKey, string> = {
     tripCount: "Trips",
     tripCountOne: "Trip",
     favorites: "Favorites",
-    recent: "Recent recordings",
     emptyLibrary: "No approved recordings yet.",
     emptyLibraryTitle: "No approved recordings yet",
     emptyLibraryHint: "Upload recordings in the library, then approve them under Pending.",
@@ -600,7 +598,6 @@ const de: Record<CloudKey, string> = {
     tripCount: "Fahrten",
     tripCountOne: "Fahrt",
     favorites: "Favoriten",
-    recent: "Neueste Aufnahmen",
     emptyLibrary: "Noch keine freigegebenen Aufnahmen.",
     emptyLibraryTitle: "Noch keine freigegebenen Aufnahmen",
     emptyLibraryHint: "Lade Aufnahmen in der Mediathek hoch und schalte sie unter Ausstehend frei.",
