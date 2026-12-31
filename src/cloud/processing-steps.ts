@@ -14,6 +14,13 @@ interface StepView {
     durationMs: number | null;
 }
 
+/** A row of the list. The video analysis row stands for several server steps. */
+interface ListedStep extends StepView {
+    /** Failed parts to name while other parts of the row are open or done. */
+    failedParts: ProcessingStep[];
+    isPartlyFailed: boolean;
+}
+
 export interface ProcessingAsset {
     id: string;
     filename: string;
@@ -22,6 +29,7 @@ export interface ProcessingAsset {
     channel: string | null;
     group: string;
     waitingFor: "cameras" | "upload" | null;
+    /** As the server reports them, so progress still advances with each part of a combined row. */
     steps: StepView[];
 }
 
@@ -38,6 +46,13 @@ const STEP_LABELS = {
     plates: "processingStepPlates",
     distance: "processingStepDistance",
     analysis: "processingStepAnalysis",
+} as const;
+
+/** Server steps the list shows together as the video analysis, with the name of each part. */
+const ANALYSIS_PARTS = {
+    plates: "processingStepPlates",
+    distance: "processingStepDistance",
+    analysis: "processingPartTraffic",
 } as const;
 
 const STATE_LABELS = {
@@ -71,6 +86,10 @@ function isState(value: unknown): value is StepState {
 
 function isSettled(state: StepState): boolean {
     return state === "done" || state === "skipped" || state === "failed";
+}
+
+function isAnalysisPart(step: ProcessingStep): step is keyof typeof ANALYSIS_PARTS {
+    return Object.hasOwn(ANALYSIS_PARTS, step);
 }
 
 function readAsset(value: unknown): ProcessingAsset | null {
@@ -135,10 +154,71 @@ export function failedStepsLabel(steps: readonly unknown[] | undefined): string 
     return names.length > 0 ? ctName("processingFailedSteps", names.join(", ")) : null;
 }
 
-function stateLabel({ step, state, durationMs }: StepView): string {
+function combinedState(parts: readonly StepView[]): StepState {
+    const has = (state: StepState): boolean => parts.some((part) => part.state === state);
+    if (has("running")) return "running";
+    if (has("retrying")) return "retrying";
+    // The worker pauses briefly between two jobs. Skipped parts are settled up front and start nothing.
+    if (has("waiting")) return has("done") || has("failed") ? "running" : "waiting";
+    if (has("failed")) return "failed";
+    return has("done") ? "done" : "skipped";
+}
+
+/** The worker runs one job at a time, so the parts add up. A missing duration would understate the sum. */
+function combinedDuration(parts: readonly StepView[]): number | null {
+    let total = 0;
+    for (const { state, durationMs } of parts) {
+        if (state !== "done") continue;
+        if (durationMs == null) return null;
+        total += durationMs;
+    }
+    return total;
+}
+
+function combineAnalysis(parts: readonly StepView[]): ListedStep {
+    const state = combinedState(parts);
+    const failed = parts.filter((part) => part.state === "failed").map((part) => part.step);
+    return {
+        step: "analysis",
+        state,
+        durationMs: state === "done" ? combinedDuration(parts) : null,
+        failedParts: parts.some((part) => part.state !== "failed" && part.state !== "skipped") ? failed : [],
+        isPartlyFailed: state === "failed" && parts.some((part) => part.state === "done"),
+    };
+}
+
+/** The rows of the list: plates, distance and analysis share one row where the first of them stood. */
+export function listedSteps(steps: readonly StepView[]): ListedStep[] {
+    const parts = steps.filter(({ step }) => isAnalysisPart(step));
+    return steps.flatMap((view) => {
+        if (!isAnalysisPart(view.step)) return [{ ...view, failedParts: [], isPartlyFailed: false }];
+        return view === parts[0] ? [combineAnalysis(parts)] : [];
+    });
+}
+
+export function stateLabel({ step, state, durationMs, isPartlyFailed }: ListedStep): string {
     if (step === "gps" && state === "skipped") return ct("processingStateNoGps");
+    if (isPartlyFailed) return ct("processingStatePartlyFailed");
     if (durationMs != null) return ctName("processingStateDoneIn", String(durationMs));
     return ct(STATE_LABELS[state]);
+}
+
+export function failedPartsLabel({ failedParts }: ListedStep): string | null {
+    const names = failedParts.filter(isAnalysisPart).map((part) => ct(ANALYSIS_PARTS[part]));
+    return names.length > 0 ? ctName("processingFailedSteps", names.join(", ")) : null;
+}
+
+function updateFailedParts(item: HTMLElement, label: string | null): void {
+    let detail = item.children[3];
+    if (label == null) {
+        detail?.remove();
+        return;
+    }
+    if (!detail) {
+        detail = el("span", "dashbase-processing-step-detail");
+        item.append(detail);
+    }
+    if (detail instanceof HTMLElement) setText(detail, label);
 }
 
 /**
@@ -147,7 +227,8 @@ function stateLabel({ step, state, durationMs }: StepView): string {
  */
 export function updateProcessingSteps(list: HTMLElement, asset: ProcessingAsset): void {
     list.setAttribute("aria-label", ctName("processingStepsLabel", asset.filename));
-    asset.steps.forEach((view, index) => {
+    const rows = listedSteps(asset.steps);
+    rows.forEach((view, index) => {
         const current = list.children[index];
         let item: HTMLElement;
         if (current instanceof HTMLElement && current.dataset.step === view.step) {
@@ -168,6 +249,7 @@ export function updateProcessingSteps(list: HTMLElement, asset: ProcessingAsset)
         const [, name, state] = item.children;
         if (name instanceof HTMLElement) setText(name, ct(STEP_LABELS[view.step]));
         if (state instanceof HTMLElement) setText(state, stateLabel(view));
+        updateFailedParts(item, failedPartsLabel(view));
     });
-    while (list.children.length > asset.steps.length) list.lastElementChild?.remove();
+    while (list.children.length > rows.length) list.lastElementChild?.remove();
 }

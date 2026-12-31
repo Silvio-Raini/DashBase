@@ -691,6 +691,15 @@ body.dashbase-editor:has(> #dashbase-upload-tray:not([hidden])) > main.layout {
     text-align: right;
 }
 
+.dashbase-processing-step-detail {
+    grid-column: 2 / -1;
+    margin-top: -6px;
+    color: var(--err-ink);
+    font-size: var(--dc-text-sm);
+    font-weight: 400;
+    overflow-wrap: anywhere;
+}
+
 .dashbase-processing-step[data-state="running"],
 .dashbase-processing-step[data-state="retrying"] {
     color: var(--fg);
@@ -747,6 +756,7 @@ body.dashbase-editor:has(> #dashbase-upload-tray:not([hidden])) > main.layout {
     }
 
     .dashbase-processing-step,
+    .dashbase-processing-step-detail,
     .dashbase-processing-hint,
     .dashbase-processing-note {
         font-size: var(--dc-text-md);
