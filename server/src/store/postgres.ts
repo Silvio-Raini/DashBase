@@ -1413,6 +1413,7 @@ class PostgresStore implements Store {
     }
 
     async listVideosNeedingDistance(frontVersion: number, rearVersion = frontVersion) {
+        // The versions need casts: untyped parameters inside CASE resolve to text.
         const rows = await this.sql<Record<string, unknown>[]>`
             SELECT ${this.sql.unsafe(ASSET)} FROM media_assets a
             WHERE a.deleted_at IS NULL AND a.status = 'ready' AND a.content_type LIKE 'video/%'
@@ -1420,7 +1421,8 @@ class PostgresStore implements Store {
               AND NOT EXISTS (
                 SELECT 1 FROM following_distances d
                 WHERE d.asset_id = a.id
-                  AND d.version >= CASE WHEN d.facing = 'rear' THEN ${rearVersion} ELSE ${frontVersion} END)
+                  AND d.version >= CASE WHEN d.facing = 'rear'
+                    THEN ${rearVersion}::smallint ELSE ${frontVersion}::smallint END)
             ORDER BY a.created_at`;
         return rows.map(assetOf);
     }
