@@ -74,7 +74,7 @@ are on `PATH`, the job also stores duration, frame size and one JPEG poster.
 It then queues jobs that read the GPS data from the recording or its sidecar
 files with the editor's extractors and store the full track, make the lighter
 playback copy, scan the original for plates, estimate the distance to the
-vehicle ahead and analyze the traffic in the picture. Without GPS data, a further
+vehicle ahead or behind and analyze the traffic in the picture. Without GPS data, a further
 job tries to read coordinates burned into the picture. The asset becomes ready
 once all of them have finished. The plate scan uses the local detector
 and OCR files; it does not call a recognition service. The worker loads the

@@ -188,7 +188,7 @@ for (const { locale, name, running, done, partly, warning, viewport } of [
         running: "Läuft…",
         done: "Fertig",
         partly: "Teilweise fehlgeschlagen",
-        warning: "Fehlgeschlagen: Kennzeichen, Abstand nach vorn",
+        warning: "Fehlgeschlagen: Kennzeichen, Abstand",
         viewport: { width: 320, height: 640 },
     },
     {
@@ -197,7 +197,7 @@ for (const { locale, name, running, done, partly, warning, viewport } of [
         running: "In progress…",
         done: "Done",
         partly: "Partly failed",
-        warning: "Failed: Plates, Distance ahead",
+        warning: "Failed: Plates, Distance",
         viewport: { width: 1280, height: 800 },
     },
 ]) {

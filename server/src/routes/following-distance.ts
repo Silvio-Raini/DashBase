@@ -1,6 +1,6 @@
 import type { Hono } from "hono";
 import type { Deps } from "../deps.js";
-import { canMeasureDistance } from "../following-distance/job.js";
+import { distanceFacing } from "../following-distance/job.js";
 import { jsonError } from "../http.js";
 
 export function registerFollowingDistance(app: Hono, deps: Deps): void {
@@ -10,8 +10,10 @@ export function registerFollowingDistance(app: Hono, deps: Deps): void {
         if (!asset) return jsonError(c, 404, "not_found");
         const analysis = await deps.store.followingDistance(owner, asset.id);
         const hasContent = analysis.segments.length > 0 || analysis.vehicles.length > 0;
-        // A camera uploaded later can take over the front slot.
-        const isCurrent = hasContent && (await canMeasureDistance(deps, asset));
-        return c.json(isCurrent ? analysis : { segments: [], vehicles: [] });
+        // A camera uploaded later can take over the front slot. A stored facing
+        // that no longer matches the filename is withheld until it is measured again.
+        const facing = hasContent ? await distanceFacing(deps, asset) : null;
+        const isCurrent = facing !== null && (analysis.facing ?? "front") === facing;
+        return c.json(isCurrent ? { ...analysis, facing } : { segments: [], vehicles: [] });
     });
 }

@@ -231,7 +231,7 @@ function fill(panel: HTMLElement, options: AnalysisOptions): Array<() => void> {
         nodes.push(
             checkRow(
                 "showDistance",
-                t("followingDistance.label"),
+                t("followingDistance.option"),
                 (settings) => settings.showDistance,
                 (draft, next) => {
                     draft.showDistance = next;
