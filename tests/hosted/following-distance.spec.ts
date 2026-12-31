@@ -311,6 +311,18 @@ test("the rear camera shows the estimate only in the large view", async ({ page 
     await page.locator(FRONT).click();
     await expect(page.locator(`${FRONT} ${BADGE}`)).toBeVisible();
     await expect(page.locator(`${REAR} ${BADGE}`)).toBeHidden();
+
+    await page.locator(REAR).click();
+    await page.locator("#player-video-analysis-options").click();
+    const distance = page.locator('#player-video-analysis-panel [data-option="showDistance"]');
+    await expect(distance).toContainText("Distance");
+    await expect(distance).toHaveAttribute("aria-checked", "true");
+    await distance.click();
+    await expect(page.locator(`${REAR} ${BADGE}`)).toBeHidden();
+    await expect(page.locator(`${FRONT} ${BADGE}`)).toBeHidden();
+    await distance.click();
+    await expect(page.locator(`${REAR} ${BADGE}`)).toBeVisible();
+    await expect(page.locator(`${REAR} ${BADGE}`)).toContainText("Distance behind");
 });
 
 test("a recording without an estimate shows nothing", async ({ page }) => {
