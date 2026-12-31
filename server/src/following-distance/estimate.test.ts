@@ -1,7 +1,15 @@
 import { describe, expect, it } from "vitest";
 import { automaticRow } from "../plates/rows.js";
 import type { AutomaticPlateReading } from "../plates/types.js";
-import { CAMERA_TO_BUMPER_M, CAR_WIDTH_M, FOCAL_PER_WIDTH, HEAVY_WIDTH_M, PLATE_WIDTH_M } from "./calibration.js";
+import {
+    CAMERA_TO_BUMPER_M,
+    CAR_WIDTH_M,
+    FOCAL_PER_WIDTH,
+    HEAVY_WIDTH_M,
+    PLATE_WIDTH_M,
+    REAR_CAMERA_TO_BUMPER_M,
+    REAR_PLATE_MIN_CHARACTERS,
+} from "./calibration.js";
 import {
     analyzeVehicles,
     estimateFollowingDistance,
@@ -312,5 +320,81 @@ describe("readSegments", () => {
                 ],
             ]),
         ).toEqual([[{ t: 0, meters: 5, x: 0.5, y: 0.7 }]]);
+    });
+});
+
+function rearVehicle({
+    meters = 15,
+    offsetM = 0,
+    widthM = CAR_WIDTH_M,
+    shape = 0.8,
+    ...rest
+}: Placement = {}): VehicleBox {
+    const w = (FOCAL_PER_WIDTH * VIEW.width * widthM) / (meters + REAR_CAMERA_TO_BUMPER_M);
+    const h = w * shape;
+    const cx = VIEW.width / 2 + (offsetM / widthM) * w;
+    return { x: cx - w / 2, y: 800 - h, w, h, kind: "car", score: 0.7, ...rest };
+}
+
+describe("rear following distance", () => {
+    it("subtracts the shorter rear camera offset", () => {
+        const segments = estimateFollowingDistance(
+            frames(() => [rearVehicle({ meters: 12 })]),
+            VIEW,
+            [],
+            "rear",
+        );
+        expect(segments[0]![0]!.meters).toBeCloseTo(12, 1);
+    });
+
+    it("measures a close centered vehicle that fills more than half the frame", () => {
+        const close = rearVehicle({ meters: 1.2 });
+        expect(close.w / VIEW.width).toBeGreaterThan(0.5);
+        const segments = estimateFollowingDistance(
+            frames(() => [close]),
+            VIEW,
+            [],
+            "rear",
+        );
+        expect(segments[0]![0]!.meters).toBeCloseTo(1.2, 1);
+        expect(
+            estimateFollowingDistance(
+                frames(() => [close]),
+                VIEW,
+            ),
+        ).toEqual([]);
+    });
+
+    it("keeps a vehicle whose lower edge is partly cut by the rear hatch", () => {
+        const hatch = rearVehicle({ meters: 8, shape: 0.52 });
+        expect(
+            estimateFollowingDistance(
+                frames(() => [hatch]),
+                VIEW,
+                [],
+                "rear",
+            )[0]![0]!.meters,
+        ).toBeCloseTo(8, 1);
+        expect(estimate(frames(() => [vehicle({ meters: 8, shape: 0.52 })]))).toEqual([]);
+    });
+
+    it("leaves Italian front plates out of the rear plate list", () => {
+        expect(REAR_PLATE_MIN_CHARACTERS.IT).toBeUndefined();
+        expect(REAR_PLATE_MIN_CHARACTERS.DE).toBe(7);
+        const car = rearVehicle({ meters: 5 });
+        const italian = plateOn(car, 2, { country: "IT", number: "AB 123 CD" });
+        expect(platePaths([row(italian)], 1, REAR_PLATE_MIN_CHARACTERS)).toEqual([]);
+        expect(platePaths([row(italian)], 1)).toHaveLength(1);
+    });
+
+    it("follows a vehicle that falls behind and drifts toward the middle", () => {
+        const receding = analyzeVehicles(
+            frames((_, i) => [rearVehicle({ x: 200 + i * 80, y: 620, w: 360 - i * 40, h: 260 - i * 30 })], 1),
+            VIEW,
+            [],
+            "rear",
+        );
+        expect(receding.vehicles.map(({ samples }) => samples.length)).toEqual([2]);
+        expect(receding.facing).toBe("rear");
     });
 });

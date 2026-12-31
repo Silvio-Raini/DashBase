@@ -105,7 +105,7 @@ describe("labels of the video analysis row", () => {
         stubCloudLang("en");
         const row = analysis("done", "failed", "running");
         expect(stateLabel(row)).toBe("In progress…");
-        expect(failedPartsLabel(row)).toBe("Failed: Distance ahead");
+        expect(failedPartsLabel(row)).toBe("Failed: Distance");
     });
 
     it("reports a plain failure when every part that applied failed", () => {

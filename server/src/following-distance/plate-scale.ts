@@ -30,11 +30,15 @@ export interface PlatePath {
 }
 
 /** Keeps the sure readings whose plate has a known standard width. `scale` maps original pixels to the view. */
-export function platePaths(readings: readonly PlateReadingRow[], scale: number): PlatePath[] {
+export function platePaths(
+    readings: readonly PlateReadingRow[],
+    scale: number,
+    minCharactersOf: Readonly<Record<string, number>> = PLATE_MIN_CHARACTERS,
+): PlatePath[] {
     const paths: PlatePath[] = [];
     for (const reading of readings) {
         const country = isoCountry(reading.countryCode ?? reading.country);
-        const minCharacters = country ? PLATE_MIN_CHARACTERS[country] : undefined;
+        const minCharacters = country ? minCharactersOf[country] : undefined;
         if (minCharacters === undefined || !(reading.confidence >= MIN_PLATE_CONFIDENCE)) continue;
         if (compactPlateText(reading.number).length < minCharacters) continue;
         // Readings added by hand have no path.

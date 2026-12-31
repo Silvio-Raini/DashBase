@@ -498,8 +498,8 @@ export interface Store {
     ): Promise<void>;
     /** Empty lists when the recording has no analysis. */
     followingDistance(userId: string, assetId: string): Promise<VehicleAnalysis>;
-    /** Ready originals whose estimate is missing or older than `version`. */
-    listVideosNeedingDistance(version: number): Promise<AssetRow[]>;
+    /** Ready originals whose estimate is missing or older than the version of its facing. */
+    listVideosNeedingDistance(frontVersion: number, rearVersion?: number): Promise<AssetRow[]>;
     /** An automatic analysis never replaces an imported one. False when nothing was stored. */
     putVideoAnalysis(userId: string, assetId: string, stored: StoredAnalysis, at: string): Promise<boolean>;
     videoAnalysis(userId: string, assetId: string): Promise<StoredAnalysis | null>;

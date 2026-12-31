@@ -21,6 +21,13 @@ const HOLD_SEC = 0.5;
 
 const isNumber = (value: unknown): value is number => typeof value === "number" && Number.isFinite(value);
 
+export type DistanceFacing = "front" | "rear";
+
+/** Camera the server measured. Older answers without the field count as front. */
+export function readDistanceFacing(body: unknown): DistanceFacing {
+    return (body as { facing?: unknown } | null)?.facing === "rear" ? "rear" : "front";
+}
+
 /** Narrows the response of `GET /api/assets/:id/following-distance`. */
 export function readDistanceSegments(body: unknown): DistanceSegment[] {
     const segments = (body as { segments?: unknown } | null)?.segments;

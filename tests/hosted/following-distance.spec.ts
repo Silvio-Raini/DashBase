@@ -58,7 +58,9 @@ test.beforeEach(async ({ page }) => {
 
 async function mockDistance(page: Page, segments: unknown, options: MockClipOptions = {}): Promise<void> {
     await mockApi(page, true, true, VIDEO, { durationSec: 6, ...options });
-    await page.route(`**/api/assets/${ASSET_ID}/following-distance`, (route) => route.fulfill({ json: { segments } }));
+    await page.route(`**/api/assets/${ASSET_ID}/following-distance`, (route) =>
+        route.fulfill({ json: { segments, facing: "front" } }),
+    );
 }
 
 async function mockAnalysis(
@@ -70,7 +72,7 @@ async function mockAnalysis(
 ): Promise<void> {
     await mockApi(page, true, true, VIDEO, { durationSec: 6, ...options });
     await page.route(`**/api/assets/${ASSET_ID}/following-distance`, (route) =>
-        route.fulfill({ json: { segments, vehicles } }),
+        route.fulfill({ json: { segments, vehicles, facing: "front" } }),
     );
     await page.route(`**/api/assets/${ASSET_ID}/plates`, (route) =>
         route.fulfill({ json: { width: 960, height: 540, readings } }),
@@ -253,18 +255,16 @@ for (const [surface, reviewStatus] of [
     });
 }
 
-test("only the front camera of a capture carries the estimate", async ({ page }) => {
+test("the rear camera shows the estimate only in the large view", async ({ page }) => {
     await mockDistance(page, SEGMENTS);
     await page.route(`**/api/assets/${ASSET_ID}/channels`, (route) =>
         route.fulfill({ json: { assets: [{ id: ASSET_ID }, { id: REAR_ID }] } }),
     );
-    let rearRequests = 0;
     await page.route(`**/api/assets/${REAR_ID}**`, (route) => {
         const rest = new URL(route.request().url()).pathname.replace(`/api/assets/${REAR_ID}`, "");
         if (rest === "/content") return fulfillVideo(route, VIDEO);
         if (rest === "/following-distance") {
-            rearRequests += 1;
-            return route.fulfill({ json: { segments: SEGMENTS } });
+            return route.fulfill({ json: { segments: SEGMENTS, facing: "rear" } });
         }
         if (rest === "/plates") return route.fulfill({ json: { width: 960, height: 540, readings: [] } });
         if (rest === "/gps") return route.fulfill({ json: { points: [] } });
@@ -294,14 +294,36 @@ test("only the front camera of a capture carries the estimate", async ({ page })
     await seek(page, 1);
     await page.locator(TOGGLE).click();
     await expect(page.locator(`${FRONT} ${BADGE}`)).toBeVisible();
-    await expect(page.locator(BADGE)).toHaveCount(1);
-    expect(rearRequests).toBe(0);
+    await expect(page.locator(`${FRONT} ${BADGE}`)).toContainText("Distance ahead");
+    await expect(page.locator(`${REAR} ${BADGE}`)).toBeHidden();
 
     await page.locator(REAR).click();
     await expect(page.locator(FRONT)).toHaveAttribute("data-role", "thumb");
-    await expect(page.locator(BADGE)).toBeHidden();
+    await expect(page.locator(`${FRONT} ${BADGE}`)).toBeHidden();
+    await expect(page.locator(`${REAR} ${BADGE}`)).toBeVisible();
+    await expect(page.locator(`${REAR} ${BADGE}`)).toContainText("Distance behind");
+    await expect(page.locator(`${REAR} ${VALUE}`)).toHaveText("about 7 m");
+
+    await page.keyboard.press("v");
+    await expect(page.locator(REAR)).toHaveAttribute("data-role", "equal");
+    await expect(page.locator(`${FRONT} ${BADGE}`)).toBeVisible();
+    await expect(page.locator(`${REAR} ${BADGE}`)).toBeVisible();
+
     await page.locator(FRONT).click();
-    await expect(page.locator(BADGE)).toBeVisible();
+    await expect(page.locator(`${FRONT} ${BADGE}`)).toBeVisible();
+    await expect(page.locator(`${REAR} ${BADGE}`)).toBeHidden();
+
+    await page.locator(REAR).click();
+    await page.locator("#player-video-analysis-options").click();
+    const distance = page.locator('#player-video-analysis-panel [data-option="showDistance"]');
+    await expect(distance).toContainText("Distance");
+    await expect(distance).toHaveAttribute("aria-checked", "true");
+    await distance.click();
+    await expect(page.locator(`${REAR} ${BADGE}`)).toBeHidden();
+    await expect(page.locator(`${FRONT} ${BADGE}`)).toBeHidden();
+    await distance.click();
+    await expect(page.locator(`${REAR} ${BADGE}`)).toBeVisible();
+    await expect(page.locator(`${REAR} ${BADGE}`)).toContainText("Distance behind");
 });
 
 test("a recording without an estimate shows nothing", async ({ page }) => {
@@ -353,7 +375,7 @@ test("an estimate that arrives after the toggle was switched on appears at once"
     });
     await page.route(`**/api/assets/${ASSET_ID}/following-distance`, async (route) => {
         await held;
-        await route.fulfill({ json: { segments: SEGMENTS, vehicles: VEHICLES } });
+        await route.fulfill({ json: { segments: SEGMENTS, vehicles: VEHICLES, facing: "front" } });
     });
     await page.route(`**/api/assets/${ASSET_ID}/video-analysis`, (route) =>
         route.fulfill({
@@ -457,7 +479,7 @@ test.describe("phone", () => {
             .locator("#player-overflow-menu")
             .getByRole("button", { name: "Optionen für die Videoanalyse" })
             .tap();
-        const option = page.getByRole("checkbox", { name: "Abstand nach vorn" });
+        const option = page.getByRole("checkbox", { name: "Abstand" });
         await option.tap();
         await expectNoLine(page);
         await option.tap();
