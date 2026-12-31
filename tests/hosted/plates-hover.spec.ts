@@ -136,6 +136,9 @@ test("the public gallery hover shows a plate and keeps owner search off the page
     await waitForView(page);
     await waitForVideo(page, ".public-player");
     await expect(page.locator(".dashbase-topnav")).toHaveCount(0);
+    await expect(page.locator("#player-video-analysis")).toBeHidden();
+    await expect(page.locator("#player-video-analysis-options-wrap")).toBeHidden();
+    await expect(page.locator(".plate-outline")).toHaveCount(0);
     await expect(page.getByRole("link", { name: "Plates" })).toHaveCount(0);
     await expect(page.getByRole("searchbox", { name: "Search plates" })).toHaveCount(0);
     const berlin = await pointOnPlate(page, ".public-player", BERLIN.box);
@@ -154,6 +157,9 @@ test("a share page hover shows the stored reading", async ({ page }) => {
     await waitForView(page);
     await waitForVideo(page, ".public-player");
     await expect(page.getByRole("link", { name: "Plates" })).toHaveCount(0);
+    await expect(page.locator("#player-video-analysis")).toBeHidden();
+    await expect(page.locator("#player-video-analysis-options-wrap")).toBeHidden();
+    await expect(page.locator(".plate-outline")).toHaveCount(0);
     const munich = await pointOnPlate(page, ".public-player", MUNICH.box);
     await page.mouse.move(munich.x, munich.y);
     await expect(page.locator(".plate-callout:not([hidden])")).toContainText("M XY 987");

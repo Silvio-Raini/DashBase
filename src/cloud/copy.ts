@@ -129,6 +129,7 @@ export type CloudKey =
     | "processingStepPlates"
     | "processingStepDistance"
     | "processingStepAnalysis"
+    | "processingPartTraffic"
     | "processingStateWaiting"
     | "processingStateRunning"
     | "processingStateRetrying"
@@ -137,6 +138,7 @@ export type CloudKey =
     | "processingStateSkipped"
     | "processingStateNoGps"
     | "processingStateFailed"
+    | "processingStatePartlyFailed"
     | "processingWaitingCameras"
     | "processingWaitingUpload"
     | "processingStepFailedNote"
@@ -344,8 +346,9 @@ const en: Record<CloudKey, string> = {
     processingStepGps: "GPS track",
     processingStepPlayback: "Playback copy",
     processingStepPlates: "Plates",
-    processingStepDistance: "Distance ahead",
+    processingStepDistance: "Distance",
     processingStepAnalysis: "Video analysis",
+    processingPartTraffic: "Traffic and lanes",
     processingStateWaiting: "Waiting",
     processingStateRunning: "In progress…",
     processingStateRetrying: "Trying again",
@@ -354,6 +357,7 @@ const en: Record<CloudKey, string> = {
     processingStateSkipped: "Not needed",
     processingStateNoGps: "No GPS data",
     processingStateFailed: "Failed",
+    processingStatePartlyFailed: "Partly failed",
     processingWaitingCameras: "Waiting for the other cameras",
     processingWaitingUpload: "Waiting for related uploads",
     processingStepFailedNote: "You can still review this recording.",
@@ -649,8 +653,9 @@ const de: Record<CloudKey, string> = {
     processingStepGps: "GPS-Track",
     processingStepPlayback: "Wiedergabekopie",
     processingStepPlates: "Kennzeichen",
-    processingStepDistance: "Abstand nach vorn",
+    processingStepDistance: "Abstand",
     processingStepAnalysis: "Videoanalyse",
+    processingPartTraffic: "Verkehr und Fahrspuren",
     processingStateWaiting: "Wartet",
     processingStateRunning: "Läuft…",
     processingStateRetrying: "Neuer Versuch",
@@ -659,6 +664,7 @@ const de: Record<CloudKey, string> = {
     processingStateSkipped: "Nicht nötig",
     processingStateNoGps: "Keine GPS-Daten",
     processingStateFailed: "Fehlgeschlagen",
+    processingStatePartlyFailed: "Teilweise fehlgeschlagen",
     processingWaitingCameras: "Wartet auf die anderen Kameras",
     processingWaitingUpload: "Wartet auf zugehörige Uploads",
     processingStepFailedNote: "Du kannst die Aufnahme trotzdem prüfen.",

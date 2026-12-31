@@ -4,7 +4,12 @@ export type CaptureChannel = "front" | "rear" | "interior" | "side";
 
 /** Mirrors the exports of src/cloud/capture-frames.ts. */
 interface CaptureFrames {
-    filenameFacts(filename: string): { startMs: number | null; channel: CaptureChannel | null };
+    filenameFacts(filename: string): {
+        startMs: number | null;
+        channel: CaptureChannel | null;
+        confident: boolean;
+        parking: boolean;
+    };
     groupCaptures(
         recordings: readonly {
             id: string;

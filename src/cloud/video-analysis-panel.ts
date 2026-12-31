@@ -1,6 +1,6 @@
 // The options of the video analysis: which categories and vehicle types are
-// drawn, in which colors, and whether the distance line and the drivable
-// area are shown.
+// drawn, in which colors, and whether the distance line, the plate outlines
+// and the drivable area are shown.
 
 import { t } from "../i18n/index.js";
 import type { I18nKey } from "../i18n/keys.js";
@@ -61,6 +61,7 @@ export interface AnalysisOptions {
     /** Vehicle boxes of recordings without a full analysis. */
     hasVehicleBoxes?: boolean;
     hasDistance?: boolean;
+    hasPlates?: boolean;
 }
 
 const offered = new Set<AnalysisOptions>();
@@ -84,10 +85,11 @@ export function offerAnalysisOptions(options: AnalysisOptions): () => void {
 
 function mergedOptions(): AnalysisOptions {
     const merged: AnalysisOptions = {};
-    for (const { contents, hasVehicleBoxes, hasDistance } of offered) {
+    for (const { contents, hasVehicleBoxes, hasDistance, hasPlates } of offered) {
         if (contents) merged.contents = contents;
         if (hasVehicleBoxes) merged.hasVehicleBoxes = true;
         if (hasDistance) merged.hasDistance = true;
+        if (hasPlates) merged.hasPlates = true;
     }
     return merged;
 }
@@ -227,12 +229,25 @@ function fill(panel: HTMLElement, options: AnalysisOptions): Array<() => void> {
     };
 
     const nodes: HTMLElement[] = [el("div", "view-menu-popover__header", t("videoAnalysis.toggle"))];
+    // First, so the former player bar control stays in reach without scrolling on a phone.
+    if (options.hasPlates) {
+        nodes.push(
+            checkRow(
+                "showPlates",
+                ct("plateOutlines"),
+                (settings) => settings.showPlates,
+                (draft, next) => {
+                    draft.showPlates = next;
+                },
+            ),
+        );
+    }
     const addDistance = (): void => {
         if (!options.hasDistance) return;
         nodes.push(
             checkRow(
                 "showDistance",
-                t("followingDistance.label"),
+                t("followingDistance.option"),
                 (settings) => settings.showDistance,
                 (draft, next) => {
                     draft.showDistance = next;
@@ -241,7 +256,7 @@ function fill(panel: HTMLElement, options: AnalysisOptions): Array<() => void> {
         );
     };
     for (const category of ANALYSIS_CATEGORIES) {
-        // Without a full analysis only what the distance estimate brings is listed.
+        // Without a full analysis only what the other overlays bring is listed.
         if (!options.contents && !contents.categories.has(category)) continue;
         const toggle = CATEGORY_TOGGLES[category];
         const label = t(CATEGORY_LABELS[category]);

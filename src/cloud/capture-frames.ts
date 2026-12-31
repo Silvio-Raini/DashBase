@@ -3,7 +3,7 @@
 // classifiers and frame grouping.
 
 import { cameraFingerprint } from "../parsers/camera-fingerprint.js";
-import { classifyFilenameChannel, classifyFilenameTime } from "../parsers/filename/index.js";
+import { classifyFilenameChannel, classifyFilenameMode, classifyFilenameTime } from "../parsers/filename/index.js";
 import type { Channel, VendorFile } from "../parsers/types.js";
 import {
     candidateGroupingKey,
@@ -39,6 +39,10 @@ export interface CaptureMember {
 export interface FilenameFacts {
     startMs: number | null;
     channel: Channel | null;
+    /** True when the filename names the mount, not only a guessed index letter. */
+    confident: boolean;
+    /** True when the filename marks a parking recording. */
+    parking: boolean;
 }
 
 interface ClassifiedName {
@@ -55,11 +59,21 @@ const classified = new Map<string, ClassifiedName>();
 
 export function filenameFacts(filename: string): FilenameFacts {
     const known = classified.get(filename);
-    if (known) return { startMs: known.startMs, channel: known.fields.channel };
+    if (known) {
+        return {
+            startMs: known.startMs,
+            channel: known.fields.channel,
+            confident: known.fields.channelConfident,
+            parking: known.fields.recordingMode === "parking",
+        };
+    }
     const file = vendorFile(filename);
+    const match = classifyFilenameChannel(file);
     return {
         startMs: classifyFilenameTime(file)?.getTime() ?? null,
-        channel: classifyFilenameChannel(file)?.channel ?? null,
+        channel: match?.channel ?? null,
+        confident: match?.confident ?? false,
+        parking: classifyFilenameMode(file) === "parking",
     };
 }
 

@@ -4,6 +4,7 @@ import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { iouOf } from "../plates/geometry.js";
 import { type OnnxModel, openOnnxModel } from "../plates/onnx.js";
+import type { DistanceFacing } from "./calibration.js";
 import {
     isInMeasuredPart,
     type Rect,
@@ -90,11 +91,17 @@ export interface VehicleScan {
 }
 
 export interface VehicleScanner {
-    scan(input: { path: string; width: number; height: number; durationSec: number | null }): Promise<VehicleScan>;
+    scan(input: {
+        path: string;
+        width: number;
+        height: number;
+        durationSec: number | null;
+        facing?: DistanceFacing;
+    }): Promise<VehicleScan>;
 }
 
 export const localVehicleScanner: VehicleScanner = {
-    async scan({ path, width, height, durationSec }) {
+    async scan({ path, width, height, durationSec, facing = "front" }) {
         const modelPath = vehicleModelPath();
         if (!modelPath) throw new Error("vehicle model missing");
         modelPromise ??= openOnnxModel(modelPath).catch((err: unknown) => {
@@ -120,11 +127,11 @@ export const localVehicleScanner: VehicleScanner = {
             const lookLow = () => look(pixels, rows - INPUT_H, lower);
             const lookHigh = () => look(pixels, 0, upper);
             let boxes = await (isHigh ? lookHigh() : lookLow());
-            if (lower.y > 0 && needsSecondLook(boxes, isHigh, lower, upper, view)) {
+            if (lower.y > 0 && needsSecondLook(boxes, isHigh, lower, upper, view, facing)) {
                 const below = isHigh ? await lookLow() : boxes;
                 const above = isHigh ? boxes : await lookHigh();
                 boxes = mergeLooks(below, above, lower, upper);
-                isHigh = fitsHigh(boxes, lower, upper, view);
+                isHigh = fitsHigh(boxes, lower, upper, view, facing);
             }
             frames.push({ t: frames.length / fps, boxes });
         }
@@ -136,8 +143,8 @@ function edgeOf(region: Rect): number {
     return (EDGE * region.h) / INPUT_H;
 }
 
-function sureAhead(boxes: readonly VehicleBox[], view: VehicleView): VehicleBox[] {
-    return boxes.filter((box) => box.score >= MIN_SECOND_LOOK_SCORE && isInMeasuredPart(box, view));
+function sureAhead(boxes: readonly VehicleBox[], view: VehicleView, facing: DistanceFacing): VehicleBox[] {
+    return boxes.filter((box) => box.score >= MIN_SECOND_LOOK_SCORE && isInMeasuredPart(box, view, facing));
 }
 
 const reachesAbove = (box: Rect, lower: Rect) => box.y <= lower.y + edgeOf(lower);
@@ -155,15 +162,22 @@ export function needsSecondLook(
     lower: Rect,
     upper: Rect,
     view: VehicleView,
+    facing: DistanceFacing = "front",
 ): boolean {
-    const ahead = sureAhead(boxes, view);
+    const ahead = sureAhead(boxes, view, facing);
     if (!isHigh) return ahead.some((box) => reachesAbove(box, lower));
     return ahead.some((box) => reachesBelow(box, upper)) || !ahead.some((box) => reachesAbove(box, lower));
 }
 
 /** Whether the next frame is better served by the upper pass, as with a camera tilted down. */
-export function fitsHigh(boxes: readonly VehicleBox[], lower: Rect, upper: Rect, view: VehicleView): boolean {
-    const ahead = sureAhead(boxes, view);
+export function fitsHigh(
+    boxes: readonly VehicleBox[],
+    lower: Rect,
+    upper: Rect,
+    view: VehicleView,
+    facing: DistanceFacing = "front",
+): boolean {
+    const ahead = sureAhead(boxes, view, facing);
     return ahead.some((box) => reachesAbove(box, lower)) && !ahead.some((box) => reachesBelow(box, upper));
 }
 
