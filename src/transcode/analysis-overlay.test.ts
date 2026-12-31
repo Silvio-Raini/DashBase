@@ -175,6 +175,44 @@ describe("buildAnalysisBurnIn", () => {
         expect(buildAnalysisBurnIn(trip, ["front"], 0, 30, analysisOf, testPaint, "latin")).toBeNull();
     });
 
+    it("follows the drivable area toggle chosen in the player", () => {
+        const trip = groupTrips([testCandidate("front", 1000, 60)])[0]!;
+        const frame: AnalysisFrame = {
+            ...testFrame(0, [0, 0, 10, 10]),
+            pedestrians: [],
+            drivableArea: [
+                [0, 500],
+                [500, 250],
+                [1000, 500],
+            ],
+        };
+        const analysis: VideoAnalysis = { videoId: "one", fps: 30, width: 1000, height: 500, frames: [frame] };
+        const burned = (showDrivableArea: boolean): Rect | undefined => {
+            const paint = testPaint();
+            paint.settings = { ...paint.settings, showDrivableArea };
+            const burnIn = structuredClone(
+                buildAnalysisBurnIn(
+                    trip,
+                    ["front"],
+                    0,
+                    30,
+                    () => analysis,
+                    () => paint,
+                    "latin",
+                )!,
+            );
+            const segment = analysisForSegment(burnIn, "front", sliceTripChannelForRange(trip, "front", 0, 30)[0]!);
+            const canvas = recordingCanvas();
+            analysisOverlayAt(burnIn, segment, 0, 1000, 500)!(canvas.ctx, {
+                source: FULL,
+                dest: { x: 0, y: 0, w: 1000, h: 500 },
+            });
+            return canvas.takeOutline();
+        };
+        expectRect(burned(true), [0, 250, 1000, 250]);
+        expect(burned(false)).toBeUndefined();
+    });
+
     it("maps content time to the file time of each slice", () => {
         const first = testCandidate("front", 1000, 60);
         // A pause before the second file takes no room on the content axis.

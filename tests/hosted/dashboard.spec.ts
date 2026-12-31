@@ -6,7 +6,7 @@ test.beforeEach(async ({ page }) => {
     await presetLocalStorage(page);
 });
 
-test("an empty overview keeps zero tiles, dashes and the library hint", async ({ page }) => {
+test("an empty overview keeps zero tiles, dashes and the place rankings", async ({ page }) => {
     await mockApi(page, true);
     await page.goto("/en/dashboard");
     await waitForView(page);
@@ -18,20 +18,18 @@ test("an empty overview keeps zero tiles, dashes and the library hint", async ({
     await expect(overview.locator('[data-stat="storage"] .stat-value')).toHaveText("0 GB");
     await expect(overview.locator('[data-stat="total-duration"] .stat-value')).toHaveText("0:00");
     await expect(overview.locator('[data-stat="distance"] .stat-value')).toHaveText("–");
-    await expect(overview.getByRole("heading", { name: "Recent recordings" })).toBeVisible();
     await expect(overview.getByRole("heading", { name: "From the driven route" })).toBeVisible();
     await expect(overview.getByRole("heading", { name: "From recognized plates" })).toBeVisible();
     await expect(overview.getByText("No cities or countries from the driven route yet.")).toBeVisible();
     await expect(overview.getByText("No cities or countries from recognized plates yet.")).toBeVisible();
-    await expect(overview.getByText("No approved recordings yet")).toBeVisible();
-    await expect(overview.getByRole("link", { name: "Library" })).toBeVisible();
+    await expect(overview.getByRole("heading", { name: "Recent recordings" })).toHaveCount(0);
 
     await page.goto("/de/dashboard");
     await waitForView(page);
     await expect(page.locator("#dashbase-platform .dashboard-page h1")).toHaveText("Übersicht");
     await expect(page.locator('#dashbase-platform [data-stat="storage"] .stat-value')).toHaveText("0 GB");
     await expect(page.locator('#dashbase-platform [data-stat="average-length"] .stat-value')).toHaveText("–");
-    await expect(page.locator("#dashbase-platform").getByText("Noch keine freigegebenen Aufnahmen")).toBeVisible();
+    await expect(page.locator("#dashbase-platform").getByRole("heading", { name: "Neueste Aufnahmen" })).toHaveCount(0);
     await expect(
         page.locator("#dashbase-platform").getByRole("heading", { name: "Aus der gefahrenen Route" }),
     ).toBeVisible();
@@ -40,7 +38,7 @@ test("an empty overview keeps zero tiles, dashes and the library hint", async ({
     ).toBeVisible();
 });
 
-test("a filled overview shows recordings, activity and linked tiles", async ({ page }) => {
+test("a filled overview shows activity and linked tiles", async ({ page }) => {
     await mockApi(page, true, true);
     await page.route("**/api/me/summary", (route) =>
         route.fulfill({
@@ -105,7 +103,8 @@ test("a filled overview shows recordings, activity and linked tiles", async ({ p
     await expect(overview.locator('[data-stat="pending"] .stat-value')).toHaveText("2");
     await expect(overview.locator('[data-stat="distance"] .stat-value')).toHaveText("12.4 km");
     await expect(overview.locator('[data-stat="playlists"] .stat-value')).toHaveText("3");
-    await expect(overview.locator(".media-card")).toHaveCount(1);
+    await expect(overview.locator(".media-card")).toHaveCount(0);
+    await expect(overview.getByRole("heading", { name: "Recent recordings" })).toHaveCount(0);
     await expect(overview.locator(".activity")).toContainText("clip-no-gps.mp4");
 
     await overview.locator('[data-stat="approved"]').click();
@@ -258,7 +257,7 @@ test.describe("on a narrow overview", () => {
             const box = (await tile.boundingBox())!;
             expect(box.height).toBeGreaterThanOrEqual(40);
         }
-        await expect(page.locator("#dashbase-platform .media-card")).toBeVisible();
+        await expect(page.locator("#dashbase-platform .media-card")).toHaveCount(0);
         const route = page.locator('#dashbase-platform [data-ranking="route"]');
         const plates = page.locator('#dashbase-platform [data-ranking="plates"]');
         await expect(route).toBeVisible();

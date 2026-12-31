@@ -18,7 +18,6 @@ export type CloudKey =
     | "tripCount"
     | "tripCountOne"
     | "favorites"
-    | "recent"
     | "emptyLibrary"
     | "emptyLibraryTitle"
     | "emptyLibraryHint"
@@ -274,6 +273,7 @@ export type CloudKey =
     | "clearTrimBody"
     | "revokeSessionTitle"
     | "revokeSessionBody"
+    | "analysisDrivableArea"
     | "analysisSolidLines"
     | "analysisSolidLineWarning"
     | "analysisTurnSignals"
@@ -307,7 +307,6 @@ const en: Record<CloudKey, string> = {
     tripCount: "Trips",
     tripCountOne: "Trip",
     favorites: "Favorites",
-    recent: "Recent recordings",
     emptyLibrary: "No approved recordings yet.",
     emptyLibraryTitle: "No approved recordings yet",
     emptyLibraryHint: "Upload recordings in the library, then approve them under Pending.",
@@ -578,6 +577,7 @@ const en: Record<CloudKey, string> = {
         "The saved cut will be removed. The whole recording will show everywhere again, including on shared links.",
     revokeSessionTitle: "Revoke session?",
     revokeSessionBody: "This device will be signed out. To sign in there again, you need your password or a passkey.",
+    analysisDrivableArea: "Drivable area",
     analysisSolidLines: "No overtaking",
     analysisSolidLineWarning: "No overtaking warning",
     analysisTurnSignals: "Turn signals",
@@ -612,7 +612,6 @@ const de: Record<CloudKey, string> = {
     tripCount: "Fahrten",
     tripCountOne: "Fahrt",
     favorites: "Favoriten",
-    recent: "Neueste Aufnahmen",
     emptyLibrary: "Noch keine freigegebenen Aufnahmen.",
     emptyLibraryTitle: "Noch keine freigegebenen Aufnahmen",
     emptyLibraryHint: "Lade Aufnahmen in der Mediathek hoch und schalte sie unter Ausstehend frei.",
@@ -885,6 +884,7 @@ const de: Record<CloudKey, string> = {
     revokeSessionTitle: "Sitzung widerrufen?",
     revokeSessionBody:
         "Dieses Gerät wird abgemeldet. Um dich dort wieder anzumelden, brauchst du dein Passwort oder einen Passkey.",
+    analysisDrivableArea: "Fahrbahnfläche",
     analysisSolidLines: "Überholverbot",
     analysisSolidLineWarning: "Warnung am Überholverbot",
     analysisTurnSignals: "Blinker",

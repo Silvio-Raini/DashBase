@@ -1,5 +1,6 @@
 // The options of the video analysis: which categories and vehicle types are
-// drawn, in which colors, and whether the distance line is shown.
+// drawn, in which colors, and whether the distance line and the drivable
+// area are shown.
 
 import { t } from "../i18n/index.js";
 import type { I18nKey } from "../i18n/keys.js";
@@ -14,6 +15,7 @@ import {
     VEHICLE_TYPES,
     type VehicleType,
 } from "../video-analysis/types.js";
+import { ct } from "./copy.js";
 import { el, ICONS, lucide } from "./elements.js";
 import { isAnalysisShown, subscribeAnalysis } from "./video-analysis.js";
 import { maneuverRows } from "./video-analysis-maneuver-options.js";
@@ -290,6 +292,20 @@ function fill(panel: HTMLElement, options: AnalysisOptions): Array<() => void> {
                     }),
                 ),
             );
+        }
+        if (category === "lanes" && options.contents) {
+            const area = checkRow(
+                "showDrivableArea",
+                ct("analysisDrivableArea"),
+                (settings) => settings.showDrivableArea,
+                (draft, next) => {
+                    draft.showDrivableArea = next;
+                },
+                // The area shares the color of the own lane, which only the lanes offer otherwise.
+                contents.hasDrivableArea && !contents.categories.has("lanes") ? "lane-same" : undefined,
+            );
+            if (!contents.hasDrivableArea) markEmpty(area);
+            nodes.push(area);
         }
     }
 

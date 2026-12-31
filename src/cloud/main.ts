@@ -188,7 +188,6 @@ interface DashboardSummary {
     bytes: number;
     trips: number;
     favorites: number;
-    recent: Asset[];
     uploaded: number;
     pending: number;
     processing: number;
@@ -275,10 +274,7 @@ async function dashboardPage(): Promise<HTMLElement> {
             },
         ]),
         dashboardPlaceRankings(summary.routePlaces, summary.platePlaces),
-        text("h2", ct("recent")),
     );
-    if (summary.recent.length > 0) page.append(assetList(summary.recent));
-    else page.append(emptyLibrary(buttonLink(appHref("/library"), ct("library"), "primary")));
     if (notifications.notifications.length > 0) {
         page.append(text("h2", ct("activity")));
         const list = el("ul", "activity");
@@ -420,12 +416,6 @@ function scheduleLibraryRefresh(): void {
         const { path, params } = readRoute();
         if (path === "/library" && !(params.get("assets") ?? "").trim()) void render();
     }, 5000);
-}
-
-function assetList(assets: Asset[], view: "grid" | "list" = "grid"): HTMLElement {
-    const wrap = el("div", view === "grid" ? "media-grid" : "media-list");
-    for (const asset of assets) wrap.append(mediaCard(asset, view));
-    return wrap;
 }
 
 function groupedAssetList(assets: Asset[], view: "grid" | "list"): HTMLElement {

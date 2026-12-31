@@ -97,6 +97,20 @@ function paintedPixels(page: Page): Promise<number> {
     });
 }
 
+/** Opacity of the canvas at a point of the 960 by 540 analysis frame. */
+function alphaAt(page: Page, selector: string, x: number, y: number): Promise<number> {
+    return page.locator(selector).evaluate(
+        (canvas: HTMLCanvasElement, [fx, fy]) => {
+            const { width, height } = canvas;
+            const scale = Math.min(width / 960, height / 540);
+            const cx = Math.round((width - 960 * scale) / 2 + fx! * scale);
+            const cy = Math.round((height - 540 * scale) / 2 + fy! * scale);
+            return canvas.getContext("2d")!.getImageData(cx, cy, 1, 1).data[3]!;
+        },
+        [x, y],
+    );
+}
+
 async function expectCarAt(page: Page, time: number): Promise<void> {
     await expect
         .poll(async () => Math.abs(((await leftEdgeOf(page, CAR)) ?? -1000) - (300 + time * 40)))
@@ -257,6 +271,103 @@ test("solid lines, turn signals and lane change paths each switch off on their o
     await option(page, "showLaneChangePaths").click();
     await expect(canvas).toHaveAttribute("data-drawn", "");
     expect(await paintedPixels(page)).toBe(0);
+});
+
+test("the drivable area switches off apart from the lanes, also in the export", async ({ page }) => {
+    const frames = Array.from({ length: 12 }, (_, i) => ({
+        t: i / 2,
+        lanes: [
+            {
+                id: "l1",
+                direction: "same",
+                style: "solid",
+                points: [
+                    [300, 530],
+                    [440, 330],
+                ],
+            },
+            {
+                id: "l2",
+                direction: "same",
+                style: "solid",
+                points: [
+                    [660, 530],
+                    [520, 330],
+                ],
+            },
+        ],
+        drivableArea: [
+            [20, 530],
+            [400, 320],
+            [560, 320],
+            [940, 530],
+        ],
+        solidLines: [
+            {
+                id: "sl1",
+                points: [
+                    [150, 300],
+                    [300, 280],
+                ],
+                status: "normal",
+            },
+        ],
+    }));
+    await mockApi(page, true, true, VIDEO, { durationSec: 6 });
+    await page.route(ROUTE, (route) =>
+        route.fulfill({ json: { videoId: ASSET_ID, fps: 30, width: 960, height: 540, frames } }),
+    );
+    const canvas = page.locator(CANVAS);
+    const area = option(page, "showDrivableArea");
+    const outside = (selector: string) => alphaAt(page, selector, 180, 480);
+    const ownLane = (selector: string) => alphaAt(page, selector, 480, 480);
+    const everything = "lanes:2 drivableArea:1 solidLines:1";
+    const withoutArea = "lanes:2 solidLines:1";
+
+    await open(page);
+    await seek(page, 1.25);
+    await page.locator(TOGGLE).click();
+    await expect(canvas).toHaveAttribute("data-drawn", everything);
+    expect(await outside(CANVAS)).toBeGreaterThan(0);
+
+    await page.locator(OPTIONS).click();
+    await expect(page.getByRole("checkbox", { name: "Drivable area" })).toBeChecked();
+    await area.click();
+    await expect(area).toHaveAttribute("aria-checked", "false");
+    await expect(canvas).toHaveAttribute("data-drawn", withoutArea);
+    expect(await outside(CANVAS), "nothing of the wide area").toBe(0);
+    expect(await ownLane(CANVAS), "the fill of the own lane stays").toBeGreaterThan(0);
+    await expect(option(page, "showLanes")).toHaveAttribute("aria-checked", "true");
+    await expect(option(page, "showSolidLineAlerts")).toHaveAttribute("aria-checked", "true");
+
+    await area.click();
+    await option(page, "showLanes").click();
+    await expect(canvas).toHaveAttribute("data-drawn", "drivableArea:1 solidLines:1");
+    expect(await outside(CANVAS)).toBeGreaterThan(0);
+    await option(page, "showLanes").click();
+    await area.click();
+    await page.keyboard.press("Escape");
+
+    const preview = ".analysis-preview-canvas";
+    const previewExport = async () => {
+        await page.locator("#player-download").click();
+        await page.locator('#export-panel-download-mode button[data-mode="custom"]').click();
+        await page.locator("#export-panel-analysis").check();
+    };
+    await previewExport();
+    await expect.poll(() => ownLane(preview)).toBeGreaterThan(0);
+    expect(await outside(preview), "the export preview follows the toggle").toBe(0);
+
+    await open(page, "de/library");
+    await seek(page, 1.25);
+    await page.locator(TOGGLE).click();
+    await expect(canvas, "the choice survives a reload").toHaveAttribute("data-drawn", withoutArea);
+    await page.locator(OPTIONS).click();
+    await page.getByRole("checkbox", { name: "Fahrbahnfläche" }).click();
+    await expect(canvas).toHaveAttribute("data-drawn", everything);
+    await page.keyboard.press("Escape");
+    await previewExport();
+    await expect.poll(() => outside(preview)).toBeGreaterThan(0);
 });
 
 test("a chosen color replaces the default until colors are reset", async ({ page }) => {
@@ -421,5 +532,7 @@ test.describe("phone", () => {
             "data-drawn",
             "cyclists:1 vehicles:2 trafficSigns:1 trafficLights:1",
         );
+        await option(page, "showDrivableArea").tap();
+        await expect(option(page, "showDrivableArea")).toHaveAttribute("aria-checked", "false");
     });
 });

@@ -37,6 +37,28 @@ describe("video analysis view", () => {
         const contents = contentsOf([{ videoId: "a", fps: 30, width: 10, height: 10, frames: [frame] }]);
         expect([...contents.categories]).toEqual(["vehicles"]);
         expect([...contents.vehicleTypes]).toEqual(["van"]);
+        expect(contents.hasDrivableArea).toBeFalsy();
         expect(describeFrame(frame)).toBe("vehicles:1");
+    });
+
+    it("lists the drivable area apart from the lanes", () => {
+        const frame = {
+            t: 0,
+            pedestrians: [],
+            cyclists: [],
+            vehicles: [],
+            trafficSigns: [],
+            trafficLights: [],
+            lanes: [],
+            drivableArea: [
+                [0, 10],
+                [5, 5],
+                [10, 10],
+            ] as const,
+        };
+        const contents = contentsOf([{ videoId: "a", fps: 30, width: 10, height: 10, frames: [frame] }]);
+        expect(contents.hasDrivableArea).toBe(true);
+        expect([...contents.categories]).toEqual([]);
+        expect(describeFrame(frame)).toBe("drivableArea:1");
     });
 });
