@@ -3,7 +3,7 @@ import path from "node:path";
 import type { Page } from "@playwright/test";
 import { expect, pausePlayback, presetLocalStorage, shot, test } from "../e2e/_fixtures.js";
 import { ASSET_ID, CLIP, fulfillVideo, type MockClipOptions, mockApi, waitForCloudPlayback } from "./_api.js";
-import { waitForVideo } from "./_plates.js";
+import { setPlateOutlines, waitForVideo } from "./_plates.js";
 
 const VIDEO = path.join(CLIP, "../../following-distance/vehicle-ahead.mp4");
 const REAR_ID = "7c9e6679-7425-40de-944b-e07fc1f90ae7";
@@ -26,7 +26,6 @@ const SEGMENTS = [stretch(0, 2, 7), stretch(4, 5.5, 18, FAR)];
 const TOGGLE = "#player-video-analysis";
 const VEHICLE = '.analysis-layer[data-analysis="vehicles"] .analysis-box';
 const PLATE = ".plate-outline";
-const PLATE_TOGGLE = "#player-plate-outlines";
 const VEHICLE_COLOR = "rgb(88, 86, 214)";
 const PLATE_COLOR = "rgb(245, 197, 24)";
 
@@ -238,10 +237,11 @@ for (const [surface, reviewStatus] of [
         await mockAnalysis(page, [PLATE_READING], { reviewStatus }, [], []);
         await open(page, `en/${surface}`);
         await seek(page, 1);
-        await expect(page.locator(TOGGLE)).toBeHidden();
-        await page.locator(PLATE_TOGGLE).click();
+        await expect(page.locator("#player-plate-outlines")).toHaveCount(0);
+        await expect(page.locator(TOGGLE)).toHaveAttribute("aria-pressed", "false");
+        await setPlateOutlines(page, true);
         await expect(page.locator(PLATE)).toHaveCount(1);
-        await page.locator(PLATE_TOGGLE).click();
+        await setPlateOutlines(page, false);
 
         await mockAnalysis(page, [], { reviewStatus }, []);
         await open(page, `en/${surface}`);
@@ -326,7 +326,7 @@ test("the video analysis shows vehicles and the estimate beside the plate outlin
     await shot(page, "video-analysis-desktop-off");
 
     await toggle.click();
-    await page.locator(PLATE_TOGGLE).click();
+    await setPlateOutlines(page, true, "de");
     await expectBothKinds(page);
     await expectLine(page, NEAR);
     await page.mouse.move(700, 100);
@@ -476,14 +476,14 @@ test.describe("phone", () => {
         await expect(page.locator(TOGGLE)).toHaveAttribute("aria-pressed", "false");
         await expectNoLine(page);
         await switchAnalysis(page);
-        await page.locator("#player-overflow").tap();
-        await page.locator("#player-overflow-menu").getByRole("button", { name: "Kennzeichen hervorheben" }).tap();
+        await setPlateOutlines(page, true, "de");
         await expectBothKinds(page);
         await expectLine(page, NEAR);
         await shot(page, "video-analysis-phone");
 
         await switchAnalysis(page);
         await expect(page.locator(".analysis-box")).toHaveCount(0);
+        await expect(page.locator(PLATE)).toHaveCount(0);
         await expectNoLine(page);
     });
 });

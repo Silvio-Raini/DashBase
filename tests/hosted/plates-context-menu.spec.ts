@@ -2,10 +2,17 @@ import { statSync } from "node:fs";
 import type { Locator, Page } from "@playwright/test";
 import { acceptDelete, boxOf, expect, pausePlayback, presetLocalStorage, shot, test } from "../e2e/_fixtures.js";
 import { ASSET_ID, CLIP, fulfillVideo, mockApi, waitForCloudPlayback } from "./_api.js";
-import { closePlateDialog, editPlate, openPlateDialog, pointOnPlate, waitForVideo } from "./_plates.js";
+import {
+    closePlateDialog,
+    editPlate,
+    openPlateDialog,
+    pointOnPlate,
+    setPlateOutlines,
+    waitForVideo,
+} from "./_plates.js";
 
 const REAR_ID = "7c9e6679-7425-40de-944b-e07fc1f90ae7";
-const TOGGLE = "#player-plate-outlines";
+const OPTIONS_WRAP = "#player-video-analysis-options-wrap";
 const MENU = ".plate-menu";
 const OUTLINE = ".plate-outline";
 const CALLOUT = ".plate-callout:not([hidden])";
@@ -102,7 +109,7 @@ async function open(page: Page, lang = "en"): Promise<void> {
     await waitForVideo(page, "#player");
     await pausePlayback(page);
     await expect(page.locator("#dashbase-plate-opener")).toHaveAttribute("data-phase", "ready");
-    await expect(page.locator(TOGGLE)).not.toHaveAttribute("hidden");
+    await expect(page.locator("#player-video-analysis")).not.toHaveAttribute("hidden");
 }
 
 async function rightClick(page: Page, box: MockReading["box"]): Promise<void> {
@@ -133,7 +140,7 @@ test("a right-click opens the menu of the plate under the pointer only while out
     await rightClick(page, BERLIN.box);
     await expect(menu).toHaveCount(0);
 
-    await page.locator(TOGGLE).click();
+    await setPlateOutlines(page, true);
     await expect(page.locator(OUTLINE)).toHaveCount(2);
     await rightClick(page, EMPTY);
     await expect(menu).toHaveCount(0);
@@ -161,7 +168,7 @@ test("a right-click opens the menu of the plate under the pointer only while out
     await expect(menu).toHaveCount(0);
     await expectStillPaused(page);
 
-    await page.locator(TOGGLE).click();
+    await setPlateOutlines(page, false);
     await rightClick(page, BERLIN.box);
     await expect(menu).toHaveCount(0);
 });
@@ -169,7 +176,7 @@ test("a right-click opens the menu of the plate under the pointer only while out
 test("opening the menu pauses playback", async ({ page }) => {
     await mockPlates(page);
     await open(page);
-    await page.locator(TOGGLE).click();
+    await setPlateOutlines(page, true);
     await page.locator("#player").evaluate((video: HTMLVideoElement) => {
         video.currentTime = 0;
         video.playbackRate = 0.25;
@@ -183,7 +190,7 @@ test("opening the menu pauses playback", async ({ page }) => {
 test("Edit opens the form of that plate and keeps confidence read-only", async ({ page }) => {
     const state = await mockPlates(page);
     await open(page);
-    await page.locator(TOGGLE).click();
+    await setPlateOutlines(page, true);
     await (await openMenu(page, SIGN)).getByRole("menuitem", { name: "Edit" }).click();
     await expect(page.locator(MENU)).toHaveCount(0);
 
@@ -214,7 +221,7 @@ test("Edit opens the form of that plate and keeps confidence read-only", async (
 test("Delete asks first and then removes only that plate", async ({ page }) => {
     const state = await mockPlates(page);
     await open(page, "de");
-    await page.locator(TOGGLE).click();
+    await setPlateOutlines(page, true, "de");
     const menu = await openMenu(page, SIGN);
     await expect(menu.getByRole("menuitem")).toHaveText(["Bearbeiten", "Löschen"]);
     await menu.getByRole("menuitem", { name: "Löschen" }).click();
@@ -245,7 +252,8 @@ test("Delete asks first and then removes only that plate", async ({ page }) => {
     await acceptDelete(page);
     await expect(page.locator(OUTLINE)).toHaveCount(0);
     await expect(page.locator("#dashbase-plate-opener")).toHaveAttribute("aria-label", "Kennzeichen 0");
-    await expect(page.locator(TOGGLE)).toBeHidden();
+    await expect(page.locator("#player-video-analysis")).toBeHidden();
+    await expect(page.locator(OPTIONS_WRAP)).toBeHidden();
 });
 
 async function openForm(page: Page, id: string): Promise<Locator> {
@@ -260,7 +268,7 @@ test("the edit form deletes a plate without an outline after asking", async ({ p
     const hidden: MockReading = { ...SIGN, box: { x: 0, y: 0, w: 0, h: 0 }, corrected: true, restorable: true };
     const state = await mockPlates(page, [BERLIN, hidden]);
     await open(page);
-    await page.locator(TOGGLE).click();
+    await setPlateOutlines(page, true);
     await expect(page.locator(OUTLINE)).toHaveCount(1);
 
     const dialog = page.locator("#dashbase-plate-editor");
@@ -331,7 +339,7 @@ test.describe("failed delete", () => {
         const state = await mockPlates(page);
         state.failDelete = true;
         await open(page);
-        await page.locator(TOGGLE).click();
+        await setPlateOutlines(page, true);
         await (await openMenu(page, SIGN)).getByRole("menuitem", { name: "Delete" }).click();
         await acceptDelete(page);
         await expect(page.locator("#toast-container")).toContainText("Couldn't delete the license plate. Try again.");
@@ -343,7 +351,7 @@ test.describe("failed delete", () => {
 test("the menu works in full screen and on a zoomed picture", async ({ page }) => {
     await mockPlates(page);
     await open(page);
-    await page.locator(TOGGLE).click();
+    await setPlateOutlines(page, true);
     await page.locator("#player-fullscreen").click();
     await expect(page.locator("#player-wrap")).toHaveClass(/player-expanded/);
     const { x, y } = await pointOnPlate(page, "#player", BERLIN.box);
@@ -395,7 +403,7 @@ test("deleting reaches the same plate on another open camera", async ({ page }) 
     });
     await open(page);
     await waitForVideo(page, "#player-rear");
-    await page.locator(TOGGLE).click();
+    await setPlateOutlines(page, true);
     const box = await boxOf(page, `.video-tile[data-channel="rear"] ${OUTLINE}`);
     await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2, { button: "right" });
     await page.locator(MENU).getByRole("menuitem", { name: "Delete" }).click();
@@ -415,8 +423,7 @@ test.describe("phone", () => {
     }
 
     async function showOutlines(page: Page): Promise<void> {
-        await page.locator("#player-overflow").tap();
-        await page.locator("#player-overflow-menu").getByRole("button", { name: "Kennzeichen hervorheben" }).tap();
+        await setPlateOutlines(page, true, "de");
         await expect(page.locator(OUTLINE)).toHaveCount(2);
     }
 

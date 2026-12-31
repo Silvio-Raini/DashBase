@@ -102,7 +102,7 @@ export function initPlayerBarOverflow() {
     const addMarker = document.getElementById("player-add-marker") as HTMLButtonElement | null;
     const markerList = document.getElementById("player-marker-list") as HTMLButtonElement | null;
     const hostedControl = (id: string): HTMLElement | null => (__PORTABLE__ ? null : document.getElementById(id));
-    const hostedToggles = [hostedControl("player-plate-outlines"), hostedControl("player-video-analysis")];
+    const hostedToggles = [hostedControl("player-video-analysis")];
     const analysisOptions = hostedControl("player-video-analysis-options-wrap");
     const analysisOptionsButton = hostedControl("player-video-analysis-options");
     const map = document.getElementById("player-map") as HTMLButtonElement | null;

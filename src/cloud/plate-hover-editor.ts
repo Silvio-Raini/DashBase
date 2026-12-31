@@ -11,6 +11,7 @@ import {
 } from "./plate-hit.js";
 import { bindPlateHover, loadPlateHover, type PlateHoverSource } from "./plate-hover.js";
 import { bindPlateOutlines, type PlateOutlineActions, plateMenuOwnsPointer } from "./plate-outlines.js";
+import { offerAnalysisOptions } from "./video-analysis-panel.js";
 
 /** Owner actions for one stored reading shown in the player. */
 export type EditorPlateActions = (
@@ -49,6 +50,7 @@ export function bindEditorPlateHover(): void {
             }),
         );
     }
+    unbinders.push(offerAnalysisOptions({ hasPlateOutlines: true }));
     unbinders.push(
         bindPlateOutlines(
             ALL_CHANNELS.map((channel) => {

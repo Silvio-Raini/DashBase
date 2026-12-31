@@ -2,7 +2,7 @@ import path from "node:path";
 import type { Page } from "@playwright/test";
 import { expect, pausePlayback, presetLocalStorage, shot, test } from "../e2e/_fixtures.js";
 import { ASSET_ID, CLIP, type MockClipOptions, mockApi, waitForCloudPlayback } from "./_api.js";
-import { waitForVideo } from "./_plates.js";
+import { setPlateOutlines, waitForVideo } from "./_plates.js";
 
 const VIDEO = path.join(CLIP, "../../following-distance/vehicle-ahead.mp4");
 const ROUTE = `**/api/assets/${ASSET_ID}/video-analysis`;
@@ -10,7 +10,6 @@ const TOGGLE = "#player-video-analysis";
 const OPTIONS = "#player-video-analysis-options";
 const PANEL = "#player-video-analysis-panel";
 const CANVAS = ".analysis-canvas";
-const PLATES = "#player-plate-outlines";
 
 const ALL = "pedestrians:1 cyclists:1 vehicles:2 trafficSigns:1 trafficLights:1 lanes:2";
 const CAR = [0x58, 0x56, 0xd6];
@@ -387,7 +386,7 @@ test("a chosen color replaces the default until colors are reset", async ({ page
     await expect(input).toHaveValue("#5856d6");
 });
 
-test("plates keep their own toggle above the analysis, which replaces the distance boxes", async ({ page }) => {
+test("plates stay an option of the analysis, which replaces the distance boxes", async ({ page }) => {
     await mockAnalysis(page);
     await page.route(`**/api/assets/${ASSET_ID}/following-distance`, (route) =>
         route.fulfill({
@@ -423,7 +422,7 @@ test("plates keep their own toggle above the analysis, which replaces the distan
     await expect(page.locator(".plate-outline")).toHaveCount(0);
     await expect(page.locator(".analysis-box")).toHaveCount(0);
 
-    await page.locator(PLATES).click();
+    await setPlateOutlines(page, true);
     await expect(page.locator(".plate-outline")).toHaveCount(1);
     const z = (selector: string) =>
         page
@@ -454,6 +453,8 @@ test("plates keep their own toggle above the analysis, which replaces the distan
 
     await page.locator(TOGGLE).click();
     await expect(page.locator(CANVAS)).not.toHaveAttribute("data-drawn");
+    await expect(page.locator(".plate-outline")).toHaveCount(0);
+    await page.locator(TOGGLE).click();
     await expect(page.locator(".plate-outline")).toHaveCount(1);
 });
 
@@ -482,6 +483,37 @@ test.describe("when the analysis cannot be loaded", () => {
             .poll(() => page.locator("#player").evaluate((video: HTMLVideoElement) => video.currentTime))
             .toBeGreaterThan(1.5);
         await expect(page.locator(TOGGLE)).toBeHidden();
+    });
+
+    test("plates still offer Videoanalyse when the analysis cannot be loaded", async ({ page }) => {
+        await mockApi(page, true, true, VIDEO, { durationSec: 6 });
+        await page.route(ROUTE, (route) => route.fulfill({ status: 500, json: { error: "server_error" } }));
+        await page.route(`**/api/assets/${ASSET_ID}/plates`, (route) =>
+            route.fulfill({
+                json: {
+                    width: 960,
+                    height: 540,
+                    readings: [
+                        {
+                            number: "B AB 1234",
+                            country: "DE",
+                            city: "Berlin",
+                            confidence: 0.9,
+                            startSec: 0,
+                            endSec: 6,
+                            box: { x: 380, y: 360, w: 30, h: 12 },
+                        },
+                    ],
+                },
+            }),
+        );
+        await open(page);
+        await seek(page, 1);
+        await expect(page.locator(TOGGLE)).toBeVisible();
+        await setPlateOutlines(page, true);
+        await expect(page.locator(".plate-outline")).toHaveCount(1);
+        await page.locator(TOGGLE).click();
+        await expect(page.locator(".plate-outline")).toHaveCount(0);
     });
 });
 

@@ -1,6 +1,6 @@
 // The options of the video analysis: which categories and vehicle types are
-// drawn, in which colors, and whether the distance line and the drivable
-// area are shown.
+// drawn, in which colors, whether the distance line and the drivable area
+// are shown, and whether located plates are outlined.
 
 import { t } from "../i18n/index.js";
 import type { I18nKey } from "../i18n/keys.js";
@@ -17,6 +17,12 @@ import {
 } from "../video-analysis/types.js";
 import { ct } from "./copy.js";
 import { el, ICONS, lucide } from "./elements.js";
+import {
+    arePlateOutlinesAvailable,
+    arePlateOutlinesOn,
+    setPlateOutlinesOn,
+    subscribePlateOutlines,
+} from "./plate-outlines.js";
 import { isAnalysisShown, subscribeAnalysis } from "./video-analysis.js";
 import { maneuverRows } from "./video-analysis-maneuver-options.js";
 import {
@@ -60,6 +66,8 @@ export interface AnalysisOptions {
     /** Vehicle boxes of recordings without a full analysis. */
     hasVehicleBoxes?: boolean;
     hasDistance?: boolean;
+    /** Located plate readings; the outline choice lives with these options. */
+    hasPlateOutlines?: boolean;
 }
 
 const offered = new Set<AnalysisOptions>();
@@ -83,10 +91,11 @@ export function offerAnalysisOptions(options: AnalysisOptions): () => void {
 
 function mergedOptions(): AnalysisOptions {
     const merged: AnalysisOptions = {};
-    for (const { contents, hasVehicleBoxes, hasDistance } of offered) {
+    for (const { contents, hasVehicleBoxes, hasDistance, hasPlateOutlines } of offered) {
         if (contents) merged.contents = contents;
         if (hasVehicleBoxes) merged.hasVehicleBoxes = true;
         if (hasDistance) merged.hasDistance = true;
+        if (hasPlateOutlines) merged.hasPlateOutlines = true;
     }
     return merged;
 }
@@ -129,6 +138,17 @@ function bindPanel(): { refill: () => void; unbind: () => void } {
         if (isHidden) popover.close();
         if (wrap.hidden !== isHidden) wrap.hidden = isHidden;
     };
+    const refreshOpen = (): void => {
+        sync();
+        if (!popover.isOpen) return;
+        const hasPlateRow = panel.querySelector('[data-option="showPlateOutlines"]') !== null;
+        const shouldShowPlates = Boolean(mergedOptions().hasPlateOutlines) && arePlateOutlinesAvailable();
+        if (hasPlateRow !== shouldShowPlates) {
+            refresh = fill(panel, mergedOptions());
+            return;
+        }
+        for (const run of refresh) run();
+    };
     const folding = new MutationObserver(() => {
         if (popover.isOpen && isFolded() !== wasFolded) popover.close();
     });
@@ -137,6 +157,7 @@ function bindPanel(): { refill: () => void; unbind: () => void } {
         // The viewer clips whatever reaches past it, so the panel opens upward like the other menus.
         initPlayerPopoverPosition(opener, panel),
         subscribeAnalysis(sync),
+        subscribePlateOutlines(refreshOpen),
         subscribeAnalysisSettings(() => {
             for (const run of refresh) run();
         }),
@@ -226,6 +247,25 @@ function fill(panel: HTMLElement, options: AnalysisOptions): Array<() => void> {
     };
 
     const nodes: HTMLElement[] = [el("div", "view-menu-popover__header", t("videoAnalysis.toggle"))];
+    if (options.hasPlateOutlines && arePlateOutlinesAvailable()) {
+        const row = el("div", "analysis-panel__row");
+        const check = el("button", "view-menu-row");
+        check.type = "button";
+        check.dataset.option = "showPlateOutlines";
+        check.setAttribute("role", "checkbox");
+        const mark = el("span", "view-menu-row__check");
+        mark.setAttribute("aria-hidden", "true");
+        const icon = lucide(ICONS.check);
+        icon.setAttribute("width", "10");
+        icon.setAttribute("height", "10");
+        icon.setAttribute("stroke-width", "3");
+        mark.append(icon);
+        check.append(mark, el("span", "view-menu-row__label", ct("plateOutlines")));
+        check.addEventListener("click", () => setPlateOutlinesOn(!arePlateOutlinesOn()));
+        refresh.push(() => check.setAttribute("aria-checked", String(arePlateOutlinesOn())));
+        row.append(check);
+        nodes.push(row);
+    }
     const addDistance = (): void => {
         if (!options.hasDistance) return;
         nodes.push(
