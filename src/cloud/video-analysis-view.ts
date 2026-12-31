@@ -36,6 +36,7 @@ export function framePlacement(geometry: ContainGeometry): FramePlacement | null
 export interface AnalysisContents {
     categories: Set<AnalysisCategory>;
     vehicleTypes: Set<VehicleType>;
+    hasDrivableArea?: boolean;
     maneuvers?: Set<ManeuverKind>;
 }
 
@@ -49,7 +50,7 @@ export function contentsOf(analyses: readonly VideoAnalysis[]): AnalysisContents
             for (const category of ANALYSIS_CATEGORIES) {
                 if (frame[category].length > 0) contents.categories.add(category);
             }
-            if (frame.drivableArea) contents.categories.add("lanes");
+            if (frame.drivableArea) contents.hasDrivableArea = true;
             for (const vehicle of frame.vehicles) contents.vehicleTypes.add(vehicle.type);
             if (!frame.solidLines && !frame.turnSignals) continue;
             const found = shownManeuvers(frame, everything);
@@ -62,6 +63,7 @@ export function contentsOf(analyses: readonly VideoAnalysis[]): AnalysisContents
 /** Drawn categories with their counts, such as `vehicles:3 lanes:2`. Maneuver hints count under `settings`. */
 export function describeFrame(frame: AnalysisFrame, settings?: AnalysisSettings): string {
     const counts: [string, number][] = ANALYSIS_CATEGORIES.map((category) => [category, frame[category].length]);
+    if (frame.drivableArea) counts.push(["drivableArea", 1]);
     if (settings) {
         const shown = shownManeuvers(frame, settings);
         for (const kind of MANEUVER_KINDS) counts.push([kind, shown[kind]]);

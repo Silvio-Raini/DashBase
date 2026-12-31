@@ -13,6 +13,7 @@ import {
     type AnalysisColors,
     CATEGORY_TOGGLES,
     defaultAnalysisSettings,
+    MANEUVER_TOGGLES,
     readAnalysisSettings,
     visibleFrame,
 } from "./settings.js";
@@ -125,6 +126,27 @@ describe("analysis settings", () => {
         const settings = defaultAnalysisSettings();
         settings.vehicleTypes.car = false;
         expect(visibleFrame(FULL, settings).vehicles.map((v) => v.type)).toEqual(["tractor"]);
+    });
+
+    it("switches the drivable area apart from lanes and maneuver hints", () => {
+        const drivableArea = [
+            [0, 500],
+            [500, 250],
+            [1000, 500],
+        ] as const;
+        const solidLines = [{ id: "sl1", points: FULL.lanes[0]!.points, status: "warning" as const }];
+        const scene = { ...FULL, drivableArea, solidLines };
+        const settings = defaultAnalysisSettings();
+        expect(settings.showDrivableArea).toBe(true);
+        expect(visibleFrame(scene, settings)).toEqual(scene);
+        expect(visibleFrame(scene, { ...settings, showDrivableArea: false })).toEqual({ ...FULL, solidLines });
+        expect(visibleFrame(scene, { ...settings, showLanes: false })).toEqual({ ...scene, lanes: [] });
+        for (const toggle of Object.values(MANEUVER_TOGGLES)) {
+            expect(visibleFrame(scene, { ...settings, [toggle]: false }).drivableArea, toggle).toEqual(drivableArea);
+        }
+        expect(readAnalysisSettings({ showLanes: false }).showDrivableArea, "saved before the toggle").toBe(true);
+        expect(readAnalysisSettings({ showDrivableArea: false }).showDrivableArea).toBe(false);
+        expect(readAnalysisSettings({ showDrivableArea: "no" }).showDrivableArea).toBe(true);
     });
 
     it("restores saved settings and ignores malformed ones", () => {
@@ -326,7 +348,7 @@ describe("drawing an analysis", () => {
         expect(both.paths[0]).toEqual([100, 250, 900, 500]);
     });
 
-    it("tags the largest road users and fills the drivable area with the lanes", () => {
+    it("tags the largest road users and fills the drivable area", () => {
         const objectTags = Object.fromEntries(OBJECT_TAGS.map((tag) => [tag, tag])) as Record<ObjectTag, string>;
         const drivableArea = [
             [0, 500],
@@ -339,9 +361,49 @@ describe("drawing an analysis", () => {
         expect(drawAnalysisFrame(r.ctx, scene, { ...place, width: 1000, height: 500 }, tagged, scale)).toBe(3);
         expect(r.texts).toEqual(["car 80 %"]);
         expect(r.painted[0]).toBe(colors["lane-same"]);
-        const settings = { ...paint.settings, showLanes: false };
-        expect(visibleFrame(scene, settings).drivableArea).toBeUndefined();
         expect(hasAnalysisContent(analysis([frame(0, { drivableArea })]))).toBe(true);
+    });
+
+    it("leaves out only the drivable area when it is switched off", () => {
+        const left = FULL.lanes[0]!;
+        const right = {
+            ...left,
+            id: "l2",
+            points: [
+                [900, 500],
+                [600, 250],
+            ] as const,
+        };
+        const lanes = [left, right];
+        const drivableArea = [
+            [0, 500],
+            [500, 200],
+            [1000, 500],
+        ] as const;
+        const scene = frame(0, { lanes, drivableArea });
+        const draw = (shown: AnalysisFrame, change = {}) => {
+            const r = recorder();
+            const count = drawAnalysisFrame(
+                r.ctx,
+                shown,
+                place,
+                { ...paint, settings: { ...paint.settings, ...change } },
+                scale,
+            );
+            return { count, paths: r.paths };
+        };
+        const onlyLanes = draw(frame(0, { lanes }));
+        expect(onlyLanes.paths[0], "fill of the own lane").toEqual([100, 250, 900, 500]);
+        expect(draw(scene, { showDrivableArea: true }).count).toBe(3);
+        expect(draw(scene, { showDrivableArea: false })).toEqual(onlyLanes);
+        expect(draw(scene, { showLanes: false })).toEqual({
+            count: 1,
+            paths: [
+                [0, 200, 1000, 500],
+                [0, 200, 1000, 500],
+            ],
+        });
+        expect(draw(frame(0, { drivableArea }), { showDrivableArea: false })).toEqual({ count: 0, paths: [] });
     });
 
     it("names known and unknown signs", () => {

@@ -122,7 +122,7 @@ export interface AnalysisFrame {
     trafficSigns: readonly DetectedSign[];
     trafficLights: readonly DetectedLight[];
     lanes: readonly DetectedLane[];
-    /** Outline of the road surface ahead, shown together with the lanes. */
+    /** Outline of the road surface ahead, shown apart from the lanes. */
     drivableArea?: readonly AnalysisPoint[];
     roadMarkings?: readonly RoadMarking[];
     solidLines?: readonly SolidLine[];
