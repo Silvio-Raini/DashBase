@@ -1,6 +1,5 @@
 // The "Video analysis" toggle of the player. Every analysis kind registers
-// its overlay here; the toggle shows and hides them together. Plate outlines
-// have a toggle of their own (plate-outlines.ts).
+// its overlay here; the toggle shows and hides them together.
 
 import { createLogger } from "../log.js";
 import { subscribeExportState } from "../ui/export-state.js";
@@ -20,6 +19,7 @@ const ANALYSIS_COLORS = {
     scene: "--analysis-vehicles",
     vehicles: "--analysis-vehicles",
     distance: "--analysis-vehicles",
+    plates: "--plate-outline",
 } as const;
 
 export type AnalysisKind = keyof typeof ANALYSIS_COLORS;

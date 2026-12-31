@@ -26,7 +26,6 @@ const SEGMENTS = [stretch(0, 2, 7), stretch(4, 5.5, 18, FAR)];
 const TOGGLE = "#player-video-analysis";
 const VEHICLE = '.analysis-layer[data-analysis="vehicles"] .analysis-box';
 const PLATE = ".plate-outline";
-const PLATE_TOGGLE = "#player-plate-outlines";
 const VEHICLE_COLOR = "rgb(88, 86, 214)";
 const PLATE_COLOR = "rgb(245, 197, 24)";
 
@@ -236,14 +235,16 @@ for (const [surface, reviewStatus] of [
     ["pending", "pending"],
     ["library", "approved"],
 ] as const) {
-    test(`${surface}: plates alone and vehicles alone each have their toggle`, async ({ page }) => {
+    test(`${surface}: plates alone and vehicles alone each offer the toggle`, async ({ page }) => {
         await mockAnalysis(page, [PLATE_READING], { reviewStatus }, [], []);
         await open(page, `en/${surface}`);
         await seek(page, 1);
-        await expect(page.locator(TOGGLE)).toBeHidden();
-        await page.locator(PLATE_TOGGLE).click();
+        await expect(page.locator("#player-plate-outlines")).toHaveCount(0);
+        await expect(page.locator(TOGGLE)).toHaveAttribute("aria-pressed", "false");
+        await page.locator(TOGGLE).click();
         await expect(page.locator(PLATE)).toHaveCount(1);
-        await page.locator(PLATE_TOGGLE).click();
+        await page.locator(TOGGLE).click();
+        await expect(page.locator(PLATE)).toHaveCount(0);
 
         await mockAnalysis(page, [], { reviewStatus }, []);
         await open(page, `en/${surface}`);
@@ -348,7 +349,6 @@ test("the video analysis shows vehicles and the estimate beside the plate outlin
     await shot(page, "video-analysis-desktop-off");
 
     await toggle.click();
-    await page.locator(PLATE_TOGGLE).click();
     await expectBothKinds(page);
     await expectLine(page, NEAR);
     await page.mouse.move(700, 100);
@@ -498,14 +498,13 @@ test.describe("phone", () => {
         await expect(page.locator(TOGGLE)).toHaveAttribute("aria-pressed", "false");
         await expectNoLine(page);
         await switchAnalysis(page);
-        await page.locator("#player-overflow").tap();
-        await page.locator("#player-overflow-menu").getByRole("button", { name: "Kennzeichen hervorheben" }).tap();
         await expectBothKinds(page);
         await expectLine(page, NEAR);
         await shot(page, "video-analysis-phone");
 
         await switchAnalysis(page);
         await expect(page.locator(".analysis-box")).toHaveCount(0);
+        await expect(page.locator(PLATE)).toHaveCount(0);
         await expectNoLine(page);
     });
 });

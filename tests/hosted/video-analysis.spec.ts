@@ -10,7 +10,6 @@ const TOGGLE = "#player-video-analysis";
 const OPTIONS = "#player-video-analysis-options";
 const PANEL = "#player-video-analysis-panel";
 const CANVAS = ".analysis-canvas";
-const PLATES = "#player-plate-outlines";
 
 const ALL = "pedestrians:1 cyclists:1 vehicles:2 trafficSigns:1 trafficLights:1 lanes:2";
 const CAR = [0x58, 0x56, 0xd6];
@@ -133,6 +132,10 @@ test("the overlay is off at first and follows the playback time", async ({ page 
 
     await page.locator(TOGGLE).click();
     await expect(page.locator(CANVAS)).toHaveAttribute("data-drawn", ALL);
+    await page.locator(OPTIONS).click();
+    await expect(option(page, "showVehicles")).toBeVisible();
+    await expect(option(page, "showPlates"), "no plate option without plates").toHaveCount(0);
+    await page.keyboard.press("Escape");
     await expectCarAt(page, 1);
     await seek(page, 1.25);
     await expectCarAt(page, 1.25);
@@ -387,7 +390,7 @@ test("a chosen color replaces the default until colors are reset", async ({ page
     await expect(input).toHaveValue("#5856d6");
 });
 
-test("plates keep their own toggle above the analysis, which replaces the distance boxes", async ({ page }) => {
+test("plates stay an option of the analysis, which replaces the distance boxes", async ({ page }) => {
     await mockAnalysis(page);
     await page.route(`**/api/assets/${ASSET_ID}/following-distance`, (route) =>
         route.fulfill({
@@ -420,11 +423,9 @@ test("plates keep their own toggle above the analysis, which replaces the distan
     await seek(page, 1);
     await page.locator(TOGGLE).click();
     await expect(page.locator(CANVAS)).toHaveAttribute("data-drawn", ALL);
-    await expect(page.locator(".plate-outline")).toHaveCount(0);
+    const outline = page.locator(".plate-outline");
+    await expect(outline).toHaveCount(1);
     await expect(page.locator(".analysis-box")).toHaveCount(0);
-
-    await page.locator(PLATES).click();
-    await expect(page.locator(".plate-outline")).toHaveCount(1);
     const z = (selector: string) =>
         page
             .locator(`.video-tile[data-channel="front"] ${selector}`)
@@ -442,6 +443,13 @@ test("plates keep their own toggle above the analysis, which replaces the distan
     await option(page, "showDistance").click();
     await expect(line).toBeVisible();
 
+    await option(page, "showPlates").click();
+    await expect(outline).toHaveCount(0);
+    await expect(line, "the line stays without plates").toBeVisible();
+    await expect(page.locator(CANVAS)).toHaveAttribute("data-drawn", ALL);
+    await option(page, "showPlates").click();
+    await expect(outline).toHaveCount(1);
+
     await option(page, "vehicle-car").click();
     await option(page, "vehicle-van").click();
     await expect(page.locator(CANVAS)).toHaveAttribute("data-drawn", ALL.replace("vehicles:2 ", ""));
@@ -451,9 +459,12 @@ test("plates keep their own toggle above the analysis, which replaces the distan
     await expect(page.locator(".analysis-box"), "no fallback boxes").toHaveCount(0);
     await expect(line).toBeVisible();
     await expect(option(page, "showDistance")).toHaveAttribute("aria-checked", "true");
+    await expect(outline, "plates ignore the vehicle filters").toHaveCount(1);
 
     await page.locator(TOGGLE).click();
     await expect(page.locator(CANVAS)).not.toHaveAttribute("data-drawn");
+    await expect(page.locator(".plate-outline")).toHaveCount(0);
+    await page.locator(TOGGLE).click();
     await expect(page.locator(".plate-outline")).toHaveCount(1);
 });
 
@@ -482,6 +493,37 @@ test.describe("when the analysis cannot be loaded", () => {
             .poll(() => page.locator("#player").evaluate((video: HTMLVideoElement) => video.currentTime))
             .toBeGreaterThan(1.5);
         await expect(page.locator(TOGGLE)).toBeHidden();
+    });
+
+    test("plates still offer the video analysis", async ({ page }) => {
+        await mockApi(page, true, true, VIDEO, { durationSec: 6 });
+        await page.route(ROUTE, (route) => route.fulfill({ status: 500, json: { error: "server_error" } }));
+        await page.route(`**/api/assets/${ASSET_ID}/plates`, (route) =>
+            route.fulfill({
+                json: {
+                    width: 960,
+                    height: 540,
+                    readings: [
+                        {
+                            number: "B AB 1234",
+                            country: "DE",
+                            city: "Berlin",
+                            confidence: 0.9,
+                            startSec: 0,
+                            endSec: 6,
+                            box: { x: 380, y: 360, w: 30, h: 12 },
+                        },
+                    ],
+                },
+            }),
+        );
+        await open(page);
+        await seek(page, 1);
+        await expect(page.locator(TOGGLE)).toBeVisible();
+        await page.locator(TOGGLE).click();
+        await expect(page.locator(".plate-outline")).toHaveCount(1);
+        await page.locator(TOGGLE).click();
+        await expect(page.locator(".plate-outline")).toHaveCount(0);
     });
 });
 

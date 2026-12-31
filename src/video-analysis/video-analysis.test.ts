@@ -149,6 +149,15 @@ describe("analysis settings", () => {
         expect(readAnalysisSettings({ showDrivableArea: "no" }).showDrivableArea).toBe(true);
     });
 
+    it("shows plates by default, also in settings saved before their toggle", () => {
+        expect(defaultAnalysisSettings().showPlates).toBe(true);
+        const earlier = readAnalysisSettings({ showLanes: false, showDistance: false });
+        expect(earlier.showPlates, "saved before the toggle").toBe(true);
+        expect(earlier.showDistance, "earlier choices stay").toBe(false);
+        expect(readAnalysisSettings({ showPlates: false }).showPlates).toBe(false);
+        expect(readAnalysisSettings({ showPlates: "no" }).showPlates).toBe(true);
+    });
+
     it("restores saved settings and ignores malformed ones", () => {
         const read = readAnalysisSettings({
             showLanes: false,
