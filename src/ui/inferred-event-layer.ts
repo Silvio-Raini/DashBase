@@ -26,6 +26,7 @@ import type { Trip } from "../trips.js";
 
 import { formatTime } from "./format.js";
 import type { themeColors } from "./theme.js";
+import type { TimelineEndHold } from "./timeline-end-hold.js";
 
 /** Lane thickness in CSS px. */
 const LANE_H = 10;
@@ -157,14 +158,25 @@ function laneRamps(ctx: CanvasRenderingContext2D, colors: LaneColors): LaneRamps
     return ramps;
 }
 
+/** Where a segment stops applying on screen: one still active at the start of
+ *  a held tail stays active through it. */
+function shownEndSec(seg: InferredSegment, hold: TimelineEndHold | null): number {
+    return hold && seg.endRelSec >= hold.startSec - 1e-6 ? Math.max(seg.endRelSec, hold.endSec) : seg.endRelSec;
+}
+
 /** Returns segments active at the given trip-relative time. Exported so the
  *  unified chart tooltip can enrich its body with event chips when hovering
  *  over a span with inferred events. Linear scan is fine - typical trip < ~200
  *  segments. */
-export function inferredSegmentsAtRelSec(trip: Trip, relSec: number): InferredSegment[] {
+export function inferredSegmentsAtRelSec(
+    trip: Pick<Trip, "inferredSegments">,
+    relSec: number,
+    hold: TimelineEndHold | null = null,
+): InferredSegment[] {
     const out: InferredSegment[] = [];
+    const at = hold && relSec > hold.startSec ? Math.min(relSec, hold.endSec) : relSec;
     for (const seg of trip.inferredSegments) {
-        if (seg.startRelSec <= relSec && seg.endRelSec >= relSec) out.push(seg);
+        if (seg.startRelSec <= at && shownEndSec(seg, hold) >= at) out.push(seg);
     }
     return out;
 }
@@ -198,7 +210,8 @@ export function inferredLaneLabelFont(family: string): string {
  * breaks the interpolation: each side keeps its own value up to its edge.
  * Several spans can share a pixel column on a long trip; the column keeps the
  * strongest value, so a hard brake survives the overview instead of averaging
- * away.
+ * away. `holdEndSec` carries the last span's value on to that time without
+ * moving the span's midpoint.
  */
 export function drawDrivingDynamicsLanes(
     ctx: CanvasRenderingContext2D,
@@ -206,6 +219,7 @@ export function drawDrivingDynamicsLanes(
     geometry: InferredLaneGeometry,
     colors: LaneColors,
     labels: InferredLaneLabels,
+    holdEndSec: number | null = null,
 ): void {
     const columns = Math.ceil(geometry.right - geometry.left);
     if (spans.length === 0 || columns <= 0) return;
@@ -257,7 +271,7 @@ export function drawDrivingDynamicsLanes(
         // Spans are in time order; nothing past the right edge can still matter.
         if (start > columns) break;
     }
-    if (previous) fillFlat(previous.mid, xOf(previous.span.endSec), previous.span);
+    if (previous) fillFlat(previous.mid, xOf(holdEndSec ?? previous.span.endSec), previous.span);
 
     const accelTop = laneTop("longitudinal", geometry);
     const turnTop = laneTop("turn", geometry);
@@ -337,6 +351,7 @@ export function inferredSegmentAtLane(
     geometry: InferredLaneGeometry,
     x: number,
     y: number,
+    hold: TimelineEndHold | null = null,
 ): InferredSegment | null {
     const accelTop = laneTop("longitudinal", geometry);
     const turnTop = laneTop("turn", geometry);
@@ -348,7 +363,7 @@ export function inferredSegmentAtLane(
     for (const seg of segments) {
         if (laneOf(seg.kind) !== lane) continue;
         const x0 = geometry.xForSec(seg.startRelSec) - SEGMENT_HIT_SLACK_PX;
-        const x1 = geometry.xForSec(seg.endRelSec) + SEGMENT_HIT_SLACK_PX;
+        const x1 = geometry.xForSec(shownEndSec(seg, hold)) + SEGMENT_HIT_SLACK_PX;
         if (x < x0 || x > x1) continue;
         if (!best || seg.intensity > best.intensity) best = seg;
     }

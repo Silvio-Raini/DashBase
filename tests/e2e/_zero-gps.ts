@@ -98,7 +98,9 @@ export async function checkZeroGps(page: Page, directory: string, zeroCoordinate
     expect(telemetry.impactOffset, "the impact stays at its original missing-fix timestamp").toBe(0.5);
     expect(telemetry.impactAccel).toBeGreaterThan(0.8);
     expect(telemetry.inferredSegments, "missing GPS speeds and headings produce no inferred maneuvers").toEqual([]);
-    expect(telemetry.chartSpeeds).toHaveLength(OFFSETS.length);
+    // The last reading is held across the final half second of the clip.
+    expect(telemetry.chartSpeeds).toHaveLength(OFFSETS.length + 1);
+    expect(telemetry.chartSpeeds.at(-1)).toEqual({ ...(telemetry.chartSpeeds.at(-2) as object), x: 3 });
     for (const index of [1, 3, 4]) {
         expect(telemetry.chartSpeeds[index], "the speed chart has a gap where GPS reports no position").toMatchObject({
             x: OFFSETS[index],
