@@ -130,7 +130,7 @@ test("an upload shows each processing step and reaches pending when all have fin
         "VorschaubildFertig",
         "GPS-TrackKeine GPS-Daten",
         "WiedergabekopieNicht nötig",
-        "KennzeichenLäuft…",
+        "VideoanalyseLäuft…",
     ]);
     await expect(tray.getByRole("button", { name: "Ausstehend" })).toHaveCount(0);
 
@@ -161,50 +161,77 @@ test("a step that failed for good stays visible in the list and on the pending r
     await page.goto("/en/pending");
     await waitForView(page);
     const tray = page.locator("#dashbase-upload-tray");
-    await expect(tray.locator('[data-step="plates"]')).toContainText("In progress…");
+    await expect(tray.locator('[data-step="analysis"]')).toContainText("In progress…");
     server.assets = [recording({ status: "ready", steps: steps("done", "done", "done", "skipped", "failed") })];
     await expect(tray.locator(".dashbase-upload-tray-head strong")).toHaveText("Finished with errors");
-    await expect(tray.locator('[data-step="plates"]')).toHaveText("PlatesFailed");
+    await expect(tray.locator('[data-step="analysis"]')).toHaveText("Video analysisFailed");
     await expect(tray).toContainText("You can still review this recording.");
     await expect(page.locator(".dashbase-pending-warning")).toHaveText("Failed: Plates");
 });
 
-test("the video analysis is listed as a processing step", async ({ page }) => {
-    const withAnalysis = (state: string) => [
-        ...steps("done", "done", "done", "skipped", "done"),
-        { step: "analysis", state },
+/** A recording whose earlier steps are done and whose video analysis parts are in the given states. */
+function analyzed(plates: string, distance: string, analysis: string): MockProcessing["steps"] {
+    const part = (step: string, state: string, durationMs: number) =>
+        state === "done" ? { step, state, durationMs } : { step, state };
+    return [
+        ...steps("done", "done", "done", "skipped").slice(0, 4),
+        part("plates", plates, 12000),
+        part("distance", distance, 20000),
+        part("analysis", analysis, 48000),
     ];
-    const server = await mockProcessing(page, [recording({ steps: withAnalysis("running") })]);
-    await page.goto("/en/pending");
-    await waitForView(page);
-    const tray = page.locator("#dashbase-upload-tray");
-    await expect(tray.locator('[data-step="analysis"]')).toHaveText("Video analysisIn progress…");
-    server.assets = [
-        recording({
-            steps: [
-                ...steps("done", "done", "done", "running", "done"),
-                { step: "analysis", state: "done", durationMs: 48000 },
-            ],
-        }),
-    ];
-    await expect(tray.locator('[data-step="analysis"]')).toHaveText("Video analysisDone · 48000 ms");
-    server.assets = [recording({ status: "ready", steps: withAnalysis("failed") })];
-    await expect(page.locator(".dashbase-pending-warning")).toHaveText("Failed: Video analysis");
-});
+}
 
-test("the distance estimate is listed as a processing step", async ({ page }) => {
-    const withDistance = (state: string) => [
-        ...steps("done", "done", "done", "skipped", "done"),
-        { step: "distance", state },
-    ];
-    const server = await mockProcessing(page, [recording({ steps: withDistance("running") })]);
-    await page.goto("/en/pending");
-    await waitForView(page);
-    const tray = page.locator("#dashbase-upload-tray");
-    await expect(tray.locator('[data-step="distance"]')).toHaveText("Distance aheadIn progress…");
-    server.assets = [recording({ status: "ready", steps: withDistance("failed") })];
-    await expect(page.locator(".dashbase-pending-warning")).toHaveText("Failed: Distance ahead");
-});
+for (const { locale, name, running, done, partly, warning, viewport } of [
+    {
+        locale: "de",
+        name: "Videoanalyse",
+        running: "Läuft…",
+        done: "Fertig",
+        partly: "Teilweise fehlgeschlagen",
+        warning: "Fehlgeschlagen: Kennzeichen, Abstand nach vorn",
+        viewport: { width: 320, height: 640 },
+    },
+    {
+        locale: "en",
+        name: "Video analysis",
+        running: "In progress…",
+        done: "Done",
+        partly: "Partly failed",
+        warning: "Failed: Plates, Distance ahead",
+        viewport: { width: 1280, height: 800 },
+    },
+]) {
+    test(`plates and distance are part of one video analysis step (${locale})`, async ({ page }) => {
+        await page.setViewportSize(viewport);
+        const server = await mockProcessing(page, [recording({ steps: analyzed("running", "waiting", "waiting") })]);
+        await page.goto(`/${locale}/pending`);
+        await waitForView(page);
+        const tray = page.locator("#dashbase-upload-tray");
+        const row = tray.locator('[data-step="analysis"]');
+        const state = row.locator(".dashbase-processing-step-state");
+        await expect(tray.locator(".dashbase-processing-step")).toHaveCount(5);
+        await expect(tray.locator('[data-step="plates"], [data-step="distance"]')).toHaveCount(0);
+        await expect(row).toHaveText(`${name}${running}`);
+
+        // Between two jobs the row keeps running and its spinner keeps turning.
+        const spinner = await row.locator("svg").elementHandle();
+        server.assets = [recording({ steps: analyzed("done", "waiting", "waiting") })];
+        await expect(tray.locator(".dashbase-upload-tray-bar > i")).toHaveAttribute("style", /71%/);
+        await expect(state).toHaveText(running);
+        expect(await spinner!.evaluate((node) => node.isConnected)).toBe(true);
+
+        server.assets = [recording({ waitingFor: "cameras", steps: analyzed("done", "done", "done") })];
+        await expect(row).toHaveText(`${name}${done} · 80000 ms`);
+
+        server.assets = [recording({ status: "ready", steps: analyzed("failed", "failed", "done") })];
+        await expect(row).toHaveAttribute("data-state", "failed");
+        await expect(state).toHaveText(partly);
+        await expect(row.locator(".dashbase-processing-step-detail")).toHaveText(warning);
+        const body = tray.locator(".dashbase-upload-tray-body");
+        expect(await body.evaluate((node) => node.scrollWidth <= node.clientWidth)).toBe(true);
+        await expect(page.locator(".dashbase-pending-warning")).toHaveText(warning);
+    });
+}
 
 for (const { locale, done, viewport } of [
     { locale: "de", done: "Fertig", viewport: { width: 1280, height: 800 } },
@@ -212,13 +239,13 @@ for (const { locale, done, viewport } of [
 ]) {
     test(`done steps show their duration and keep it after a reload (${locale})`, async ({ page }) => {
         await page.setViewportSize(viewport);
-        const timed = (plates: string): MockProcessing["steps"] => [
+        const timed = (plates: string, distance = "waiting"): MockProcessing["steps"] => [
             { step: "probe", state: "done", durationMs: 1840 },
             { step: "poster", state: "done" },
             { step: "gps", state: "failed", durationMs: 500 },
             { step: "playback", state: "done", durationMs: 1_234_567 },
             { step: "plates", state: plates, durationMs: plates === "done" ? 0 : 500 },
-            { step: "distance", state: "waiting", durationMs: 500 },
+            { step: "distance", state: distance, durationMs: 500 },
         ];
         const server = await mockProcessing(page, [recording({ steps: timed("running") })]);
         await page.goto(`/${locale}/pending`);
@@ -241,7 +268,7 @@ for (const { locale, done, viewport } of [
         await waitForView(page);
         await expectDurations();
 
-        server.assets = [recording({ steps: timed("done") })];
+        server.assets = [recording({ steps: timed("done", "skipped") })];
         await expect(labels.nth(4)).toHaveText(`${done} · 0 ms`);
     });
 }
@@ -290,7 +317,7 @@ for (const { locale, done, expand, stepsLabel, viewport } of [
         await toggle.click();
         await expect(toggle).toHaveAttribute("aria-expanded", "true");
         await expect(toggle).toBeFocused();
-        await expect(row.locator('[data-step="plates"] .dashbase-processing-step-state')).toHaveText(
+        await expect(row.locator('[data-step="analysis"] .dashbase-processing-step-state')).toHaveText(
             `${done} · 1840 ms`,
         );
         const body = tray.locator(".dashbase-upload-tray-body");
@@ -348,7 +375,7 @@ test("a recording that finished during a reload comes back, and a retried one is
         ASSET_ID,
     );
     await expect(row).toHaveAttribute("data-status", "processing");
-    await expect(row.locator('[data-step="plates"]')).toContainText("In progress…");
+    await expect(row.locator('[data-step="analysis"]')).toContainText("In progress…");
 });
 
 test("processing survives a reload, fits a phone and stays closed once dismissed", async ({ page }) => {
@@ -413,7 +440,7 @@ test("a retried recording moves to the processing list and comes back when done"
     await page.goto(`/en/pending?assets=${ASSET_ID}`);
     await waitForView(page);
     await page.getByRole("button", { name: "Try again" }).first().click();
-    await expect(page.locator('#dashbase-upload-tray [data-step="plates"]')).toBeVisible();
+    await expect(page.locator('#dashbase-upload-tray [data-step="analysis"]')).toBeVisible();
     await expect(page.locator(".dashbase-pending-row")).toHaveCount(0);
     server.assets = [recording({ status: "ready", steps: steps("done", "done", "done", "skipped", "done") })];
     await expect(page.locator(".dashbase-pending-row")).toHaveAttribute("aria-current", "true");
