@@ -102,7 +102,10 @@ function linkCross(samples: readonly (readonly CrossLine[])[]): CrossTrack[] {
     const tracks: CrossTrack[] = [];
     samples.forEach((lines, index) => {
         const used = new Set<CrossTrack>();
-        for (const line of lines) {
+        // The widest line of a frame claims the track, so a leftover fragment
+        // of the same yield line does not shorten it.
+        const ordered = [...lines].sort((a, b) => b.x1 - b.x0 - (a.x1 - a.x0));
+        for (const line of ordered) {
             const track = tracks.find((candidate) => {
                 if (used.has(candidate) || candidate.kind !== line.kind) return false;
                 const last = candidate.sightings[candidate.sightings.length - 1]!;

@@ -63,7 +63,7 @@ export function findCrossLines(
         }
     }
     const stops = joinStops(mergeSolids(solids, height), width);
-    const yields = chainYields(luma, dashes, width).filter(
+    const yields = mergeYields(growYields(luma, chainYields(luma, dashes, width), dashes, width)).filter(
         (line) =>
             !stops.some((stop) => Math.abs(stop.y - line.y0) <= 6 && stop.x1 - stop.x0 > (line.x1 - line.x0) * 0.6) &&
             !zebraBand(luma, width, line),
@@ -287,6 +287,48 @@ function chainYields(luma: Float32Array, dashes: readonly Run[], width: number):
     return joinYields(mergeYields(found), width);
 }
 
+/**
+ * Stretches a found yield line along its row. A person or a worn dash can hide
+ * the middle, so the first chain often covers only one side.
+ */
+function growYields(
+    luma: Float32Array,
+    lines: readonly CrossLine[],
+    dashes: readonly Run[],
+    width: number,
+): CrossLine[] {
+    const height = luma.length / width;
+    return lines.map((line) => {
+        const near = dashes.filter(
+            (dash) =>
+                Math.abs(dash.y - line.y0) <= 6 &&
+                stripeLength(luma, width, height, dash) <= Math.max(12, (dash.x1 - dash.x0) * 0.9),
+        );
+        if (near.length === 0) return line;
+        const reach = width * 0.24;
+        let x0 = line.x0;
+        let x1 = line.x1;
+        let grew = true;
+        while (grew) {
+            grew = false;
+            for (const dash of near) {
+                if (dash.x1 < x0 && x0 - dash.x1 <= reach) {
+                    x0 = dash.x0;
+                    grew = true;
+                }
+                if (dash.x0 > x1 && dash.x0 - x1 <= reach) {
+                    x1 = dash.x1;
+                    grew = true;
+                }
+            }
+        }
+        if (x0 === line.x0 && x1 === line.x1) return line;
+        const grown = { ...line, x0, x1 };
+        // Growing into a zebra would drop the line. Keep the part that was found.
+        return zebraBand(luma, width, grown) ? line : grown;
+    });
+}
+
 /** Joins pieces of one yield line that a gap or a person split. */
 function joinYields(lines: readonly CrossLine[], width: number): CrossLine[] {
     const sorted = [...lines].sort((a, b) => a.y0 - b.y0 || a.x0 - b.x0);
@@ -294,7 +336,7 @@ function joinYields(lines: readonly CrossLine[], width: number): CrossLine[] {
     for (const line of sorted) {
         const prev = out.find(
             (other) =>
-                Math.abs(other.y0 - line.y0) <= 6 && line.x0 - other.x1 < width * 0.16 && line.x0 >= other.x0 - 4,
+                Math.abs(other.y0 - line.y0) <= 8 && line.x0 - other.x1 < width * 0.32 && line.x0 >= other.x0 - 4,
         );
         if (!prev) {
             out.push({ ...line });
@@ -335,9 +377,13 @@ function mergeYields(lines: readonly CrossLine[]): CrossLine[] {
     const out: CrossLine[] = [];
     for (const line of sorted) {
         const prev = out[out.length - 1];
-        if (prev && line.y0 - prev.y0 <= 4 && Math.min(line.x1, prev.x1) - Math.max(line.x0, prev.x0) > 20) {
-            if (line.x1 - line.x0 > prev.x1 - prev.x0) out[out.length - 1] = line;
-        } else out.push(line);
+        // Several rows of the same band, including a line that grew to the full width.
+        if (prev && line.y0 - prev.y0 <= 10 && Math.min(line.x1, prev.x1) - Math.max(line.x0, prev.x0) > 20) {
+            prev.x0 = Math.min(prev.x0, line.x0);
+            prev.x1 = Math.max(prev.x1, line.x1);
+            prev.confidence = Math.max(prev.confidence, line.confidence);
+            if (line.type === "shark_teeth") prev.type = "shark_teeth";
+        } else out.push({ ...line });
     }
     return out;
 }

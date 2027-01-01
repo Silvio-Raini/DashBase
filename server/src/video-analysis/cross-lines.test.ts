@@ -40,6 +40,17 @@ describe("cross lines", () => {
         expect(found.some((line) => line.kind === "stop")).toBe(false);
     });
 
+    it("keeps a yield line across a gap in the dashes", () => {
+        const { image, masks } = scene();
+        for (let x = 140; x < 280; x += 28) paint(image, x, x + 12, 250, 4);
+        for (let x = 400; x < 540; x += 28) paint(image, x, x + 12, 250, 4);
+        const found = findCrossLines(image, masks, 0.42).filter((line) => line.kind === "yield");
+        expect(found.length).toBeGreaterThan(0);
+        const line = found.reduce((best, next) => (next.x1 - next.x0 > best.x1 - best.x0 ? next : best));
+        expect(line.x0).toBeLessThanOrEqual(150);
+        expect(line.x1).toBeGreaterThanOrEqual(520);
+    });
+
     it("leaves zebra bars out", () => {
         const { image, masks } = scene();
         for (let x = 160; x < 480; x += 36) paint(image, x, x + 16, 220, 40);
