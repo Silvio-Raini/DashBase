@@ -2,6 +2,7 @@ import type { Detection, RoadClass } from "./detect.js";
 import type { Rect, RgbImage } from "./image.js";
 import type { RoadMasks } from "./lanes.js";
 import type { LightState, VehicleType } from "./types.js";
+import type { VehicleView } from "./vehicle-view.js";
 
 /** Looks again at one object and decides from a few views of it. */
 export interface CropJudge<C, R> {
@@ -20,4 +21,6 @@ export interface Perception {
     road(image: RgbImage): Promise<RoadMasks>;
     lightState(image: RgbImage, box: Rect): Promise<LightState>;
     vehicleType?: CropJudge<VehicleType, VehicleType>;
+    /** Front, rear and side of the same crops. */
+    vehicleView?: CropJudge<null, VehicleView>;
 }

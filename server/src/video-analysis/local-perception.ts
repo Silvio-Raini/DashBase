@@ -4,6 +4,7 @@ import { outputOf, runModel } from "./models.js";
 import type { Perception } from "./perception.js";
 import { LIGHT_STATES } from "./types.js";
 import { refinedType } from "./vehicle-type.js";
+import { meanView } from "./vehicle-view.js";
 
 // Fixed by the export scripts in scripts/.
 const LANE_INPUT = { width: 640, height: 360 };
@@ -71,6 +72,22 @@ export const localPerception: Perception = {
                 views.push(Array.from(outputOf(output, "probabilities").data));
             }
             return refinedType(detected, views);
+        },
+    },
+    vehicleView: {
+        minSize: 48,
+        cut: (image, box) => resample(image, padded(box, VEHICLE_PADDING, image), VEHICLE_SIDE, VEHICLE_SIDE, true),
+        async judge(crops) {
+            const views: number[][] = [];
+            for (const data of crops) {
+                const output = await runModel("vehicleView", "image", {
+                    type: "uint8",
+                    data,
+                    dims: [1, VEHICLE_SIDE, VEHICLE_SIDE, 3],
+                });
+                views.push(Array.from(outputOf(output, "probabilities").data));
+            }
+            return meanView(views);
         },
     },
 };

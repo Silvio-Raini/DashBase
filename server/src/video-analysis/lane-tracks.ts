@@ -5,6 +5,7 @@ import { medianOf } from "../following-distance/plate-scale.js";
 import type { CameraFacing } from "./analyzer.js";
 import { type LaneLine, type RoadScene, xAt } from "./lanes.js";
 import type { AnalysisPoint, DetectedLane, LaneDirection, LaneStyle, RoadMarking } from "./types.js";
+import { showsFacingEnd } from "./vehicle-view.js";
 
 /** Kind under which lane lines of unknown direction are kept in `roadMarkings`. */
 export const UNDIRECTED_LANE = "lane_line";
@@ -25,6 +26,8 @@ export interface MovingVehicle {
     samples: { index: number; x: number; bottom: number; w: number; h: number }[];
     /** Real width over that of a car. */
     scale?: number;
+    /** Mean front, rear and side of the crops, when the view model ran. */
+    view?: { front: number; rear: number; side: number; crops: number; each: number[][] };
 }
 
 interface LineTrack {
@@ -40,6 +43,12 @@ const MEMORY_SEC = 20;
 const ONCOMING_MPS = 20;
 /** Two sightings alone need a clearer approach. */
 const ONCOMING_PAIR_MPS = 25;
+/** A few m/s of closing supports a front view. It is not the old 20 m/s gate. */
+const SUPPORT_MPS = 4;
+/** Beyond this many lane widths the vehicle is past a median or tracks. */
+const MAX_NEIGHBOR_WIDTHS = 1.6;
+/** Opposite evidence must repeat before a line changes color. */
+const MIN_OPPOSITE_EVIDENCE = 2;
 const MAX_APPROACH_SEC = 2.5;
 const MAX_NEAREST_M = 25;
 /** Growth in 1/s that still counts as holding the distance. */
@@ -57,9 +66,10 @@ const MIN_LANE = 0.15;
 const MAX_LANE = 0.9;
 
 /**
- * The lines on both sides of the own lane belong to the own direction. No
- * model tells the direction of the other lanes, so it comes from vehicles
- * seen driving in them. Lines without such evidence stay apart as undirected.
+ * The lines on both sides of the own lane belong to the own direction. The
+ * other lanes take their direction from vehicles seen driving in them: a
+ * front view on the oncoming side, or a vehicle that holds its distance.
+ * Lines without such evidence stay apart as undirected.
  */
 export function trackLanes(
     road: readonly RoadSample[],
@@ -83,7 +93,16 @@ export function trackLanes(
     for (const lines of bySample) assignSlots(lines, ref, center);
     settleSlots(bySample);
 
-    const evidence = observeTraffic(road, bySample, vehicles, isMoving, horizon, options.stepSec, options.facing);
+    const evidence = observeTraffic(
+        road,
+        bySample,
+        vehicles,
+        isMoving,
+        horizon,
+        center,
+        options.stepSec,
+        options.facing,
+    );
     const memory = MEMORY_SEC / options.stepSec;
     const ids = new Map<LineTrack, string>();
     const styles = new Map(tracks.map((track) => [track, styleOfTrack(track)]));
@@ -299,38 +318,43 @@ function observeTraffic(
     vehicles: readonly MovingVehicle[],
     isMoving: (index: number) => boolean,
     horizon: number,
+    center: number,
     stepSec: number,
     facing: CameraFacing,
 ): Evidence[] {
     const out: Evidence[] = [];
     const sampleAt = new Map(road.map((r, i) => [r.index, i]));
+    // Right-hand traffic puts oncoming cars on the left. A rear camera mirrors that.
+    const oncomingSide = facing === "front" ? -1 : 1;
     for (const vehicle of vehicles) {
         const motion = motionOf(vehicle, stepSec, facing, isMoving);
         if (!motion) continue;
         const { direction, samples } = motion;
+        if (direction === "opposite") {
+            // One sighting is one hit. Each later sighting repeats the evidence.
+            for (const v of samples) {
+                const sample = sampleAt.get(v.index);
+                if (sample === undefined || v.bottom < horizon + 0.01) continue;
+                if ((v.x - center) * oncomingSide <= 0) continue;
+                const slot = neighborSlot(bySample[sample]!, v, horizon, oncomingSide);
+                if (slot !== null) out.push({ slot, index: v.index, direction });
+            }
+            continue;
+        }
         const votes = new Map<number, number>();
         for (const v of samples) {
             const sample = sampleAt.get(v.index);
             if (sample === undefined || v.bottom < horizon + 0.01) continue;
             const { scene } = road[sample]!;
-            const lines = bySample[sample]!;
-            let slot: number | null;
-            if (direction === "opposite") {
-                // The drivable area often leaves out the oncoming lane, so
-                // only a lane bounded on both sides counts here.
-                slot = boundedSlot(lines, v, horizon);
-            } else {
-                // Parked cars stand beside the drivable area.
-                const below = Math.min(0.99, v.bottom + 0.02);
-                if (!scene.isDrivable(v.x, below)) continue;
-                slot = laneSlot(lines, v.x, v.bottom);
-            }
+            // Parked cars stand beside the drivable area.
+            const below = Math.min(0.99, v.bottom + 0.02);
+            if (!scene.isDrivable(v.x, below)) continue;
+            const slot = laneSlot(bySample[sample]!, v.x, v.bottom);
             if (slot !== null) votes.set(slot, (votes.get(slot) ?? 0) + 1);
         }
         const [slot, count] = [...votes].sort((p, q) => q[1] - p[1])[0] ?? [0, 0];
         const total = [...votes.values()].reduce((s, n) => s + n, 0);
-        const needed = direction === "opposite" ? Math.min(2, samples.length) : 3;
-        if (slot === 0 || count < needed || count < total * 0.7) continue;
+        if (slot === 0 || count < 3 || count < total * 0.7) continue;
         out.push({ slot, index: samples[samples.length >> 1]!.index, direction });
     }
     return out;
@@ -364,11 +388,11 @@ function outward(lines: readonly SlotLine[], side: number): SlotLine[] {
 }
 
 /**
- * The inner line of a neighboring lane that has lines on both sides of the
- * vehicle. Distant vehicles stand above the lines, so the lines are extended
- * straight toward the horizon.
+ * The inner line of the neighboring lane on `side`. The outer line may be
+ * missing. A vehicle farther out than a lane and a half sits past a median
+ * or tracks and does not color the neighbor.
  */
-function boundedSlot(lines: readonly SlotLine[], v: VehicleSample, horizon: number): number | null {
+function neighborSlot(lines: readonly SlotLine[], v: VehicleSample, horizon: number, side: number): number | null {
     const y = Math.max(v.bottom, horizon + 0.02);
     const at = (l: SlotLine) => {
         const { top, bottom } = l.line;
@@ -376,19 +400,20 @@ function boundedSlot(lines: readonly SlotLine[], v: VehicleSample, horizon: numb
         const mid = (top + bottom) / 2;
         return xAt(l.line, top) + ((xAt(l.line, mid) - xAt(l.line, top)) / (mid - top)) * (y - top);
     };
-    for (const side of [-1, 1]) {
-        const outer = outward(lines, side);
-        for (let i = 0; i + 1 < outer.length; i += 1) {
-            const from = at(outer[i]!);
-            const to = at(outer[i + 1]!);
-            const room = (to - from) * side;
-            const offset = (v.x - from) * side;
-            if (room <= 0 || offset <= 0 || offset >= room) continue;
-            // A lane is about one and a half to four vehicles wide.
-            return room > v.w * 0.8 && room < v.w * 5 ? outer[i]!.slot : null;
-        }
-    }
-    return null;
+    const outer = outward(lines, side);
+    const inner = outer[0];
+    if (!inner) return null;
+    const from = at(inner);
+    const offset = (v.x - from) * side;
+    if (offset <= 0) return null;
+    const next = outer[1];
+    const left = lines.find((l) => l.slot === -1);
+    const right = lines.find((l) => l.slot === 1);
+    const lane = left && right ? Math.abs(at(right) - at(left)) : 0.25;
+    const room = next ? (at(next) - from) * side : lane * MAX_NEIGHBOR_WIDTHS;
+    if (room <= 0 || offset >= room) return null;
+    if (next && (room < v.w * 0.8 || room > v.w * 5)) return null;
+    return inner.slot;
 }
 
 interface Motion {
@@ -410,7 +435,9 @@ export function motionOf(
 ): Motion | null {
     const inner = vehicle.samples.filter((s) => s.x - s.w / 2 > 0.01 && s.x + s.w / 2 < 0.99);
     if (inner.length < 2) return null;
-    const approach = approachOf(inner, vehicle.scale ?? 1, stepSec, facing);
+    const approach = vehicle.view
+        ? facingApproach(vehicle, inner, stepSec, facing)
+        : approachOf(inner, vehicle.scale ?? 1, stepSec, facing);
     if (approach) return { direction: "opposite", samples: approach };
     if (inner.length < 3) return null;
     const seconds = (inner[inner.length - 1]!.index - inner[0]!.index) * stepSec;
@@ -427,6 +454,35 @@ export function motionOf(
     if (medianOf(inner.map((s) => s.h / s.w)) < MIN_END_VIEW) return null;
     const moving = inner.filter((s) => isMoving(s.index)).length;
     return moving >= inner.length * 0.8 ? { direction: "same", samples: inner } : null;
+}
+
+/**
+ * Oncoming when the facing end is clear, the camera moves, and the vehicle
+ * closes at least slowly. Without a view the old speed gate stays, for
+ * callers that only have the stored boxes.
+ */
+function facingApproach(
+    vehicle: MovingVehicle,
+    samples: readonly VehicleSample[],
+    stepSec: number,
+    facing: CameraFacing,
+): VehicleSample[] | null {
+    if (!showsFacingEnd(vehicle.view, facing)) return null;
+    if (medianOf(samples.map((s) => s.h / s.w)) < MIN_END_VIEW) return null;
+    const path = facing === "front" ? [...samples] : [...samples].reverse();
+    const meters = path.map(
+        (s) => (FOCAL_PER_WIDTH * (vehicle.scale ?? 1) * Math.sqrt(CAR_WIDTH_M * CAR_HEIGHT_M)) / Math.sqrt(s.w * s.h),
+    );
+    const time = (i: number) => Math.abs(path[i]!.index - path[0]!.index) * stepSec;
+    let end = 0;
+    for (let i = 1; i < path.length; i += 1) if (meters[i]! < meters[end]!) end = i;
+    if (end === 0) return null;
+    const seconds = time(end) - time(0);
+    if (seconds <= 0) return null;
+    const speed = (meters[0]! - meters[end]!) / seconds;
+    const growth = Math.log(meters[0]! / meters[end]!);
+    if (speed < SUPPORT_MPS && growth < 0.2) return null;
+    return path.slice(0, end + 1);
 }
 
 /** The unbroken stretch of fast closing that ends where the vehicle is nearest. */
@@ -487,7 +543,7 @@ function directionOf(slot: number, index: number, evidence: readonly Evidence[],
         if (e.direction === "same") same += 1;
         else opposite += 1;
     }
-    if (opposite > 0 && same === 0) return "opposite";
+    if (opposite >= MIN_OPPOSITE_EVIDENCE && same === 0) return "opposite";
     if (same > 0 && opposite === 0) return "same";
     return null;
 }

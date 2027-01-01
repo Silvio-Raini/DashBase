@@ -183,7 +183,7 @@ export async function analyzeFrames(
         previous = small;
 
         const cars = moving.filter((d) => d.kind !== "person" && d.kind !== "cyclist");
-        keepCrops(vehicles.add(index, cars), cars, index, view, see.vehicleType);
+        keepCrops(vehicles.add(index, cars), cars, index, view, see.vehicleType ?? see.vehicleView);
         if (index % PRUNE_EVERY === PRUNE_EVERY - 1) pruneCrops(vehicles.tracks, VEHICLE_RULES);
         people.add(
             index,
@@ -234,8 +234,9 @@ export async function analyzeFrames(
     const traffic: MovingVehicle[] = [];
     for (const [n, track] of keptVehicles.entries()) {
         const detected: VehicleType = VEHICLE_TYPES.find((known) => known === majority(track)) ?? "other";
-        const closer =
-            see.vehicleType && judged.has(track) ? await see.vehicleType.judge(cropsOf(track), detected) : null;
+        const crops = cropsOf(track);
+        const closer = see.vehicleType && judged.has(track) ? await see.vehicleType.judge(crops, detected) : null;
+        const view = see.vehicleView && judged.has(track) ? await see.vehicleView.judge(crops, null) : null;
         const type =
             closer ??
             plausibleType(
@@ -256,6 +257,7 @@ export async function analyzeFrames(
                 w: box.w / size.width,
                 h: box.h / size.width,
             })),
+            ...(view ? { view } : {}),
         });
     }
 
