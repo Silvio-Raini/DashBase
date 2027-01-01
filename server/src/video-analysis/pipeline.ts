@@ -10,6 +10,9 @@ import { overlapArea, type Rect, type RgbImage } from "./image.js";
 import { type MovingVehicle, type RoadSample, trackLanes } from "./lane-tracks.js";
 import { readRoadScene, type RoadScene } from "./lanes.js";
 import { localPerception } from "./local-perception.js";
+import { type ConstructionSighting, findConstructionLines } from "./construction-lines.js";
+import { type CrossLine, findCrossLines } from "./cross-lines.js";
+import { addRoadMarkings } from "./marking-tracks.js";
 import { addManeuvers } from "./maneuvers.js";
 import type { CropJudge, Perception } from "./perception.js";
 import { filledSightings, medianScore, offerCrop, type Sighting, type Track, Tracker } from "./track.js";
@@ -150,6 +153,8 @@ export async function analyzeFrames(
     const signs = new Tracker<Seen>({ ...fixed, ...sizes(3, 1.6), maxMissed: 1 });
     const lights = new Tracker<Seen>({ ...fixed, ...sizes(3, 1.6), maxMissed: 1 });
     const road: RoadSample[] = [];
+    const crossSeen: CrossLine[][] = [];
+    const buildSeen: ConstructionSighting[][] = [];
     const outlines: (AreaOutline | null)[] = [];
     const motion: boolean[] = [];
     let previous: Float32Array | null = null;
@@ -205,6 +210,11 @@ export async function analyzeFrames(
         horizon = surface.horizon ?? horizon;
         road.push({ index, scene: compactScene(surface) });
         outlines.push(outlineOf(masks));
+        // Cross lines are read from the picture. The lane reader drops them.
+        // Only the upper part of a vehicle hides paint. Its lower edge often sits on the line.
+        const covers = moving.map((box) => ({ ...box, h: box.h * 0.55 }));
+        crossSeen.push(findCrossLines(image, masks, horizon, covers));
+        buildSeen.push(findConstructionLines(image, masks, horizon));
     }
 
     const frames = Array.from({ length: count }, (_, i) => emptyFrame(Math.round((i / rate) * 1000) / 1000));
@@ -298,6 +308,14 @@ export async function analyzeFrames(
     steadyOutlines(outlines).forEach((outline, index) => {
         if (outline) frames[index]!.drivableArea = areaPoints(outline, input.width, input.height);
     });
+    addRoadMarkings(
+        frames,
+        crossSeen,
+        buildSeen,
+        frames.map((frame) => [...frame.lanes, ...(frame.roadMarkings ?? [])]),
+        { sx, sy, width: input.width, height: input.height },
+        (i) => isMoving[i] ?? false,
+    );
     await addManeuvers(
         frames,
         { width: input.width, height: input.height, facing: input.facing, isMoving: (i) => isMoving[i] ?? false },

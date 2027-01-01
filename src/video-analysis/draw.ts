@@ -20,6 +20,7 @@ import {
     trace,
 } from "./draw-kit.js";
 import { drawLaneChangePaths, drawManeuversOnRoad, drawTurnSignals, type ManeuverLabels } from "./draw-maneuvers.js";
+import { coveredLanes, drawMarkings, type MarkingLabels } from "./draw-markings.js";
 import { type AnalysisColors, type AnalysisSettings, visibleFrame } from "./settings.js";
 import {
     type AnalysisFrame,
@@ -52,6 +53,8 @@ export interface AnalysisPaint {
     percentLabel?: string;
     /** Short names beside turn signals. Without them the lamps carry no label. */
     maneuverLabels?: ManeuverLabels;
+    /** Short names beside stop, yield and construction lines. Without them the lines carry no label. */
+    markingLabels?: MarkingLabels;
     fontFamily: string;
 }
 
@@ -74,13 +77,17 @@ const CORNERS: readonly Point[] = [
 const MAX_TAGS = 6;
 const LAMPS = ["red", "yellow", "green"] as const;
 
-/** Paints the visible part of `frame`. Returns how many objects and lanes were drawn. */
+/**
+ * Paints the visible part of `frame`. Returns how many objects and lanes were
+ * drawn. `covered` names lane lines that markings on another layer replace.
+ */
 export function drawAnalysisFrame(
     ctx: AnalysisContext,
     source: AnalysisFrame,
     place: FramePlacement,
     paint: AnalysisPaint,
     scale: AnalysisScale,
+    covered: readonly string[] = [],
 ): number {
     const frame = visibleFrame(source, paint.settings);
     const { colors } = paint;
@@ -95,8 +102,12 @@ export function drawAnalysisFrame(
     }
     const own = ownLane(frame.lanes);
     if (own) drawLaneArea(ctx, own, place, colors["lane-same"]);
-    // A solid line with a status takes the place of the lane line it follows.
-    const replaced = new Set(frame.solidLines?.map((line) => line.id));
+    // A solid line with a status or a construction line takes the place of the lane line it follows.
+    const replaced = new Set([
+        ...(frame.solidLines ?? []).map((line) => line.id),
+        ...covered,
+        ...coveredLanes(frame, paint),
+    ]);
     for (const lane of frame.lanes) {
         if (!replaced.has(lane.id)) {
             drawRoadGeometry(ctx, lane, place, colors[`lane-${lane.direction}`], paint.halo, scale.line * 3.2);
@@ -104,6 +115,7 @@ export function drawAnalysisFrame(
         drawn += 1;
     }
     drawn += drawManeuversOnRoad(ctx, frame, place, paint, scale);
+    drawn += drawMarkings(ctx, frame, place, paint, scale);
 
     // Nearer road users stand lower in the frame and cover those behind them.
     const user = (item: DetectedObject, tag: ObjectTag, color: string) => ({

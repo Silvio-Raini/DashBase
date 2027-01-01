@@ -4,20 +4,27 @@
 import type { Channel } from "../parsers/types.js";
 import { ALL_CHANNELS, channelTileFor } from "../ui/dom.js";
 import { videoPresentedFrame } from "../ui/player-frame-time.js";
-import { type AnalysisPaint, drawAnalysisFrame } from "../video-analysis/draw.js";
+import {
+    type AnalysisPaint,
+    type AnalysisScale,
+    drawAnalysisFrame,
+    type FramePlacement,
+} from "../video-analysis/draw.js";
+import { coveredLanes, drawMarkings } from "../video-analysis/draw-markings.js";
 import { setAnalysisExportSource } from "../video-analysis/export-source.js";
+import { hasMarkings, withoutMarkings } from "../video-analysis/marking-settings.js";
 import { visibleFrame } from "../video-analysis/settings.js";
 import { frameAt } from "../video-analysis/timeline.js";
-import { hasAnalysisContent } from "../video-analysis/types.js";
+import { type AnalysisFrame, hasAnalysisContent } from "../video-analysis/types.js";
 import { editorTileGeometry, isTileShowing } from "./editor-tile-view.js";
 import { el } from "./elements.js";
 import { shownPlateTime } from "./plate-hit.js";
 import type { PlatePlayer } from "./plate-player.js";
-import { addAnalysisOverlay, createAnalysisLayer } from "./video-analysis.js";
+import { type AnalysisKind, addAnalysisOverlay, createAnalysisLayer } from "./video-analysis.js";
 import { offerAnalysisOptions } from "./video-analysis-panel.js";
 import { analysisPaint, refreshAnalysisPaint } from "./video-analysis-settings.js";
 import { clearLoadedAnalyses, loadAnalyses, loadedAnalysis } from "./video-analysis-store.js";
-import { contentsOf, describeFrame, framePlacement } from "./video-analysis-view.js";
+import { contentsOf, describeFrame, describeMarkings, framePlacement } from "./video-analysis-view.js";
 
 /** Tiles narrower than this get thinner lines and no labels. */
 const SMALL_TILE_PX = 320;
@@ -47,7 +54,11 @@ export function bindVideoAnalysis(player: PlatePlayer): void {
             const channel = loadedAnalysis(id) ? player.cameraOf(id) : null;
             if (channel) channels.add(channel);
         }
-        cleanups.push(mount(player, channels.size > 0 ? [...channels] : ALL_CHANNELS));
+        const shownOn = channels.size > 0 ? [...channels] : ALL_CHANNELS;
+        cleanups.push(mount(player, shownOn, SCENE));
+        if (analyses.some((analysis) => analysis.frames.some(hasMarkings))) {
+            cleanups.push(mount(player, shownOn, MARKINGS));
+        }
         cleanups.push(offerAnalysisOptions({ contents: contentsOf(analyses) }));
         setAnalysisExportSource({
             analysisOf: (file) => {
@@ -71,23 +82,55 @@ interface CanvasLayer {
     paint: AnalysisPaint | null;
 }
 
-function mount(player: PlatePlayer, channels: readonly Channel[]): () => void {
+/** What one canvas per camera shows. Returns a summary of what was drawn. */
+interface Painter {
+    kind: AnalysisKind;
+    className: string;
+    draw(
+        ctx: CanvasRenderingContext2D,
+        frame: AnalysisFrame,
+        place: FramePlacement,
+        paint: AnalysisPaint,
+        scale: AnalysisScale,
+    ): string;
+}
+
+const SCENE: Painter = {
+    kind: "scene",
+    className: "analysis-canvas",
+    draw(ctx, frame, place, paint, scale) {
+        const rest = withoutMarkings(frame);
+        drawAnalysisFrame(ctx, rest, place, paint, scale, coveredLanes(frame, paint));
+        return describeFrame(visibleFrame(rest, paint.settings), paint.settings);
+    },
+};
+
+const MARKINGS: Painter = {
+    kind: "markings",
+    className: "analysis-canvas markings-canvas",
+    draw(ctx, frame, place, paint, scale) {
+        drawMarkings(ctx, frame, place, paint, scale);
+        return describeMarkings(visibleFrame(frame, paint.settings));
+    },
+};
+
+function mount(player: PlatePlayer, channels: readonly Channel[], painter: Painter): () => void {
     const layers: CanvasLayer[] = [];
     for (const channel of channels) {
         const tile = channelTileFor(channel);
-        const canvas = el("canvas", "analysis-canvas");
+        const canvas = el("canvas", painter.className);
         const ctx = canvas.getContext("2d");
         if (!ctx) continue;
-        const layer = createAnalysisLayer(tile, "scene");
+        const layer = createAnalysisLayer(tile, painter.kind);
         layer.append(canvas);
         layers.push({ channel, tile, layer, canvas, ctx, drawn: "", paint: null });
     }
     const remove = addAnalysisOverlay({
-        kind: "scene",
+        kind: painter.kind,
         hasContent: () => layers.length > 0,
         draw: () => {
             const paint = analysisPaint();
-            for (const entry of layers) drawLayer(entry, player, paint);
+            for (const entry of layers) drawLayer(entry, player, paint, painter);
         },
         hide: () => {
             for (const entry of layers) clearLayer(entry);
@@ -108,7 +151,7 @@ function clearLayer(entry: CanvasLayer): void {
     delete entry.canvas.dataset.drawn;
 }
 
-function drawLayer(entry: CanvasLayer, player: PlatePlayer, paint: AnalysisPaint): void {
+function drawLayer(entry: CanvasLayer, player: PlatePlayer, paint: AnalysisPaint, painter: Painter): void {
     const playhead = isTileShowing(entry.tile) ? player.playheadOf(entry.channel) : null;
     const timeline = playhead ? loadedAnalysis(playhead.assetId)?.timeline : undefined;
     if (!playhead || !timeline) {
@@ -148,6 +191,8 @@ function drawLayer(entry: CanvasLayer, player: PlatePlayer, paint: AnalysisPaint
     ctx.clearRect(0, 0, width, height);
     ctx.setTransform(ratio, 0, 0, ratio, 0, 0);
     const isSmall = tileW < SMALL_TILE_PX;
-    drawAnalysisFrame(ctx, frame, place, paint, { line: isSmall ? 1.5 : 2, font: isSmall ? 0 : 11 });
-    canvas.dataset.drawn = describeFrame(visibleFrame(frame, paint.settings), paint.settings);
+    canvas.dataset.drawn = painter.draw(ctx, frame, place, paint, {
+        line: isSmall ? 1.5 : 2,
+        font: isSmall ? 0 : 11,
+    });
 }
