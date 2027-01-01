@@ -10,6 +10,7 @@ export const MODEL_FILES = {
     lanes: "lanes.onnx",
     lightState: "traffic-light-state.onnx",
     vehicleType: "vehicle-type.onnx",
+    vehicleView: "vehicle-view.onnx",
 } as const;
 
 export type ModelName = keyof typeof MODEL_FILES;

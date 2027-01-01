@@ -189,6 +189,20 @@ describe("lanes", () => {
                     signs: async () => [],
                     road: async () => masks,
                     lightState: async () => "unknown",
+                    vehicleView: {
+                        minSize: 8,
+                        cut: () => new Uint8Array(1),
+                        judge: async () => ({
+                            front: 0.96,
+                            rear: 0.02,
+                            side: 0.02,
+                            crops: 2,
+                            each: [
+                                [0.96, 0.02, 0.02],
+                                [0.95, 0.03, 0.02],
+                            ],
+                        }),
+                    },
                 },
             );
         };
