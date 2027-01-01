@@ -6,7 +6,9 @@ import type {
     AnalysisFrame,
     AnalysisPoint,
     DetectedObject,
+    ConstructionLine,
     LaneChange,
+    MarkingGeometry,
     RoadGeometry,
     SolidLine,
     TurnSignal,
@@ -79,6 +81,44 @@ export function frameAt(timeline: AnalysisTimeline, fileSec: number): AnalysisFr
             ? { solidLines: mix(before.solidLines ?? [], after.solidLines ?? [], share, mixSolidLine(share)) }
             : {}),
         ...(before.turnSignals || after.turnSignals ? { turnSignals: mixTurnSignals(before, after, share) } : {}),
+        ...mixMarkings(before, after, share),
+    };
+}
+
+function mixMarkings(
+    before: AnalysisFrame,
+    after: AnalysisFrame,
+    share: number,
+): Pick<AnalysisFrame, "stopLines" | "yieldLines" | "constructionLines"> {
+    const blend = <T extends MarkingGeometry>(a: T, b: T, near: T): T =>
+        a.shape !== b.shape
+            ? near
+            : {
+                  ...near,
+                  points: mixPoints(a.points, b.points, share),
+                  confidence: lerp(a.confidence, b.confidence, share),
+              };
+    const blendConstruction = (a: ConstructionLine, b: ConstructionLine, near: ConstructionLine) => ({
+        ...blend(a, b, near),
+        ...(a.conflictZone && b.conflictZone ? { conflictZone: mixPoints(a.conflictZone, b.conflictZone, share) } : {}),
+    });
+    return {
+        ...(before.stopLines || after.stopLines
+            ? { stopLines: mix(before.stopLines ?? [], after.stopLines ?? [], share, blend) }
+            : {}),
+        ...(before.yieldLines || after.yieldLines
+            ? { yieldLines: mix(before.yieldLines ?? [], after.yieldLines ?? [], share, blend) }
+            : {}),
+        ...(before.constructionLines || after.constructionLines
+            ? {
+                  constructionLines: mix(
+                      before.constructionLines ?? [],
+                      after.constructionLines ?? [],
+                      share,
+                      blendConstruction,
+                  ),
+              }
+            : {}),
     };
 }
 

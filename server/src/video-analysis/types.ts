@@ -113,6 +113,56 @@ export interface TurnSignal {
     laneChange?: LaneChange;
 }
 
+export const STOP_LINE_STATUSES = ["clear", "stopped", "crossed", "violation"] as const;
+/**
+ * `stopped`: a vehicle stands before the line. `crossed`: one drives over it
+ * where nothing forbids that. `violation`: one drives over it against a red
+ * light or past a stop sign without stopping.
+ */
+export type StopLineStatus = (typeof STOP_LINE_STATUSES)[number];
+
+export const YIELD_LINE_STATUSES = ["clear", "warning", "violation"] as const;
+/** `warning`: traffic with the right of way is near. `violation`: a vehicle drives in anyway. */
+export type YieldLineStatus = (typeof YIELD_LINE_STATUSES)[number];
+
+export const YIELD_LINE_TYPES = ["dashed", "shark_teeth"] as const;
+/** A row of short bars, or a row of triangles. */
+export type YieldLineType = (typeof YIELD_LINE_TYPES)[number];
+
+/** Geometry of a stop, yield or construction line. */
+export interface MarkingGeometry {
+    /** Stays the same for one marking across frames. */
+    id: string;
+    points: AnalysisPoint[];
+    /** A polyline when absent. */
+    shape?: LaneShape;
+    confidence: number;
+}
+
+/** A solid line across the road at which vehicles have to stop. */
+export interface StopLine extends MarkingGeometry {
+    status: StopLineStatus;
+}
+
+/** A broken line across the road at which vehicles give way. */
+export interface YieldLine extends MarkingGeometry {
+    type: YieldLineType;
+    status: YieldLineStatus;
+}
+
+/** A temporary, usually yellow or orange, line through roadworks. */
+export interface ConstructionLine extends MarkingGeometry {
+    /** The automatic analysis reuses the id of a lane line it follows. */
+    id: string;
+    /** Whether an old white marking runs close beside it or crosses it. */
+    hasConflictWithLegacyMarking: boolean;
+    /** Outline of the stretch where both markings conflict. */
+    conflictZone?: AnalysisPoint[];
+}
+
+export const MARKING_KINDS = ["stopLines", "yieldLines", "constructionLines"] as const;
+export type MarkingKind = (typeof MARKING_KINDS)[number];
+
 export interface AnalysisFrame {
     /** Seconds in the original file. */
     t: number;
@@ -127,6 +177,9 @@ export interface AnalysisFrame {
     roadMarkings?: RoadMarking[];
     solidLines?: SolidLine[];
     turnSignals?: TurnSignal[];
+    stopLines?: StopLine[];
+    yieldLines?: YieldLine[];
+    constructionLines?: ConstructionLine[];
 }
 
 export interface VideoAnalysis {

@@ -2,21 +2,28 @@ import {
     type AnalysisBox,
     type AnalysisFrame,
     type AnalysisPoint,
+    type ConstructionLine,
     type DetectedObject,
     LANE_DIRECTIONS,
     type LaneChange,
     LANE_SHAPES,
     LANE_STYLES,
     LIGHT_STATES,
+    type MarkingGeometry,
     type RoadGeometry,
     type RoadMarking,
     SIGNAL_DIRECTIONS,
     SIGNAL_SIDES,
     SOLID_LINE_STATUSES,
     type SolidLine,
+    STOP_LINE_STATUSES,
+    type StopLine,
     type TurnSignal,
     VEHICLE_TYPES,
     type VideoAnalysis,
+    YIELD_LINE_STATUSES,
+    YIELD_LINE_TYPES,
+    type YieldLine,
 } from "./types.js";
 
 const MAX_ANALYSIS_FRAMES = 36_000;
@@ -150,6 +157,37 @@ function frameOf(raw: unknown, size: Size, path: string): AnalysisFrame {
         };
     });
     if (turnSignals.length > 0) frame.turnSignals = turnSignals;
+    const stopLines = items(
+        "stopLines",
+        (item, at): StopLine => ({
+            ...markingOf(item, size, at),
+            status: isAbsent(item.status) ? "clear" : oneOf(STOP_LINE_STATUSES, item.status, `${at}.status`),
+        }),
+    );
+    if (stopLines.length > 0) frame.stopLines = stopLines;
+    const yieldLines = items(
+        "yieldLines",
+        (item, at): YieldLine => ({
+            ...markingOf(item, size, at),
+            type: isAbsent(item.type) ? "dashed" : oneOf(YIELD_LINE_TYPES, item.type, `${at}.type`),
+            status: isAbsent(item.status) ? "clear" : oneOf(YIELD_LINE_STATUSES, item.status, `${at}.status`),
+        }),
+    );
+    if (yieldLines.length > 0) frame.yieldLines = yieldLines;
+    const constructionLines = items("constructionLines", (item, at): ConstructionLine => {
+        const conflict = item.hasConflictWithLegacyMarking;
+        if (!isAbsent(conflict) && typeof conflict !== "boolean") {
+            throw new InvalidField(`${at}.hasConflictWithLegacyMarking`);
+        }
+        const zone = item.conflictZone;
+        const hasZone = !isAbsent(zone) && !(Array.isArray(zone) && zone.length === 0);
+        return {
+            ...markingOf(item, size, at),
+            hasConflictWithLegacyMarking: conflict === true,
+            ...(hasZone ? { conflictZone: pointsOf(zone, 3, size, `${at}.conflictZone`) } : {}),
+        };
+    });
+    if (constructionLines.length > 0) frame.constructionLines = constructionLines;
     return frame;
 }
 
@@ -161,6 +199,16 @@ function laneChangeOf(raw: unknown, size: Size, at: string): LaneChange {
         targetLaneDirection: oneOf(SIGNAL_SIDES, item.targetLaneDirection, `${at}.targetLaneDirection`),
         pathPoints: pointsOf(item.pathPoints, 2, size, `${at}.pathPoints`),
         targetZone: hasZone ? pointsOf(zone, 3, size, `${at}.targetZone`) : [],
+    };
+}
+
+function markingOf(item: Fields, size: Size, at: string): MarkingGeometry {
+    const shape = isAbsent(item.shape) ? undefined : oneOf(LANE_SHAPES, item.shape, `${at}.shape`);
+    return {
+        id: idOf(item.id, `${at}.id`),
+        points: pointsOf(item.points, shape === "polygon" ? 3 : 2, size, `${at}.points`),
+        ...(shape ? { shape } : {}),
+        confidence: numberIn(item.confidence, 0, 1, `${at}.confidence`),
     };
 }
 

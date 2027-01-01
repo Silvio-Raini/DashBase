@@ -172,6 +172,34 @@ describe("analysis settings", () => {
         expect(read.vehicleTypes.van).toBe(false);
         expect(read.colors).toEqual({ pedestrians: "#abcdef" });
         expect(readAnalysisSettings(null)).toEqual(defaultAnalysisSettings());
+        expect(readAnalysisSettings({ showStopLines: false }).showStopLines).toBe(false);
+        expect(readAnalysisSettings({ showYieldLines: false, showConstructionLines: false })).toMatchObject({
+            showYieldLines: false,
+            showConstructionLines: false,
+            showStopLines: true,
+        });
+    });
+
+    it("draws no marking of a kind whose toggle is off", () => {
+        const stop = {
+            id: "st1",
+            points: [
+                [10, 40],
+                [80, 40],
+            ] as const,
+            status: "clear" as const,
+            confidence: 0.8,
+        };
+        const scene = frame(1, {
+            stopLines: [stop],
+            yieldLines: [{ id: "yl1", type: "dashed", points: stop.points, status: "clear", confidence: 0.7 }],
+            lanes: FULL.lanes,
+        });
+        const settings = defaultAnalysisSettings();
+        expect(visibleFrame(scene, { ...settings, showStopLines: false }).stopLines).toBeUndefined();
+        expect(visibleFrame(scene, { ...settings, showStopLines: false }).yieldLines).toHaveLength(1);
+        expect(visibleFrame(scene, { ...settings, showYieldLines: false }).yieldLines).toBeUndefined();
+        expect(visibleFrame(scene, { ...settings, showStopLines: false }).lanes).toEqual(FULL.lanes);
     });
 });
 
@@ -191,6 +219,38 @@ describe("reading an analysis", () => {
         };
         const source = analysis([{ ...FULL, drivableArea: marking.points, roadMarkings: [marking] }]);
         expect(readVideoAnalysis(JSON.parse(JSON.stringify(source)))).toEqual(source);
+    });
+
+    it("keeps stop, yield and construction lines and drops broken ones", () => {
+        const stop = {
+            id: "st1",
+            points: [
+                [10, 40],
+                [80, 40],
+            ],
+            status: "crossed",
+            confidence: 0.8,
+        };
+        const read = readVideoAnalysis({
+            width: 100,
+            height: 50,
+            frames: [
+                {
+                    t: 1,
+                    stopLines: [stop, { id: "bad", points: [[1, 1]] }],
+                    yieldLines: [{ id: "yl1", points: stop.points, confidence: 0.7 }],
+                    constructionLines: [
+                        { id: "cl1", points: stop.points, confidence: 0.6, hasConflictWithLegacyMarking: true },
+                    ],
+                },
+            ],
+        })!;
+        expect(read.frames[0]!.stopLines).toEqual([stop]);
+        expect(read.frames[0]!.yieldLines).toEqual([
+            { id: "yl1", points: stop.points, confidence: 0.7, type: "dashed", status: "clear" },
+        ]);
+        expect(read.frames[0]!.constructionLines?.[0]).toMatchObject({ id: "cl1", hasConflictWithLegacyMarking: true });
+        expect(hasAnalysisContent(read)).toBe(true);
     });
 
     it("drops malformed entries and rejects other responses", () => {

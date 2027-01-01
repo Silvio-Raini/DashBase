@@ -2,6 +2,7 @@ import {
     type AnalysisBox,
     type AnalysisFrame,
     type AnalysisPoint,
+    type ConstructionLine,
     type DetectedLane,
     type DetectedObject,
     LANE_DIRECTIONS,
@@ -9,15 +10,21 @@ import {
     LANE_SHAPES,
     LANE_STYLES,
     LIGHT_STATES,
+    type MarkingGeometry,
     type RoadGeometry,
     type RoadMarking,
     SIGNAL_DIRECTIONS,
     SIGNAL_SIDES,
     SOLID_LINE_STATUSES,
     type SolidLine,
+    STOP_LINE_STATUSES,
+    type StopLine,
     type TurnSignal,
     VEHICLE_TYPES,
     type VideoAnalysis,
+    YIELD_LINE_STATUSES,
+    YIELD_LINE_TYPES,
+    type YieldLine,
 } from "./types.js";
 
 type Fields = Record<string, unknown>;
@@ -37,6 +44,9 @@ export function readVideoAnalysis(body: unknown): VideoAnalysis | null {
         const drivableArea = pointsOf(f.drivableArea);
         const solidLines = listOf(f.solidLines, solidLineOf);
         const turnSignals = listOf(f.turnSignals, turnSignalOf);
+        const stopLines = listOf(f.stopLines, stopLineOf);
+        const yieldLines = listOf(f.yieldLines, yieldLineOf);
+        const constructionLines = listOf(f.constructionLines, constructionLineOf);
         out.push({
             t: f.t,
             pedestrians: listOf(f.pedestrians, objectOf),
@@ -55,6 +65,9 @@ export function readVideoAnalysis(body: unknown): VideoAnalysis | null {
             ...(roadMarkings.length > 0 ? { roadMarkings } : {}),
             ...(solidLines.length > 0 ? { solidLines } : {}),
             ...(turnSignals.length > 0 ? { turnSignals } : {}),
+            ...(stopLines.length > 0 ? { stopLines } : {}),
+            ...(yieldLines.length > 0 ? { yieldLines } : {}),
+            ...(constructionLines.length > 0 ? { constructionLines } : {}),
         });
     }
     return {
@@ -112,6 +125,38 @@ function laneChangeOf(item: Fields): LaneChange | null {
     if (!targetLaneDirection || pathPoints.length < 2) return null;
     const zone = pointsOf(item.targetZone);
     return { targetLaneDirection, pathPoints, targetZone: zone.length >= 3 ? zone : [] };
+}
+
+function markingGeometryOf({ id, points, shape, confidence }: Fields): MarkingGeometry | null {
+    if (typeof id !== "string") return null;
+    const kind = oneOf(LANE_SHAPES, shape);
+    const kept = pointsOf(points);
+    if (kept.length < (kind === "polygon" ? 3 : 2)) return null;
+    return { id, points: kept, ...(kind ? { shape: kind } : {}), confidence: isNumber(confidence) ? confidence : 0 };
+}
+
+function stopLineOf(item: Fields): StopLine | null {
+    const geometry = markingGeometryOf(item);
+    const status = item.status === undefined ? "clear" : oneOf(STOP_LINE_STATUSES, item.status);
+    return geometry && status ? { ...geometry, status } : null;
+}
+
+function yieldLineOf(item: Fields): YieldLine | null {
+    const geometry = markingGeometryOf(item);
+    const type = item.type === undefined ? "dashed" : oneOf(YIELD_LINE_TYPES, item.type);
+    const status = item.status === undefined ? "clear" : oneOf(YIELD_LINE_STATUSES, item.status);
+    return geometry && type && status ? { ...geometry, type, status } : null;
+}
+
+function constructionLineOf(item: Fields): ConstructionLine | null {
+    const geometry = markingGeometryOf(item);
+    if (!geometry) return null;
+    const zone = pointsOf(item.conflictZone);
+    return {
+        ...geometry,
+        hasConflictWithLegacyMarking: item.hasConflictWithLegacyMarking === true,
+        ...(zone.length >= 3 ? { conflictZone: zone } : {}),
+    };
 }
 
 function withObject<T extends object>(item: Fields, extra: T): (DetectedObject & T) | null {

@@ -238,6 +238,10 @@
     --analysis-solid-line-warning: var(--dc-scene-yellow);
     --analysis-turn-signals: var(--dc-scene-orange);
     --analysis-lane-changes: var(--dc-scene-turquoise);
+    --analysis-stop-lines: var(--dc-scene-red);
+    --analysis-yield-lines: var(--dc-scene-orange);
+    --analysis-yield-line-violation: var(--dc-scene-pink);
+    --analysis-construction-lines: var(--dc-scene-yellow);
     --analysis-light-red: var(--dc-scene-red);
     --analysis-light-yellow: var(--dc-scene-yellow);
     --analysis-light-green: var(--dc-scene-green);
@@ -248,8 +252,9 @@
     /* Order of the layers over a camera's picture (src/cloud/video-layers.ts).
        The small plate boxes stay on top. */
     --video-layer-analysis: 1;
-    --video-layer-vehicles: 2;
-    --video-layer-distance: 3;
+    --video-layer-markings: 2;
+    --video-layer-vehicles: 3;
+    --video-layer-distance: 4;
     --video-layer-plates: 10;
 
     /* Readout drawn over the footage, the same in both themes. */

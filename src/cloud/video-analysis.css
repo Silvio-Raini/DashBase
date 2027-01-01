@@ -6,6 +6,10 @@
     z-index: var(--video-layer-analysis);
 }
 
+.analysis-layer[data-analysis="markings"] {
+    z-index: var(--video-layer-markings);
+}
+
 .analysis-layer[data-analysis="vehicles"] {
     z-index: var(--video-layer-vehicles);
 }
