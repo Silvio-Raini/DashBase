@@ -475,6 +475,68 @@ describe("drawing an analysis", () => {
         expect(draw(frame(0, { drivableArea }), { showDrivableArea: false })).toEqual({ count: 0, paths: [] });
     });
 
+    it("fills an opposite lane in the oncoming color and leaves the own lane green", () => {
+        const line = (id: string, direction: "same" | "opposite", points: readonly (readonly [number, number])[]) => ({
+            id,
+            direction,
+            style: "solid" as const,
+            points,
+        });
+        const ownLeft = line("l1", "same", [
+            [300, 500],
+            [450, 250],
+        ]);
+        const ownRight = line("l2", "same", [
+            [800, 500],
+            [550, 250],
+        ]);
+        const opposite = line("l0", "opposite", [
+            [80, 500],
+            [350, 250],
+        ]);
+        const neighbor = line("l3", "same", [
+            [80, 500],
+            [350, 250],
+        ]);
+        const drivableArea = [
+            [0, 500],
+            [500, 200],
+            [1000, 500],
+        ] as const;
+        const draw = (lanes: (typeof ownLeft)[], change = {}) => {
+            const r = recorder();
+            const count = drawAnalysisFrame(
+                r.ctx,
+                frame(0, { lanes, drivableArea }),
+                place,
+                { ...paint, settings: { ...paint.settings, ...change } },
+                scale,
+            );
+            return { count, painted: r.painted, paths: r.paths };
+        };
+
+        const filled = draw([opposite, ownLeft, ownRight]);
+        expect(filled.painted[0], "the road stays green first").toBe(colors["lane-same"]);
+        expect(filled.painted, "the opposite lane uses the oncoming color").toContain(colors["lane-opposite"]);
+        expect(filled.paths[2], "fill of the opposite lane").toEqual([80, 250, 450, 500]);
+        expect(filled.paths[3], "fill of the own lane").toEqual([300, 250, 800, 500]);
+
+        const sameNeighbor = draw([neighbor, ownLeft, ownRight]);
+        expect(sameNeighbor.painted).not.toContain(colors["lane-opposite"]);
+        expect(sameNeighbor.paths[2], "own lane stays the only extra fill").toEqual([300, 250, 800, 500]);
+
+        const withoutArea = draw([opposite, ownLeft, ownRight], { showDrivableArea: false });
+        expect(withoutArea.painted[0]).toBe(colors["lane-opposite"]);
+        expect(withoutArea.paths[0], "opposite fill stays with the lanes").toEqual([80, 250, 450, 500]);
+
+        const withoutLanes = draw([opposite, ownLeft, ownRight], { showLanes: false });
+        expect(withoutLanes.painted).not.toContain(colors["lane-opposite"]);
+        expect(withoutLanes.paths).toEqual([
+            [0, 200, 1000, 500],
+            [0, 200, 1000, 500],
+        ]);
+    });
+
     it("names known and unknown signs", () => {
         expect(signText("stop", paint)).toBe("Stop");
         expect(signText("deer_crossing", paint)).toBe("deer crossing");

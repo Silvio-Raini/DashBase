@@ -110,6 +110,20 @@ function alphaAt(page: Page, selector: string, x: number, y: number): Promise<nu
     );
 }
 
+/** RGBA of the canvas at a point of the 960 by 540 analysis frame. */
+function colorAt(page: Page, selector: string, x: number, y: number): Promise<number[]> {
+    return page.locator(selector).evaluate(
+        (canvas: HTMLCanvasElement, [fx, fy]) => {
+            const { width, height } = canvas;
+            const scale = Math.min(width / 960, height / 540);
+            const cx = Math.round((width - 960 * scale) / 2 + fx! * scale);
+            const cy = Math.round((height - 540 * scale) / 2 + fy! * scale);
+            return [...canvas.getContext("2d")!.getImageData(cx, cy, 1, 1).data];
+        },
+        [x, y],
+    );
+}
+
 async function expectCarAt(page: Page, time: number): Promise<void> {
     await expect
         .poll(async () => Math.abs(((await leftEdgeOf(page, CAR)) ?? -1000) - (300 + time * 40)))
@@ -371,6 +385,81 @@ test("the drivable area switches off apart from the lanes, also in the export", 
     await page.keyboard.press("Escape");
     await previewExport();
     await expect.poll(() => outside(preview)).toBeGreaterThan(0);
+});
+
+test("an opposite lane is filled in the oncoming color", async ({ page }) => {
+    const frames = Array.from({ length: 12 }, (_, i) => ({
+        t: i / 2,
+        lanes: [
+            {
+                id: "l0",
+                direction: "opposite",
+                style: "solid",
+                points: [
+                    [80, 530],
+                    [360, 330],
+                ],
+            },
+            {
+                id: "l1",
+                direction: "same",
+                style: "solid",
+                points: [
+                    [300, 530],
+                    [440, 330],
+                ],
+            },
+            {
+                id: "l2",
+                direction: "same",
+                style: "solid",
+                points: [
+                    [660, 530],
+                    [520, 330],
+                ],
+            },
+        ],
+        drivableArea: [
+            [20, 530],
+            [400, 320],
+            [560, 320],
+            [940, 530],
+        ],
+    }));
+    await mockApi(page, true, true, VIDEO, { durationSec: 6 });
+    await page.route(ROUTE, (route) =>
+        route.fulfill({ json: { videoId: ASSET_ID, fps: 30, width: 960, height: 540, frames } }),
+    );
+    const canvas = page.locator(CANVAS);
+    const opposite = () => colorAt(page, CANVAS, 240, 480);
+    const own = () => colorAt(page, CANVAS, 480, 480);
+    const rest = () => colorAt(page, CANVAS, 800, 500);
+
+    await open(page);
+    await seek(page, 1.25);
+    await page.locator(TOGGLE).click();
+    await expect(canvas).toHaveAttribute("data-drawn", "lanes:3 drivableArea:1");
+
+    const oppositePx = await opposite();
+    const ownPx = await own();
+    const restPx = await rest();
+    expect(oppositePx[3], "the opposite lane is painted").toBeGreaterThan(0);
+    expect(oppositePx[2]! + oppositePx[0]!, "oncoming color, not green").toBeGreaterThan(oppositePx[1]! * 2);
+    expect(ownPx[1]!, "the own lane stays green").toBeGreaterThan(ownPx[0]!);
+    expect(restPx[1]!, "the rest of the road stays green").toBeGreaterThan(restPx[0]!);
+
+    await page.locator(OPTIONS).click();
+    await option(page, "showDrivableArea").click();
+    await expect(canvas).toHaveAttribute("data-drawn", "lanes:3");
+    expect((await opposite())[3], "the opposite fill stays with the lanes").toBeGreaterThan(0);
+    expect(await alphaAt(page, CANVAS, 800, 500), "the wide area is gone").toBe(0);
+
+    await option(page, "showDrivableArea").click();
+    await option(page, "showLanes").click();
+    await expect(canvas).toHaveAttribute("data-drawn", "drivableArea:1");
+    const roadOnly = await opposite();
+    expect(roadOnly[3], "the road remains without lanes").toBeGreaterThan(0);
+    expect(roadOnly[1]!, "without lanes the opposite lane is green again").toBeGreaterThan(roadOnly[0]!);
 });
 
 test("a chosen color replaces the default until colors are reset", async ({ page }) => {

@@ -100,6 +100,11 @@ export function drawAnalysisFrame(
         drawDrivableArea(ctx, frame.drivableArea, place, colors["lane-same"]);
         drawn += 1;
     }
+    // Opposite lanes sit on the green road, so they take the oncoming color
+    // of their outer line. The own lane stays green on top of that.
+    for (const band of oppositeLanes(frame.lanes)) {
+        drawLaneSurface(ctx, band, place, colors["lane-opposite"]);
+    }
     const own = ownLane(frame.lanes);
     if (own) drawLaneArea(ctx, own, place, colors["lane-same"]);
     // A solid line with a status or a construction line takes the place of the lane line it follows.
@@ -430,6 +435,40 @@ function ownLane(lanes: readonly DetectedLane[]): [readonly AnalysisPoint[], rea
     return left && right && left[0]![0] < right[0]![0] ? [left, right] : null;
 }
 
+/**
+ * Each lane marked opposite: its outer line and the inner line toward the
+ * own lane. A same-direction neighbor stays without this fill.
+ */
+function oppositeLanes(lanes: readonly DetectedLane[]): [readonly AnalysisPoint[], readonly AnalysisPoint[]][] {
+    const own = ownLane(lanes);
+    const lines = lanes.flatMap((lane) => {
+        if (lane.shape === "polygon" || lane.points.length < 2) return [];
+        return [{ direction: lane.direction, points: nearFirst(lane) }];
+    });
+    const areas: [readonly AnalysisPoint[], readonly AnalysisPoint[]][] = [];
+    for (const line of lines) {
+        if (line.direction !== "opposite") continue;
+        const outer = line.points;
+        const nearX = outer[0]![0];
+        let inner: readonly AnalysisPoint[] | null = null;
+        if (own) {
+            const [left, right] = own;
+            if (nearX < left[0]![0]) inner = left;
+            else if (nearX > right[0]![0]) inner = right;
+        } else {
+            for (const other of lines) {
+                if (other.direction !== "same") continue;
+                const x = other.points[0]![0];
+                if (nearX < x && (!inner || x < inner[0]![0])) inner = other.points;
+                if (nearX > x && (!inner || x > inner[0]![0])) inner = other.points;
+            }
+        }
+        if (!inner || inner[0]![0] === nearX) continue;
+        areas.push(nearX < inner[0]![0] ? [outer, inner] : [inner, outer]);
+    }
+    return areas;
+}
+
 function xOn(points: readonly AnalysisPoint[], y: number): number {
     for (let i = 1; i < points.length; i += 1) {
         const [ax, ay] = points[i - 1]!;
@@ -442,25 +481,54 @@ function xOn(points: readonly AnalysisPoint[], y: number): number {
     return points[0]![0];
 }
 
-function drawLaneArea(
-    ctx: AnalysisContext,
+function laneBand(
     [left, right]: [readonly AnalysisPoint[], readonly AnalysisPoint[]],
     place: FramePlacement,
-    color: string,
-): void {
+): { a: Point[]; b: Point[] } | null {
     const near = Math.min(left[0]![1], right[0]![1]);
     const far = Math.max(left[left.length - 1]![1], right[right.length - 1]![1]);
-    if (near <= far) return;
+    if (near <= far) return null;
     const edge = (points: readonly AnalysisPoint[]): Point[] =>
         Array.from({ length: 9 }, (_, i) => {
             const y = near + ((far - near) * i) / 8;
             return placePoint([xOn(points, y), y], place);
         });
-    const a = edge(left);
-    const b = edge(right);
-    trace(ctx, [...a, ...[...b].reverse()]);
+    return { a: edge(left), b: edge(right) };
+}
+
+function traceLaneBand(ctx: AnalysisContext, band: { a: Point[]; b: Point[] }): void {
+    trace(ctx, [...band.a, ...[...band.b].reverse()]);
     ctx.closePath();
-    const fill = gradient(ctx, [0, a[0]![1]], [0, a[8]![1]], color, [
+}
+
+/** The road surface of an opposite lane, covering the green drivable fill. */
+function drawLaneSurface(
+    ctx: AnalysisContext,
+    bounds: [readonly AnalysisPoint[], readonly AnalysisPoint[]],
+    place: FramePlacement,
+    color: string,
+): void {
+    const band = laneBand(bounds, place);
+    if (!band) return;
+    traceLaneBand(ctx, band);
+    const fill = gradient(ctx, [0, band.a[0]![1]], [0, band.a[8]![1]], color, [
+        [0, 0.46],
+        [0.7, 0.36],
+        [1, 0.16],
+    ]);
+    fillPath(ctx, fill, fill === color ? 0.32 : 1);
+}
+
+function drawLaneArea(
+    ctx: AnalysisContext,
+    bounds: [readonly AnalysisPoint[], readonly AnalysisPoint[]],
+    place: FramePlacement,
+    color: string,
+): void {
+    const band = laneBand(bounds, place);
+    if (!band) return;
+    traceLaneBand(ctx, band);
+    const fill = gradient(ctx, [0, band.a[0]![1]], [0, band.a[8]![1]], color, [
         [0, 0],
         [0.2, 0.26],
         [0.65, 0.12],
