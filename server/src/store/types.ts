@@ -535,11 +535,21 @@ export interface Store {
      * distance and analysis jobs of assets still in `processing`, oldest asset first. Backfills come last.
      */
     claimJob(workerId: string, now: string): Promise<JobRow | null>;
-    finishJob(id: string, at: string): Promise<void>;
-    failJob(id: string, error: string, at: string, retryAt: string | null): Promise<void>;
+    /**
+     * Marks the job succeeded. With `workerId`, only while that worker still
+     * holds the lock, so a shutdown requeue is not overwritten by a late finish.
+     */
+    finishJob(id: string, at: string, workerId?: string): Promise<void>;
+    /**
+     * Records a failure or a retry. With `workerId`, only while that worker
+     * still holds the lock.
+     */
+    failJob(id: string, error: string, at: string, retryAt: string | null, workerId?: string): Promise<void>;
     /** Refreshes a running job lock so a long plate scan is not claimed twice. */
     touchJob(id: string, workerId: string, at: string): Promise<void>;
     requeueStaleJobs(now: string, staleBefore: string): Promise<number>;
+    /** Puts running jobs of this worker back in the queue, regardless of lock age. */
+    requeueWorkerJobs(workerId: string, now: string): Promise<number>;
     /** Every job of these assets, oldest first. */
     listJobsForAssets(assetIds: string[]): Promise<JobRow[]>;
 

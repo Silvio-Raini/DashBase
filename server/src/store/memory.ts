@@ -917,18 +917,23 @@ export function createMemoryStore(): Store {
             row.lockedBy = workerId;
             return row;
         },
-        async finishJob(id, _at) {
+        async finishJob(id, _at, workerId) {
             const row = jobs.find((item) => item.id === id);
-            if (row) row.status = "succeeded";
+            if (!row) return;
+            if (workerId != null && (row.status !== "running" || row.lockedBy !== workerId)) return;
+            row.status = "succeeded";
+            row.lockedAt = null;
+            row.lockedBy = null;
         },
         async touchJob(id, workerId, at) {
             const row = jobs.find((item) => item.id === id);
             if (row == null || row.status !== "running" || row.lockedBy !== workerId) return;
             row.lockedAt = at;
         },
-        async failJob(id, error, at, retryAt) {
+        async failJob(id, error, at, retryAt, workerId) {
             const row = jobs.find((item) => item.id === id);
             if (!row) return;
+            if (workerId != null && (row.status !== "running" || row.lockedBy !== workerId)) return;
             row.lastError = error;
             if (retryAt && row.attempts < row.maxAttempts) {
                 row.status = "queued";
@@ -937,6 +942,8 @@ export function createMemoryStore(): Store {
                 row.lockedBy = null;
             } else {
                 row.status = "failed";
+                row.lockedAt = null;
+                row.lockedBy = null;
             }
             void at;
         },
@@ -947,6 +954,20 @@ export function createMemoryStore(): Store {
                     row.status = "queued";
                     row.runAfter = now;
                     row.lockedAt = null;
+                    row.lockedBy = null;
+                    count += 1;
+                }
+            }
+            return count;
+        },
+        async requeueWorkerJobs(workerId, now) {
+            let count = 0;
+            for (const row of jobs) {
+                if (row.status === "running" && row.lockedBy === workerId) {
+                    row.status = "queued";
+                    row.runAfter = now;
+                    row.lockedAt = null;
+                    row.lockedBy = null;
                     count += 1;
                 }
             }

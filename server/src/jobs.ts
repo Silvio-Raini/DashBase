@@ -45,11 +45,28 @@ export const JOB_LOCK_HEARTBEAT_MS = 60_000;
 /** A running job whose lock is older than this is treated as abandoned. */
 export const JOB_STALE_MS = 90 * 60 * 1000;
 
-const WORKER_ID = "dashbase-worker";
+export const WORKER_ID = "dashbase-worker";
 
 const GPS_ATTEMPTS = 3;
 
+/** Stops the next claim so a shutdown or restart does not pick up more work. */
+let isAcceptingJobs = true;
+
+export function beginJobShutdown(): void {
+    isAcceptingJobs = false;
+}
+
+export function _resetForTests(): void {
+    isAcceptingJobs = true;
+}
+
+/** Requeues jobs this worker still holds, so a stop or restart does not wait for the stale window. */
+export async function requeueInterruptedJobs(deps: Deps): Promise<number> {
+    return deps.store.requeueWorkerJobs(WORKER_ID, deps.now().toISOString());
+}
+
 export async function runDueJobs(deps: Deps, limit = 2): Promise<number> {
+    if (!isAcceptingJobs) return 0;
     const now = deps.now().toISOString();
     // Longer than the slowest ffmpeg timeout, so a running encode is not started twice.
     const staleBefore = new Date(deps.now().getTime() - JOB_STALE_MS).toISOString();
@@ -58,6 +75,7 @@ export async function runDueJobs(deps: Deps, limit = 2): Promise<number> {
     await settleProcessing(deps);
     let ran = 0;
     for (let i = 0; i < limit; i += 1) {
+        if (!isAcceptingJobs) break;
         const job = await deps.store.claimJob(WORKER_ID, deps.now().toISOString());
         if (!job) break;
         ran += 1;
@@ -85,7 +103,7 @@ export async function runDueJobs(deps: Deps, limit = 2): Promise<number> {
             else if (job.kind === OVERLAY_GPS_JOB) outcome = await overlayGpsJob(deps, job, fileGps(deps));
             else await processJob(deps, job.assetId);
             if (step && isTracked) await finishStep(deps, job.assetId, step, outcome, elapsedMs());
-            await deps.store.finishJob(job.id, deps.now().toISOString());
+            await deps.store.finishJob(job.id, deps.now().toISOString(), WORKER_ID);
         } catch (err) {
             const raw = err instanceof Error ? err.message : "processing failed";
             const message = job.kind === PLATES_JOB ? "plate read failed" : raw;
@@ -108,7 +126,7 @@ export async function runDueJobs(deps: Deps, limit = 2): Promise<number> {
             } else if (isFinal && target && isHeldCheck(job, target)) {
                 await markCheckFailed(deps, job.assetId, message.slice(0, 500));
             }
-            await deps.store.failJob(job.id, message.slice(0, 500), deps.now().toISOString(), retryAt);
+            await deps.store.failJob(job.id, message.slice(0, 500), deps.now().toISOString(), retryAt, WORKER_ID);
             if (isFinal && !step && !(target && isHeldCheck(job, target))) {
                 await deps.store.updateAsset(
                     job.assetId,

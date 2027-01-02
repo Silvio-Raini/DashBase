@@ -11,6 +11,8 @@ import {
     backfillPlates,
     backfillPosters,
     backfillRecordedAt,
+    beginJobShutdown,
+    requeueInterruptedJobs,
     runDueJobs,
 } from "./jobs.js";
 import { backfillPlayback } from "./playback.js";
@@ -65,11 +67,32 @@ async function main(): Promise<void> {
     const app = createApp(deps);
     if (env.staticDir) mountStaticSite(app, env.staticDir, store);
 
-    serve({ fetch: app.fetch, port: env.port, hostname: "0.0.0.0" }, (info) => {
+    const server = serve({ fetch: app.fetch, port: env.port, hostname: "0.0.0.0" }, (info) => {
         console.log(`DashBase listening on ${info.address}:${info.port}`);
         if (seededPath) console.log(`object storage path: ${seededPath}`);
         if (env.staticDir) console.log(`static site: ${env.staticDir}`);
     });
+
+    let workerTimer: ReturnType<typeof setInterval> | undefined;
+    let isStopping = false;
+    const shutdown = () => {
+        if (isStopping) return;
+        isStopping = true;
+        beginJobShutdown();
+        if (workerTimer) clearInterval(workerTimer);
+        void (async () => {
+            try {
+                if (env.worker) await requeueInterruptedJobs(deps);
+            } catch (err) {
+                console.error("job requeue on shutdown failed", err instanceof Error ? err.message : "error");
+            }
+            server.close(() => process.exit(0));
+            // Docker's stop grace is short; leave even if a connection stays open.
+            setTimeout(() => process.exit(0), 5_000).unref();
+        })();
+    };
+    process.on("SIGTERM", shutdown);
+    process.on("SIGINT", shutdown);
 
     if (env.worker) {
         try {
@@ -124,6 +147,8 @@ async function main(): Promise<void> {
                 ].join("\n"),
             );
         }
+        // A previous process may have died while holding a job; do not wait for the stale window.
+        await requeueInterruptedJobs(deps);
         void backfillRecordedAt(deps).catch((err: unknown) => {
             console.error("recorded-at backfill failed", err instanceof Error ? err.message : "error");
         });
@@ -153,8 +178,8 @@ async function main(): Promise<void> {
         });
         // One tick at a time: overlapping ticks would stack ffmpeg encodes on the host.
         let working = false;
-        setInterval(() => {
-            if (working) return;
+        workerTimer = setInterval(() => {
+            if (working || isStopping) return;
             working = true;
             void runDueJobs(deps)
                 .catch((err: unknown) => {
