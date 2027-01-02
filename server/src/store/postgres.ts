@@ -1050,8 +1050,14 @@ class PostgresStore implements Store {
         return rows[0] ? jobOf(rows[0]) : null;
     }
 
-    async finishJob(id: string, at: string) {
-        await this.sql`UPDATE processing_jobs SET status = 'succeeded', updated_at = ${at} WHERE id = ${id}`;
+    async finishJob(id: string, at: string, workerId?: string) {
+        if (workerId == null) {
+            await this.sql`UPDATE processing_jobs SET status = 'succeeded', updated_at = ${at} WHERE id = ${id}`;
+            return;
+        }
+        await this.sql`
+            UPDATE processing_jobs SET status = 'succeeded', locked_at = NULL, locked_by = NULL, updated_at = ${at}
+            WHERE id = ${id} AND status = 'running' AND locked_by = ${workerId}`;
     }
 
     async touchJob(id: string, workerId: string, at: string) {
@@ -1060,25 +1066,37 @@ class PostgresStore implements Store {
             WHERE id = ${id} AND status = 'running' AND locked_by = ${workerId}`;
     }
 
-    async failJob(id: string, error: string, at: string, retryAt: string | null) {
+    async failJob(id: string, error: string, at: string, retryAt: string | null, workerId?: string) {
+        const held = workerId == null ? this.sql`` : this.sql`AND status = 'running' AND locked_by = ${workerId}`;
         if (retryAt) {
             await this.sql`
                 UPDATE processing_jobs SET status = 'queued', last_error = ${error}, run_after = ${retryAt},
                     locked_at = NULL, locked_by = NULL, updated_at = ${at}
-                WHERE id = ${id} AND attempts < max_attempts`;
+                WHERE id = ${id} AND attempts < max_attempts ${held}`;
             await this.sql`
-                UPDATE processing_jobs SET status = 'failed', last_error = ${error}, updated_at = ${at}
-                WHERE id = ${id} AND attempts >= max_attempts AND status <> 'succeeded'`;
+                UPDATE processing_jobs SET status = 'failed', last_error = ${error}, locked_at = NULL, locked_by = NULL,
+                    updated_at = ${at}
+                WHERE id = ${id} AND attempts >= max_attempts AND status <> 'succeeded' ${held}`;
             return;
         }
-        await this
-            .sql`UPDATE processing_jobs SET status = 'failed', last_error = ${error}, updated_at = ${at} WHERE id = ${id}`;
+        await this.sql`
+            UPDATE processing_jobs SET status = 'failed', last_error = ${error}, locked_at = NULL, locked_by = NULL,
+                updated_at = ${at}
+            WHERE id = ${id} ${held}`;
     }
 
     async requeueStaleJobs(now: string, staleBefore: string) {
         const rows = await this.sql`
             UPDATE processing_jobs SET status = 'queued', run_after = ${now}, locked_at = NULL, locked_by = NULL, updated_at = ${now}
             WHERE status = 'running' AND locked_at IS NOT NULL AND locked_at <= ${staleBefore}
+            RETURNING id`;
+        return rows.length;
+    }
+
+    async requeueWorkerJobs(workerId: string, now: string) {
+        const rows = await this.sql`
+            UPDATE processing_jobs SET status = 'queued', run_after = ${now}, locked_at = NULL, locked_by = NULL, updated_at = ${now}
+            WHERE status = 'running' AND locked_by = ${workerId}
             RETURNING id`;
         return rows.length;
     }
